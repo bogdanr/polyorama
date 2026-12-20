@@ -124,6 +124,8 @@ class Request(
                 bigPath -> MAX_MOOD_BODY.toLong()
                 target.startsWith("/api/room/plan") -> MAX_PLAN_BODY.toLong()
                 target.startsWith("/api/music/file") -> MAX_MUSIC_FILE.toLong()
+                // a VMS-1 song's file (`do=import`): every pattern of both machines and the bass's movements
+                target.startsWith("/api/vms/songs") -> MAX_PLAN_BODY.toLong()
                 headers.containsKey("x-polyorama-peer") -> MAX_PEER_BODY.toLong()
                 else -> MAX_BODY.toLong()
             }

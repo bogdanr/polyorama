@@ -103,7 +103,7 @@ import kotlin.concurrent.thread
  *   GET  /api/remote/room                     the projector rail: units, accent, online, lamp, target
  *   POST /api/remote/key?key=&repeat=&long=[&src=remote|ds4|pad|phone]   one remote key, as if the IR receiver heard it
  *   GET  /api/tutorial                        lessons (done, where put away), what shows now, tips on (SMC-PAD plan PD8)
- *   GET  /api/tutorial/sheets                 the SMC-PAD's cheat sheets, every mode of the remote, VMS-1 and the synth
+ *   GET  /api/tutorial/sheets                 the SMC-PAD's cheat sheets, every mode of the remote, VMS-1 and the synth (PAD BANK's sheet too where it is another; each knob's name in both knob banks)
  *   POST /api/tutorial/start?id=&input=&open= starts a lesson on this wall (open=1: its instrument first); ?skip=1 (or /api/tutorial/skip) puts it away
  *   POST /api/tutorial/reset                  every lesson offered again (what was learnt stays)
  *   POST /api/remote/target?wall=             move the remote to a wall, no menu
@@ -1011,6 +1011,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // VMS-1: a phone asks to play the walls' instrument (VmsHost.join says what it gets).
             // A wall that does not run it (its lamp is off) asks the room's other walls, with `here=1`: they answer for themselves only.
             m == "POST" && p == "/api/vms/join" -> ok(*io.github.bogdanr.polyorama.agent.vms.VmsHost.join(ask = q["here"] != "1"))
+            // VMS-1's songs (pad layout plan VP3): the list, a song's file, and what is done to them (VmsSongsHost).
+            p == "/api/vms/songs" || p == "/api/vms/songs/file" ->
+                io.github.bogdanr.polyorama.agent.vms.VmsSongsHost.handle(svc, m, p, q, r.body)!!.let { o -> Reply("${o.code} ${reason(o.code)}", o.body, o.type, headers = o.headers) }
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)

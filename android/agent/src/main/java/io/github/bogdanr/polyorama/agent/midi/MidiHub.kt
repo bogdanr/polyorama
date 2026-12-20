@@ -267,7 +267,8 @@ class MidiHub(private val svc: AgentService) {
         if (!s.helpOpen) return null
         val t = s.target ?: return null
         val v = s.view() ?: return null
-        io.github.bogdanr.polyorama.core.midi.PadHelp.sheet(t.id, v)
+        // (the pads' other bank's view: the sheet names PAD BANK's bank only where it is another sheet)
+        io.github.bogdanr.polyorama.core.midi.PadHelp.sheet(t.id, v, runCatching { s.preview(t, 1 - s.bank) }.getOrNull())
     }
 
     /** While the help is up: its idle timeout, and the other wall's sheet kept alive while the pad is used. */
@@ -434,9 +435,10 @@ class MidiHub(private val svc: AgentService) {
                 val tut = svc.tutorialOrNull
                 if (t != null && tut != null && runCatching { tut.gate(s, m, hit) }.getOrDefault(false)) return
                 val before = s.mode
+                val bankBefore = s.bank
                 if (s.input(m)) {
                     if (s.tick()) ticks(d)
-                    if (t != null && tut != null) runCatching { tut.surfaced(d.addr, s, t, m, hit, before) }
+                    if (t != null && tut != null) runCatching { tut.surfaced(d.addr, s, t, m, hit, before, bankBefore) }
                     return
                 }
             }
@@ -499,14 +501,23 @@ class MidiHub(private val svc: AgentService) {
 
     /**
      * The pad says which PAD BANK it shows ([bank]: 0 = A, 1 = B; the SMC-PAD's status block, read by its lights, since
-     * the button sends no MIDI): the surface's view, the wall's HUD and the pad's lights follow before a pad is played.
+     * the button sends no MIDI): the surface's view, the wall's HUD and the pad's lights follow before a pad is played,
+     * and a lesson that waits for PAD BANK hears of it (PD8, pad layout plan VP8).
      * Done on the hub's worker, so the lights' thread never waits behind the input.
      */
     fun padBankSeen(d: Device, bank: Int) {
         try {
             worker.execute {
-                synchronized(d) { d.surface?.bankSeen(bank); if (bank == 0 || bank == 1) d.bank = bank }
+                var told: Surface? = null
+                var now = 0
+                synchronized(d) {
+                    val s = d.surface
+                    val was = s?.bank
+                    s?.bankSeen(bank); if (bank == 0 || bank == 1) d.bank = bank
+                    if (s != null && s.bank != was) { told = s; now = s.bank }
+                }
                 d.viewsStale = true
+                told?.let { s -> svc.tutorialOrNull?.let { tut -> runCatching { tut.padBank(s, runCatching { targets(d) }.getOrNull(), now) } } }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
@@ -526,6 +537,18 @@ class MidiHub(private val svc: AgentService) {
         val off = (status and 0x0F) or 0x80
         worker.execute { feed(addr, d.transport, byteArrayOf(status.toByte(), note.toByte(), 100), 0, 3) }
         worker.schedule({ feed(addr, d.transport, byteArrayOf(off.toByte(), note.toByte(), 0), 0, 3) }, 160, TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * A lesson's demo (PD8): pad [i] (0-15, pad 1 first) of device [addr] struck and let go in the pads' [bank] (0, or 1:
+     * the notes its PAD BANK moves the pads to, where VMS-1 writes steps), by its profile's own notes.
+     */
+    fun tapPad(addr: String, i: Int, bank: Int) {
+        val d = devices[addr] ?: return
+        val e = d.profile.pads.firstOrNull { it.slot == i } ?: return
+        val note = e.num(bank)
+        if (note !in 0..127) return
+        tap(addr, 0x90 or (e.ch - 1).coerceIn(0, 15), note)
     }
 
     /** A lesson's demo (PD8): button [role] of device [addr] pressed and let go. */

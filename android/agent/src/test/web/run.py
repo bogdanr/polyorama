@@ -1460,9 +1460,17 @@ def help_tests(c, base, shots=None):
         check(f'{tag}: the pad\'s help is named (< and > together)', c.wait_for("document.querySelector('.helppadhelp')?.textContent === '< and > together: what each pad does here'", 10))
         check(f'{tag}: the pad remote\'s cheat sheet: 16 pads, Up on pad 14', c.wait_for("document.querySelectorAll('.helpsheet .helppad').length === 16", 10)
               and texts('.helpsheet .helppad')[1] == UP and 'pad_r_' not in ' '.join(texts('.helpsheet')), texts('.helpsheet .helppad'))
+        check(f'{tag}: the remote: one sheet, no second knob bank', len(texts('.helpsheet')) == 1 and not c.eval("document.querySelector('.helpsheet .helpknob2')"))
         c.open(base + '/#/library/help?topic=vms', w, h)
-        check(f'{tag}: VMS-1: both lessons, every mode\'s sheet', c.wait_for("document.querySelectorAll('.helplesson').length === 2 && document.querySelectorAll('.helpsheet').length === 5", 10),
+        # four modes (Drums, Bass, Session, Songs), each played and after PAD BANK
+        check(f'{tag}: VMS-1: both lessons, every mode\'s sheet in both of the pads\' banks', c.wait_for("document.querySelectorAll('.helplesson').length === 2 && document.querySelectorAll('.helpsheet').length === 8", 10),
               (len(texts('.helplesson')), len(texts('.helpsheet'))))
+        heads = texts('.helpsheet h3')
+        check(f'{tag}: PAD BANK\'s sheets say so after their mode', len(heads) == 8 and heads[0] == 'Drums' and heads[1] == 'Drums · after PAD BANK' and heads[3] == 'Bass · after PAD BANK', heads)
+        bass = c.eval("[...document.querySelectorAll('.helpsheet')][2].querySelector('.helpknobs').textContent.replace(/\\s+/g, ' ').trim()")
+        check(f'{tag}: a knob is named for both knob banks (Bass: K5 Cutoff, Wave after KNOB BANK)', 'K5 Cutoff Wave' in bass and 'after KNOB BANK' in bass and 'vms_' not in bass and 'pad_' not in bass, bass)
+        check(f'{tag}: the second bank\'s names are amber, a knob that is nothing stays faint', c.eval("getComputedStyle(document.querySelector('.helpsheet .helpknob2')).color") == 'rgb(255, 181, 74)'
+              and c.eval("[...document.querySelectorAll('.helpsheet')][0].querySelectorAll('.helpknobs .faint').length") == 4)
         check(f'{tag}: a lesson left halfway shows where', 'Step 3' in ' '.join(texts('.helplist li')) or 'Pasul 3' in ' '.join(texts('.helplist li')), texts('.helplist li'))
         check(f'{tag}: no sideways scroll', c.eval(no_hscroll))
         if shots: c.shot(os.path.join(shots, f'help-{tag}-vms.png'))
@@ -1472,10 +1480,81 @@ def help_tests(c, base, shots=None):
         sent = posted('/api/tutorial/start')
         check(f'{tag}: Start the lesson on the wall opens VMS-1 there and starts it', len(sent) == 1 and 'id=vms_first_beat' in sent[0] and 'open=1' in sent[0], (sent, got))
         c.open(base + '/#/library/help?topic=synth', w, h)
-        check(f'{tag}: the synth: its lesson (pad only) and four modes', c.wait_for("document.querySelectorAll('.helpsheet').length === 4 && !!document.querySelector('[data-lesson=synth_first_song]')", 10)
+        # Keys and Session have another sheet after PAD BANK (the function layer, patterns 5 to 8)
+        check(f'{tag}: the synth: its lesson (pad only), four modes, two with a second sheet', c.wait_for("document.querySelectorAll('.helpsheet').length === 6 && document.querySelectorAll('.helpsheet[data-bank=\"1\"]').length === 2 && !!document.querySelector('[data-lesson=synth_first_song]')", 10)
               and not c.eval("document.querySelector('[data-lesson=synth_first_song] .filterchip')"))
     c.open(base + '/#/library/instruments', 1440, 900)
     check('the synth\'s door links to its page', c.wait_for("document.querySelector('.helplink')?.getAttribute('href') === '#/library/help?topic=synth'", 8))
+    return fails
+
+
+def songs_tests(c, base, shots=None):
+    """VMS-1's songs (pad layout plan VP3): the places as the pad's Songs mode lays them out, what a touch on one offers,
+    the bin. Looking posts nothing; every button is one POST /api/vms/songs?do=…"""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' SONGS   ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted():
+        return [r[0].split('/api/vms/songs?', 1)[1] for r in mockunit.Unit.requests if '/api/vms/songs?' in r[0]]
+    texts = lambda sel: c.eval(f"[...document.querySelectorAll('{sel}')].map(e => e.textContent.trim())")
+    click = lambda sel, word: c.eval(f"[...document.querySelectorAll('{sel}')].find(b => b.textContent.includes('{word}')).click()")
+    for (w, h, tag) in ((1440, 900, 'desktop'), (390, 844, 'phone')):
+        mockunit.Unit.songs = mockunit.fresh_songs(); mockunit.Unit.requests.clear()
+        c.open(base + '/#/library/songs', w, h)
+        check(f'{tag}: 32 places, in two sixteens', c.wait_for("document.querySelectorAll('.songtile').length === 32 && document.querySelectorAll('.songgrid').length === 2", 10))
+        check(f'{tag}: three songs, the one that plays filled in its colour', c.eval("document.querySelectorAll('.songtile.full').length") == 3
+              and c.eval("getComputedStyle(document.querySelector('.songtile.playing')).backgroundColor") == 'rgb(63, 216, 232)'
+              and c.eval("document.querySelector('.songtile.playing').dataset.place") == '0', texts('.songtile.full'))
+        check(f'{tag}: a copy has its parent\'s colour, another family another', c.eval("getComputedStyle(document.querySelector('.songtile[data-place=\"1\"]')).borderTopColor") == 'rgb(63, 216, 232)'
+              and c.eval("getComputedStyle(document.querySelector('.songtile[data-place=\"5\"]')).borderTopColor") == 'rgb(255, 181, 74)')
+        check(f'{tag}: a song says its tempo and its lock, in words', 'Slow one' in texts('.songtile[data-place="5"]')[0] and '92 bpm' in texts('.songtile[data-place="5"]')[0]
+              and 'locked' in texts('.songtile[data-place="5"]')[0] and 'vms_songs' not in ' '.join(texts('.songspage')), texts('.songtile[data-place="5"]'))
+        check(f'{tag}: the bin lists what can come back', len(texts('.songbin li')) == 1 and 'Song 2' in texts('.songbin li')[0], texts('.songbin li'))
+        check(f'{tag}: nothing was posted by looking', not posted(), posted())
+        check(f'{tag}: no sideways scroll', c.eval("document.documentElement.scrollWidth <= innerWidth"))
+        if shots: c.shot(os.path.join(shots, f'songs-{tag}.png'))
+        # a song that does not play: play it from the next bar
+        c.eval("document.querySelector('.songtile[data-place=\"1\"]').click()")
+        check(f'{tag}: a touch on a song opens what can be done to it', c.wait_for("document.querySelectorAll('.contentdialog .songactions .btn').length === 5", 5), texts('.contentdialog .songactions .btn'))
+        if shots: c.shot(os.path.join(shots, f'songs-{tag}-song.png'))
+        click('.contentdialog .songactions .btn', 'Play from the next bar')
+        check(f'{tag}: Play from the next bar is one post, and the place plays', c.wait_for("document.querySelector('.songtile.playing')?.dataset.place === '1'", 6) and posted() == ['do=load&place=1'], posted())
+        # the one that plays cannot be binned (no such button), and goes back to how it was loaded
+        c.eval("document.querySelector('.songtile[data-place=\"1\"]').click()")
+        c.wait_for("!!document.querySelector('.contentdialog .songactions')", 5)
+        acts = texts('.contentdialog .songactions .btn')
+        check(f'{tag}: the song that plays: back to how it was loaded, no bin', any('Back to how' in x for x in acts) and not any('bin' in x for x in acts), acts)
+        # its name
+        c.eval("(() => { const i = document.querySelector('.songname input'); i.value = 'Evening'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+        c.eval("document.querySelector('.songname .btn').click()")
+        check(f'{tag}: a new name is kept', c.wait_for("document.querySelector('.songtile[data-place=\"1\"] b')?.textContent === 'Evening'", 6) and posted()[-1] == 'do=rename&place=1&name=Evening', posted())
+        # an empty place: a new empty song there
+        c.eval("document.querySelector('.songtile[data-place=\"9\"]').click()")
+        c.wait_for("!!document.querySelector('.contentdialog .songactions')", 5)
+        click('.contentdialog .songactions .btn', 'New empty song')
+        check(f'{tag}: an empty place takes a new empty song, which plays', c.wait_for("document.querySelector('.songtile.playing')?.dataset.place === '9'", 6) and posted()[-1] == 'do=new&to=9', posted())
+        # the bin gives a song back
+        c.eval("document.querySelector('.songbin .btn').click()")
+        check(f'{tag}: Bring back empties the bin', c.wait_for("!document.querySelector('.songbin') && document.querySelectorAll('.songtile.full').length === 5", 6) and posted()[-1] == 'do=restore&id=7003', posted())
+        # with VMS-1 not on the walls nothing can be played, the rest stays
+        mockunit.Unit.songs['running'] = False
+        for x in mockunit.Unit.songs['songs']: x['state'] = 'full'
+        c.open(base + '/#/library/songs', w, h)
+        check(f'{tag}: VMS-1 off: the page says so and offers to start it', c.wait_for("!!document.querySelector('.songsoff .btn')", 10) and not c.eval("!!document.querySelector('.songtile.playing')"))
+    mockunit.Unit.songs = mockunit.fresh_songs()
+    # the Library's VMS-1 card (a wall's catalogue has it; the pretend one gets it for this look only)
+    items = mockunit.FIX['/api/catalog']['items']
+    door = {'id': 'vms', 'kind': 'instrument', 'label': 'VMS-1', 'hint': 'Drums and bass', 'icon': 'waves', 'settings': []}
+    items.append(door)
+    try:
+        c.open(base + '/#/library/browse?item=vms', 1440, 900)
+        check('VMS-1\'s door links to its songs', c.wait_for("document.querySelector('.songslink')?.getAttribute('href') === '#/library/songs'", 8))
+    finally:
+        items.remove(door)
     return fails
 
 
@@ -1592,7 +1671,7 @@ PARTS = {
     'apps': lambda c, base, shots, port: apps_tests(c, base, shots),
     'connections': lambda c, base, shots, port: connections_tests(c, base, shots),
     'midilive': lambda c, base, shots, port: midilive_tests(c, base, shots),
-    'help': lambda c, base, shots, port: help_tests(c, base, shots),
+    'help': lambda c, base, shots, port: help_tests(c, base, shots) + songs_tests(c, base, shots),
     'learn': lambda c, base, shots, port: learn_tests(c, base, shots),
     'media': lambda c, base, shots, port: media_tests(c, base, shots),
     'setup': lambda c, base, shots, port: setup_tests(c, base, shots),

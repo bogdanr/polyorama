@@ -191,8 +191,9 @@ class TutorialStateTest {
     @Test fun stepsLeftOutByWhatThePlaceHas() {
         // the jam lesson's Play step is left out while the beat runs already
         t.start(Lessons.VMS_JAMMING.id, Input.PAD, setOf("vms.playing"), now)
-        assertEquals("tut_jam_copy_pad", view()!!.text)
-        assertEquals(4, view()!!.steps)
+        assertEquals("tut_jam_new", view()!!.text)
+        // the pad: a copy, the first pattern again, a mute, the volume, undo
+        assertEquals(5, view()!!.steps)
         val u = TutorialState()
         u.start(Lessons.VMS_JAMMING.id, Input.REMOTE, emptySet(), now)
         assertEquals("tut_jam_play", u.view(now)!!.text)
@@ -201,6 +202,30 @@ class TutorialStateTest {
         val p = TutorialState()
         p.start("pad", Input.PAD, setOf("fav"), now)
         assertEquals(8, p.view(now)!!.steps)
+    }
+
+    /** PAD BANK (pad layout plan VP8): the step that asks for it, and the one that brings a pad left on its steps back. */
+    @Test fun padBankIsAskedForWhereThePadsAre() {
+        val pad = { caps: Set<String> -> Lessons.VMS_FIRST_BEAT.steps(Input.PAD, caps).map { it.key } }
+        assertEquals(listOf("tut_vms_hit", "tut_vms_bank", "tut_vms_beat", "tut_vms_bass_mode", "tut_vms_bass_steps", "tut_vms_listen", "tut_vms_cutoff", "tut_vms_stop"),
+            pad(emptySet()))
+        assertEquals(listOf("tut_vms_bank_play", "tut_vms_hit", "tut_vms_beat", "tut_vms_bass_mode", "tut_vms_bass_steps", "tut_vms_listen", "tut_vms_cutoff", "tut_vms_stop"),
+            pad(setOf(PadWatch.CAP_SECOND)), "on its second bank: back to play first; eight steps either way, so the dots stay")
+        // no other input ever gets a pad's step, wherever the pad's bank is
+        for (i in listOf(Input.REMOTE, Input.DS4, Input.PHONE)) for (caps in listOf(emptySet(), setOf(PadWatch.CAP_SECOND)))
+            assertTrue(Lessons.VMS_FIRST_BEAT.steps(i, caps).none { it.key.contains("bank") || it.key == "tut_vms_bass_steps" || it.key == "tut_vms_listen" }, i.id)
+        // it is done by PAD BANK alone, to the bank it asks for
+        t.start(Lessons.VMS_FIRST_BEAT.id, Input.PAD, emptySet(), now)
+        ev("vms.hit", input = Input.PAD); ev("vms.hit", input = Input.PAD)
+        assertEquals("tut_vms_bank", view()!!.text)
+        assertEquals(Anchor.button("bank"), view()!!.anchor)
+        assertFalse(ev("pad.bank", "0", Input.PAD)); assertFalse(ev("pad.button", "bank", Input.PAD)); assertFalse(ev("pad.mode", "pad_v_bass", Input.PAD))
+        later(TutorialState.DEMO_MS)
+        assertNull(t.takeDemo(now), "the button sends nothing and takes nothing: the wall cannot show it by doing it")
+        assertTrue(ev("pad.bank", "1", Input.PAD))
+        assertEquals("tut_vms_beat_pad", view()!!.text)
+        later(TutorialState.DEMO_MS)
+        assertEquals(Demo("step", "13"), t.takeDemo(now), "the wall writes one step itself, in the pads' second bank")
     }
 
     @Test fun countsAndArgs() {
@@ -232,7 +257,12 @@ class TutorialStateTest {
         later(Coach.SHOW_MS + 1)
         ev("pad.mode", "pad_v_session", Input.PAD)
         later(Coach.EVERY_MS)
-        // found: that tip never again; the jam lesson's offer waits for the first beat's lesson
+        // found: that tip never again; the next is Songs', until someone has been there
+        assertEquals("tut_tip_vms_songs", view()?.text)
+        later(Coach.SHOW_MS + 1)
+        ev("pad.mode", "pad_v_songs", Input.PAD)
+        later(Coach.EVERY_MS)
+        // the jam lesson's offer waits for the first beat's lesson
         assertNull(view())
         t.done += Lessons.VMS_FIRST_BEAT.id
         val o = assertNotNull(view())
@@ -264,7 +294,7 @@ class TutorialStateTest {
     @Test fun theMenusTipUntilItWasUsed() {
         t.offered += "${Lessons.SYNTH_FIRST_SONG.id}|pad"
         t.offered += "${Lessons.VMS_FIRST_BEAT.id}|pad"
-        t.coach.found += listOf("pad_help_synth", "pad_help_vms", "synth_session", "vms_session", "vms_jam")
+        t.coach.found += listOf("pad_help_synth", "pad_help_vms", "synth_session", "vms_session", "vms_songs", "vms_jam")
         t.arrive(Lessons.SYNTH_PLACE, Input.PAD, emptySet(), now)
         later(230_000)
         assertNull(view())

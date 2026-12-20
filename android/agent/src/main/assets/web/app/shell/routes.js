@@ -19,6 +19,7 @@ export const SECTIONS = [
     ['shows', 'CLOCK', 'ux_shows', 'play/show.js', 'Show', { presetsOnly: true }],
     ['apps', 'APP', 'ux_apps', 'library/apps.js', 'Apps', { pills: true }],
     ['help', 'SPARK', 'help_how_to_play', 'help/help.js', 'Help', { hidden: true, searchable: true }],
+    ['songs', 'WAVES', 'vms_songs_page', 'library/songs.js', 'Songs', { hidden: true, searchable: true }],
   ] },
   { id: 'room', icon: 'ROOM', label: 'ux_room', pages: [
     ['overview', 'ROOM', 'ux_overview', 'room/workspace.js', 'RoomWorkspace'],

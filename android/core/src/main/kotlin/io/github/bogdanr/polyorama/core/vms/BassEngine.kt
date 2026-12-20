@@ -54,6 +54,9 @@ class BassMoment(
  * moment, for as long as it is in the hand. Later the movement plays by itself and the handle goes with it; moving
  * the handle then shifts the whole movement. A movement can be switched off and on ([toggleMotion]): off, the
  * handle stands still and is an ordinary handle.
+ *
+ * A held note pressed harder ([pressure], a pad's aftertouch) opens the filter above its Cutoff for as long; with
+ * Record on that is kept as a movement of Cutoff, as if its handle had been moved there.
  */
 class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsClock()) {
     val settings = BassSettings()
@@ -181,6 +184,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         // let go in the first half of the step the note had just grown into: that step is given back
         if (clock.recording && recStep > recKeyed) { val pos = clock.position(t); if (pos >= 0 && pos < recStep + 0.5) pattern.clear((recStep % BassPattern.STEPS).toInt()) }
         live = false; recStep = -1; recKeyed = -1
+        press(0.0)
     }
 
     /** Everything stops sounding, now. */
@@ -188,6 +192,28 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         port.send(BassVoice.NOTE_OFF)
         if (sounding) mark(port.nowMs(), BassPattern.OFF, 0)
         sounding = false; live = false; fromPattern = false; offDue = 0; recStep = -1; recKeyed = -1
+        press(0.0)
+    }
+
+    /**
+     * How hard the note a hand holds is pressed, [norm] 0..1 (a pad's aftertouch; 0 = not at all): the filter stands
+     * that far above its Cutoff, up to [VmsInstrument.PRESSURE_OCTAVES] ([BassSettings.cutoffNow]), and is back when the
+     * pressure ends: with 0, with the note let go ([noteOff]), with [silence]. The Cutoff setting does not move. While
+     * no hand holds a note there is nothing to press.
+     *
+     * With Record on while the beat runs the pressure is kept as a movement of Cutoff, as if its handle had been moved
+     * there ([pump]): where the filter stands is written into the movement for as long as the pressure lasts, and when
+     * it ends the movement goes on from where the handle rests.
+     */
+    fun pressure(norm: Double) { synchronized(lock) { press(if (live && norm > 0) minOf(norm, 1.0) else 0.0) } }
+
+    /** The pressure is [p] from now on; the engine's filter is told when that moves it. Under the lock. */
+    private fun press(p: Double) {
+        if (p == settings.pressure) return
+        val was = settings.wire(BassParam.CUTOFF)
+        settings.pressure = p
+        val wire = settings.wire(BassParam.CUTOFF)
+        if (wire != was) port.send(wire)
     }
 
     // ---- handles -----------------------------------------------------------------------------
@@ -221,24 +247,26 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
     /** Forgets [p]'s movement: it stays where it is now. */
     fun clearMotion(p: BassParam) = pattern.clearMotion(p)
 
-    private fun put(p: BassParam, norm: Double) {
+    /** [p] stands at [norm] from now on; the engine is told when that changes its sound: at once, or for engine time [atMs]. */
+    private fun put(p: BassParam, norm: Double, atMs: Long = -1) {
         val wire = settings.setNorm(p, norm) ?: return
-        if (wire.isNotEmpty()) port.send(wire)
+        if (wire.isNotEmpty()) { if (atMs < 0) port.send(wire) else port.sendAt(atMs, wire) }
     }
 
     private fun nowMs() = System.nanoTime() / 1_000_000
 
-    /** The bass as it stands, for a device that follows this one: settings, pattern, and whether a hand holds a note. */
+    /** The bass as it stands, for a device that follows this one: settings, pattern, whether a hand holds a note, and how hard it is pressed. */
     fun save(o: java.io.DataOutputStream) {
         for (p in PARAMS) o.writeFloat(settings.norm(p).toFloat())
         o.writeByte(slot); o.writeByte(queued + 1)
         pattern.save(o)
-        o.writeBoolean(live); o.writeByte(note)
+        o.writeBoolean(live); o.writeByte(note); o.writeFloat(settings.pressure.toFloat())
     }
 
     /**
      * Takes over what [save] wrote, without a movement or a sound of its own: a changed setting goes to the engine,
-     * the pattern is replaced. A note a hand holds there and not here is taken up; one held here and not there is let go.
+     * the pattern is replaced. A note a hand holds there and not here is taken up; one held here and not there is let
+     * go; it is pressed as hard as there.
      */
     fun restore(i: java.io.DataInputStream) {
         synchronized(lock) {
@@ -246,8 +274,9 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
             slot = i.readUnsignedByte().coerceIn(0, slots.size - 1); queued = (i.readUnsignedByte() - 1).coerceIn(-1, slots.size - 1)
             pattern.restore(i)
         }
-        val theirs = i.readBoolean(); val n = i.readUnsignedByte()
+        val theirs = i.readBoolean(); val n = i.readUnsignedByte(); val pressed = i.readFloat().toDouble()
         if (theirs && !live) noteOn(n) else if (!theirs && live) noteOff()
+        pressure(pressed)
     }
 
     /** The settings, the pattern and the note of [o], for an engine that takes its place. */
@@ -263,10 +292,16 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         for (k in slots.indices) slots[k].save(o)
     }
 
-    /** Takes back what [snapshot] wrote: a changed setting goes to the engine. */
-    fun unsnapshot(i: java.io.DataInputStream) = synchronized(lock) {
-        for (p in PARAMS) put(p, i.readFloat().toDouble())
+    /**
+     * Takes back what [snapshot] wrote: a changed setting goes to the engine, at once, or for engine time [atMs] when
+     * one is given (a song that comes in on a bar line: the note that still sounds before it keeps its own sound). A
+     * handle that has a movement in one of the patterns is told at once either way: its movement leads it from here on,
+     * and a later message would put it back.
+     */
+    fun unsnapshot(i: java.io.DataInputStream, atMs: Long = -1) = synchronized(lock) {
+        val norms = DoubleArray(PARAMS.size) { i.readFloat().toDouble() }
         for (k in slots.indices) slots[k].restore(i)
+        for (p in PARAMS) put(p, norms[p.ordinal], if (slots.any { it.motionOn(p) }) -1 else atMs)
     }
 
     // ---- slots (as the drums': DrumEngine.pick) ------------------------------------------------
@@ -284,7 +319,11 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
 
     // ---- the pattern -------------------------------------------------------------------------
 
-    /** Often (every 20 ms or so, any one thread): sends the pattern's notes that are about to sound, and moves the handles that have a movement. */
+    /**
+     * Often (every 20 ms or so, any one thread): sends the pattern's notes that are about to sound, and moves the
+     * handles that have a movement. With Record on, a handle in the hand has where it stands written into its movement
+     * instead, and so has Cutoff while a held note is pressed: where the pressure puts the filter.
+     */
     fun pump() = synchronized(lock) {
         val now = port.nowMs()
         if (!clock.playing) {
@@ -301,9 +340,13 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         if (live && clock.recording && recStep >= 0) while (recStep + 1 <= pos) { recStep++; pattern.set((recStep % BassPattern.STEPS).toInt(), BassPattern.JOIN, note) }
         val from = if (motionPos < 0 || motionPos > pos) pos else motionPos
         val t = nowMs()
+        val pressed = clock.recording && settings.pressure > 0
+        // (as a handle moved with Record on: its movement begins where it stands, and is switched on if it was off; refused when four move already)
+        if (pressed && !pattern.motionOn(BassParam.CUTOFF)) { pattern.begin(BassParam.CUTOFF, settings.norm(BassParam.CUTOFF)); pattern.setMotionOn(BassParam.CUTOFF, true) }
         for (p in PARAMS) {
             if (!pattern.motionOn(p)) continue
-            if (clock.recording && inHand[p.ordinal] > t) pattern.write(p, from, pos, settings.norm(p))
+            if (pressed && p == BassParam.CUTOFF) pattern.write(p, from, pos, p.norm(settings.cutoffNow()))
+            else if (clock.recording && inHand[p.ordinal] > t) pattern.write(p, from, pos, settings.norm(p))
             else put(p, pattern.motionAt(p, pos))
         }
         motionPos = pos

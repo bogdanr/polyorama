@@ -39,6 +39,17 @@ class VmsHistory(
         redos.clear()
     }
 
+    /**
+     * An edit that was made in one go, from the state [before] to the one that is now (a song gone back to how it was
+     * loaded, on a bar line): kept if it changed anything, after whatever edit was going on.
+     */
+    @Synchronized fun edited(before: ByteArray) {
+        close()
+        if (before.contentEquals(take())) return
+        undos.addLast(before); if (undos.size > depth) undos.removeFirst()
+        redos.clear()
+    }
+
     /** Puts back the state before the last edit; false when there is none. */
     @Synchronized fun undo(): Boolean {
         close()

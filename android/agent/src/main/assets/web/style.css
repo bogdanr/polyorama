@@ -1948,6 +1948,29 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 }
 
 /* How to play (SMC-PAD plan PD8): a lesson's steps, the pad's cheat sheets as the wall draws them. */
+/* VMS-1's songs: the places as the pad's Songs mode lays them out (four by four, the first at the top-left) */
+.songspage { max-width: 900px; }
+.songgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.songtile { position: relative; min-height: 84px; border-radius: 12px; border: 2px solid var(--faint); background: none; color: var(--dim);
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px; padding: 8px 10px; text-align: left;
+  font: inherit; cursor: pointer; min-width: 0; overflow: hidden; }
+.songtile.full { border-color: var(--c); color: var(--text); }
+.songtile.playing { background: var(--c); color: #000; }
+.songtile.queued { border-style: dashed; }
+.songtile b { font-weight: 400; font-size: 15px; overflow-wrap: anywhere; }
+.songtile .songno { position: absolute; top: 6px; right: 9px; font-size: 12px; opacity: .7; }
+.songtile .songmeta, .songtile .songstate { font-size: 12px; opacity: .8; }
+.songtile:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.songsoff { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 8px; }
+.songsoff p { margin: 0; }
+.songactions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
+.songname { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.songname .f { flex: 1 1 220px; margin: 0; }
+.songbin { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.songbin li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
+.songbin i { width: 14px; height: 14px; border-radius: 4px; }
+/* (narrow: the name starts under the place's number, never beside it) */
+@media (max-width: 560px) { .songtile { min-height: 84px; padding: 22px 7px 6px; } .songtile b { font-size: 13px; } .songtile .songno { top: 4px; right: 7px; } }
 .helppage { max-width: 1100px; }
 .helptopics { margin-bottom: 20px; }
 .helplesson { margin-bottom: 18px; padding: 18px 20px; }
@@ -1970,6 +1993,9 @@ h3 { margin:0; font-size:17px; font-weight:600; }
 .helpknobs { grid-template-columns: minmax(0, 1fr); }
 .helpknobs b, .helpbuttons b { color: var(--dim); font-weight: 400; display: inline-block; min-width: 24px; }
 .helpknobs .faint { color: var(--faint); }
+/* what a knob is after KNOB BANK: amber, as the pad's own KNOB BANK button lights and the wall's help writes it */
+.helpknob2 { color: var(--a1); }
+.helpknoblegend { margin-top: 4px; }
 .helplist { list-style: none; padding: 0; margin: 0 0 14px; }
 .helplist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--faint); }
 @media(max-width:700px) { .helplessonhead .btn { width: 100%; } }

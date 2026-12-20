@@ -6,23 +6,35 @@ import java.io.DataOutputStream
 
 /**
  * A VMS-1 session as a file (SMC-PAD plan PD3: `files/vms/session.json` on a wall, the same on a phone): tempo,
- * swing, both machines' sounds and all their slots, and which slot each plays. Readable by a person:
+ * swing, both machines' sounds and all their slots, which slot each plays, and each machine's place in the mix (its
+ * volume, where in the room it sounds and how wide: [VmsInstrument.volume], [VmsInstrument.where],
+ * [VmsInstrument.width]). Readable by a person:
  *
  * ```
- * {"format":"polyorama.vms","version":1,"tempo":120,"swing":54,
+ * {"format":"polyorama.vms","version":2,"tempo":120,"swing":54,
  *  "drums":{"slot":0,"voices":{"kick":{"tune":50,"decay":300,"tone":2.5,"level":0.8},…},
  *           "slots":[{"kick":"x...x...x...x..x",…,"accent":"x...x.......x..."},null,…]},
  *  "bass":{"slot":0,"sound":{"wave":0.6,…,"cutoff":420,…},
- *          "slots":[{"steps":"33! . 33 45 . 33 36 -38 …","motions":{"cutoff":{"on":true,"shift":0,"points":[…64]}}},null,…]}}
+ *          "slots":[{"steps":"33! . 33 45 . 33 36 -38 …","motions":{"cutoff":{"on":true,"shift":0,"points":[…64]}}},null,…]},
+ *  "mix":{"drums":{"volume":1,"where":0.5,"width":0.7},"bass":{"volume":0.8,"where":0.5,"width":0.7}}}
  * ```
  *
- * A drum row is a character per step (`.` silent, `x` a hit, `X` an accented hit); a bass step is `.`, a MIDI note,
- * the note with `!` (an accent) or with `-` before it (joined to the step before). An empty slot is null. Not kept:
- * what is on show, the cursor, what is switched off for now, Record, and whether the beat runs.
+ * A drum row is a character per step (`.` silent, `x` a hit, `X` an accented hit) while every hit in it is a plain one
+ * or a full accent; a row with hits of other strengths is a list of sixteen numbers instead, how hard each step is
+ * struck (0 silent, else a MIDI velocity: `[100,0,0,0,62,0,…]`). A bass step is `.`, a MIDI note, the note with `!` (an
+ * accent) or with `-` before it (joined to the step before). An empty slot is null. Not kept: what is on show, the
+ * cursor, what is switched off or pushed for now, Record, and whether the beat runs.
+ *
+ * Version 1 (before a step kept how hard it is struck, and before the mix) is read too: its rows are all of the first
+ * kind, and its machines are at full volume, in front, fairly wide, as in any file that leaves the mix out.
+ *
+ * On a device that has songs ([VmsSongs]) the text ends with `"id"`, the song it is the session of
+ * ([VmsInstrument.songId]): whoever hands it to the songs' store a moment later is not taken in when another song has
+ * come in meanwhile ([VmsInstrument.songWrite]). A song's file has more keys of its own; a reader takes no notice of them.
  */
 object VmsSession {
     const val FORMAT = "polyorama.vms"
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** The session of [v] as text. */
     fun write(v: VmsInstrument): String {
@@ -31,7 +43,11 @@ object VmsSession {
         for (voice in DrumEngine.VOICES) voices[key(voice.name)] = DrumSettings.PARAMS.associate { key(it.name) to sig(d.settings[voice, it]) }
         val drumSlots = d.slots.map { p ->
             if (p.empty) null else LinkedHashMap<String, Any?>().apply {
-                for (voice in DrumEngine.VOICES) put(key(voice.name), String(CharArray(DrumPattern.STEPS) { s -> when (p[voice, s]) { DrumPattern.HIT -> 'x'; DrumPattern.ACCENT -> 'X'; else -> '.' } }))
+                for (voice in DrumEngine.VOICES) {
+                    val levels = List(DrumPattern.STEPS) { s -> p.level(voice, s) }
+                    put(key(voice.name), if (levels.any { it != 0 && it != DrumPattern.HIT_LEVEL && it != DrumPattern.ACCENT_LEVEL }) levels
+                        else String(CharArray(DrumPattern.STEPS) { s -> when (levels[s]) { DrumPattern.HIT_LEVEL -> 'x'; DrumPattern.ACCENT_LEVEL -> 'X'; else -> '.' } }))
+                }
                 put("accent", String(CharArray(DrumPattern.STEPS) { s -> if (p.accent(s)) 'x' else '.' }))
             }
         }
@@ -47,11 +63,24 @@ object VmsSession {
                 if (motions.isNotEmpty()) put("motions", motions)
             }
         }
-        return MiniJson.write(linkedMapOf(
+        val id = v.songId
+        return MiniJson.write(linkedMapOf<String, Any?>(
             "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(),
             "drums" to linkedMapOf("slot" to d.slot, "voices" to voices, "slots" to drumSlots),
-            "bass" to linkedMapOf("slot" to b.slot, "sound" to BassParam.values().associate { key(it.name) to sig(b.settings[it]) }, "slots" to bassSlots)))
+            "bass" to linkedMapOf("slot" to b.slot, "sound" to BassParam.values().associate { key(it.name) to sig(b.settings[it]) }, "slots" to bassSlots),
+            "mix" to VmsMachine.values().associate { key(it.name) to linkedMapOf("volume" to round(v.volume(it)), "where" to round(v.where(it)), "width" to round(v.width(it))) })
+            .apply { if (id != 0) put("id", id) })
     }
+
+    /** True when [o], a file's keys, is a session this version can read. */
+    fun readable(o: Map<*, *>): Boolean = o["format"] == FORMAT && (o["version"] as? Number)?.toInt() in 1..VERSION
+
+    /**
+     * A session with nothing in it, at [tempo] and [swing]: no pattern in any slot of either machine, the sounds and
+     * the mix a new instrument has. What a new, empty song starts as ([VmsInstrument.songNew]).
+     */
+    fun blank(tempo: Double, swing: Double): Loaded =
+        read("{\"format\":\"$FORMAT\",\"version\":$VERSION,\"tempo\":${tempo.toInt()},\"swing\":${Math.round(swing * 100)}}")!!
 
     /** What a session file holds, ready for [VmsInstrument.unsnapshot], and the slot each machine plays. */
     class Loaded(val snapshot: ByteArray, val drumSlot: Int, val bassSlot: Int)
@@ -60,7 +89,7 @@ object VmsSession {
     fun read(text: String): Loaded? = try {
         require(text.length <= 1_000_000)
         val o = MiniJson.obj(text)
-        require(o["format"] == FORMAT && (o["version"] as? Number)?.toInt() == VERSION)
+        require(readable(o))
         fun num(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() }
         val tempo = num(o["tempo"]) ?: 120.0
         val swing = num(o["swing"]) ?: 50.0
@@ -77,8 +106,9 @@ object VmsSession {
             val m = raw as? Map<*, *> ?: return@forEachIndexed
             if (k >= DrumEngine.SLOTS) return@forEachIndexed
             val p = dSlots[k]
-            for (voice in DrumEngine.VOICES) (m[key(voice.name)] as? String)?.let { row ->
-                for (s in 0 until minOf(DrumPattern.STEPS, row.length)) p[voice, s] = when (row[s]) { 'x' -> DrumPattern.HIT; 'X' -> DrumPattern.ACCENT; else -> DrumPattern.OFF }
+            for (voice in DrumEngine.VOICES) when (val row = m[key(voice.name)]) {
+                is String -> for (s in 0 until minOf(DrumPattern.STEPS, row.length)) p[voice, s] = when (row[s]) { 'x' -> DrumPattern.HIT; 'X' -> DrumPattern.ACCENT; else -> DrumPattern.OFF }
+                is List<*> -> for (s in 0 until minOf(DrumPattern.STEPS, row.size)) p.setLevel(voice, s, num(row[s])?.let { Math.rint(it).toInt() } ?: 0)
             }
             (m["accent"] as? String)?.let { row -> for (s in 0 until minOf(DrumPattern.STEPS, row.length)) p.accent(s, row[s] == 'x') }
         }
@@ -103,7 +133,8 @@ object VmsSession {
                 }
             }
         }
-        // the layout of VmsInstrument.snapshot: tempo, swing, the drums' settings and slots, the bass's
+        val mm = o["mix"] as? Map<*, *> ?: emptyMap<String, Any?>()
+        // the layout of VmsInstrument.snapshot: tempo, swing, the drums' settings and slots, the bass's, the mix
         val bytes = ByteArrayOutputStream(4096)
         val out = DataOutputStream(bytes)
         out.writeShort(Math.rint(tempo).coerceIn(VmsClock.MIN_BPM, VmsClock.MAX_BPM).toInt())
@@ -112,17 +143,23 @@ object VmsSession {
         for (p in dSlots) out.write(p.bytes())
         for (p in BassParam.values()) out.writeFloat(bs.norm(p).toFloat())
         for (p in bSlots) p.save(out)
+        for (machine in VmsMachine.values()) {
+            val m = mm[key(machine.name)] as? Map<*, *>
+            out.writeFloat((num(m?.get("volume")) ?: 1.0).coerceIn(0.0, 1.0).toFloat())
+            out.writeFloat((num(m?.get("where")) ?: VmsInstrument.WHERE_FRONT).coerceIn(0.0, 1.0).toFloat())
+            out.writeFloat((num(m?.get("width")) ?: VmsInstrument.WIDTH_START).coerceIn(0.0, 1.0).toFloat())
+        }
         out.flush()
         fun slot(v: Any?) = (num(v)?.toInt() ?: 0).coerceIn(0, DrumEngine.SLOTS - 1)
         Loaded(bytes.toByteArray(), slot(dm["slot"]), slot(bm["slot"]))
     } catch (e: Exception) { null }
 
-    /** Puts the session in [text] into [v] (its engine is told what changed, nothing is struck); false when it could not be read. */
+    /**
+     * Puts the session in [text] into [v] (its engine is told what changed, nothing is struck, and nobody is pushed
+     * any more; it is what [VmsInstrument.songBack] goes back to); false when it could not be read.
+     */
     fun load(v: VmsInstrument, text: String): Boolean {
-        val l = read(text) ?: return false
-        v.unsnapshot(l.snapshot)
-        v.drums.putPick(l.drumSlot, -1); v.bass.putPick(l.bassSlot, -1)
-        v.history.reset()
+        v.become(read(text) ?: return false)
         return true
     }
 
@@ -143,7 +180,9 @@ object VmsSession {
 /**
  * Keeps a session file up to date (SMC-PAD plan PD3): [tick] is called often (the thread that feeds the beat); it
  * looks at most every [CHECK_MS] whether the session changed, and once it has stood still for [QUIET_MS] (or has gone
- * on changing for [LONGEST_MS], a long recording) hands the new text to [write], which puts it on file off this thread.
+ * on changing for [LONGEST_MS], a long recording) hands the new text to [write], which puts it on file off this thread:
+ * on a device that has songs by handing it to [VmsInstrument.songWrite] (the song that plays, in the songs' store),
+ * on one that has none into its one session file, as before there were songs.
  */
 class VmsAutosave(private val write: (String) -> Unit, private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private var checkedAt = Long.MIN_VALUE / 2

@@ -380,8 +380,12 @@ class VmsLink(
 
     companion object {
         const val PORT = 8402
-        /** 3: slots, swing, velocity, undo (SMC-PAD plan PD3; [VmsInstrument.STATE_VERSION] 2). 4: the rank byte is the [claim]. */
-        private const val VERSION = 4
+        /**
+         * 3: slots, swing, velocity, undo (SMC-PAD plan PD3; [VmsInstrument.STATE_VERSION] 2). 4: the rank byte is the
+         * [claim]. 5: a step is written with one press, as hard as it was struck (pad layout plan VP5;
+         * [VmsInstrument.STATE_VERSION] 3).
+         */
+        private const val VERSION = 5
         private const val HELLO = 1
         private const val ACTIONS = 2
         private const val STATE = 3

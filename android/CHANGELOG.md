@@ -11,6 +11,16 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-20
+- en: VMS-1 on the SMC-PAD is laid out anew: < and > choose what the pads are (Drums, Bass, Session, Songs), PAD BANK switches between playing and writing the 16 steps, KNOB BANK turns the knobs to their second page. One press writes a step, as hard as it is struck; held, K1 and K2 change that step
+  ro: VMS-1 pe SMC-PAD are o așezare nouă: < și > aleg ce sunt padurile (Tobe, Bas, Sesiune, Melodii), PAD BANK schimbă între cântat și scrisul celor 16 pași, KNOB BANK trece knob-urile pe a doua pagină. O apăsare scrie un pas, cât de tare e lovit; ținut apăsat, K1 și K2 schimbă acel pas
+- en: VMS-1 keeps songs: 32 places in the pad's Songs mode (a tap plays a song from the next bar at its own tempo, an empty pad takes a copy, Rec with an empty pad a new empty song), and a list on the web (Library › VMS-1 › Songs) and on the phone (♫) to name, lock, download or bin them
+  ro: VMS-1 ține melodii: 32 de locuri în modul Melodii al padului (o atingere cântă melodia de la măsura următoare, cu tempoul ei, un pad liber ia o copie, Rec cu un pad liber o melodie nouă, goală), plus o listă pe web (Bibliotecă › VMS-1 › Melodii) și pe telefon (♫) ca să le numești, blochezi, descarci sau arunci
+- en: VMS-1's Session is a mixer: each instrument has a volume knob (left: softer, right: the others softer), a tap on the pattern that plays silences the instrument, and with room speakers each instrument has its place in the room (Where, How wide), drawn from above
+  ro: Sesiunea din VMS-1 e un mixer: fiecare instrument are un knob de volum (stânga: mai încet, dreapta: celelalte mai încet), o atingere pe ritmul care cântă oprește instrumentul, iar cu boxele camerei fiecare instrument are locul lui în cameră (Unde, Cât de larg), desenat de sus
+- en: VMS-1 shows which knob of the pad turns each handle, as a numbered ring beside it (white: the first knob bank, orange: after KNOB BANK), and a bass note pressed harder opens the filter
+  ro: VMS-1 arată ce knob al padului mișcă fiecare mâner, cu un inel numerotat lângă el (alb: prima bancă de knob-uri, portocaliu: după KNOB BANK), iar o notă de bas apăsată mai tare deschide filtrul
+- en: VMS-1's lessons teach the pad's new layout, and the pad's help names both knob banks
+  ro: Lecțiile VMS-1 predau noua așezare a padului, iar ajutorul padului numește ambele bănci de knob-uri
 - en: The SMC-PAD plays the same on its DAW preset (SHIFT + pad 2): Play, Stop, Rec, < > and the knobs used to do nothing there, so VMS-1 took the pads only
   ro: SMC-PAD cântă la fel și pe presetul lui DAW (SHIFT + pad 2): Play, Stop, Rec, < > și knob-urile nu făceau nimic acolo, așa că VMS-1 primea doar padurile
 - en: The SMC-PAD's KNOB BANK works in VMS-1 and the Experimental synth: it turns the knobs to their second page, whatever bank the pads are in (in VMS-1's bass: Attack, Decay, Sustain and Release on knobs 1-4), and the wall says "knobs: bank 2" in orange. PAD BANK no longer moves the knobs

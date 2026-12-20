@@ -38,6 +38,8 @@ class VmsDraw : SceneDraw {
         val now = feed.frame()
         val vms = feed.vms
         picture.words = feed::word
+        // the pad's knobs, the room's speakers and the songs: what the host knows and the pictures show
+        picture.hints = feed.hints(); picture.room = feed.room(); picture.songs = feed.songs()
         // An upright wall gets the frame turned: the pictures have a tall arrangement, and the rail takes two lines.
         val tall = h > w
         val fw = if (tall) Design.H else Design.W

@@ -46,6 +46,16 @@ class VmsClock {
         bpm = b
     }
 
+    /**
+     * A new tempo from [step] on, a step no reader was handed yet: a song that comes in on a bar line brings its own
+     * ([VmsInstrument.songLoad]). The bar line itself stays where the old tempo put it.
+     */
+    @Synchronized fun tempoFrom(step: Long, value: Double) {
+        val b = Math.rint(value).coerceIn(MIN_BPM, MAX_BPM)
+        if (playing) { anchorMs = evenTime(step); anchorStep = step }
+        bpm = b
+    }
+
     val tempoNorm: Double get() = (bpm - MIN_BPM) / (MAX_BPM - MIN_BPM)
     fun tempoOf(norm: Double) = MIN_BPM + (MAX_BPM - MIN_BPM) * norm.coerceIn(0.0, 1.0)
 
@@ -307,8 +317,8 @@ class DrumMoment(
 )
 
 /**
- * The drum machine as it is played (plan VMS-1 v1): eight voices, a sixteen-step pattern with a row of accents
- * for the whole kit, and the measured hit of the one voice being looked at. That voice plays on a bus of its own, so the taps hold it alone while
+ * The drum machine as it is played (plan VMS-1 v1): eight voices, a sixteen-step pattern that keeps how hard each
+ * step is struck, with a row of accents for the whole kit, and the measured hit of the one voice being looked at. That voice plays on a bus of its own, so the taps hold it alone while
  * the rest of the kit plays on. Everything is timed on the engine's clock.
  *
  * The machine keeps [SLOTS] patterns ([slots]); the one that plays, and that everything edits, is [pattern] (slot
@@ -387,8 +397,20 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
 
     /** Puts the playing and the queued slot back as they were (a press that picked one turned out to be held). */
     fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
-    /** The queued slot takes over: at a bar's first step, while the beat runs. */
-    private fun turn() { val q = queued; if (q >= 0) { slot = q; queued = -1 } }
+    /**
+     * Done once when the beat next reaches a bar's first step, before that step is struck and before a queued slot
+     * takes over (stopped: with the next [pump]): there the instrument lets a whole song come in
+     * ([VmsInstrument.songLoad]). It is told the step, counted since Play, and the engine time the step sounds at; both
+     * -1 while the beat stands still. While the beat runs it is called under the kit's lock and the beat's: it must not
+     * wait for the bass.
+     */
+    @Volatile var atBar: ((step: Long, atMs: Long) -> Unit)? = null
+
+    /** What waits for the bar takes over: at a bar's first step, while the beat runs. First [atBar], then the queued slot. */
+    private fun turn(step: Long = -1, atMs: Long = -1) {
+        atBar?.let { atBar = null; it(step, atMs) }
+        val q = queued; if (q >= 0) { slot = q; queued = -1 }
+    }
 
     /** Switches the accents off for now, or on again; true = they are on now. */
     fun toggleAccents(): Boolean { accents = !accents; return accents }
@@ -397,6 +419,15 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
     fun accented(step: Int): Boolean = accents && pattern.accent(step)
     /** True when [v]'s hit on [step] is struck harder: its own accent, or the kit's (while accents are on). */
     fun accented(v: DrumVoice, step: Int): Boolean = accents && (pattern.accent(step) || pattern[v, step] == DrumPattern.ACCENT)
+    /**
+     * How hard [v]'s hit on [step] is struck, as the engine counts it (0..1): as hard as the step says
+     * ([DrumVoice.levelOf] its [DrumPattern.level]), fully where the kit has an accent. With the accents switched off
+     * nothing is struck harder than a plain hit; what is softer stays soft.
+     */
+    fun strength(v: DrumVoice, step: Int): Double {
+        val own = DrumVoice.levelOf(pattern.level(v, step))
+        return if (!accents) minOf(own, DrumVoice.VELOCITY) else if (pattern.accent(step)) 1.0 else own
+    }
 
     /** The kit as it stands, for a device that follows this one: the looked-at voice, what is switched off, the settings, the pattern. */
     fun save(o: java.io.DataOutputStream) {
@@ -425,9 +456,12 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         for (k in slots.indices) o.write(slots[k].bytes())
     }
 
-    /** Takes back what [snapshot] wrote: a changed setting goes to the engine. */
-    fun unsnapshot(i: java.io.DataInputStream) {
-        for (v in VOICES) for (p in DrumSettings.PARAMS) settings.setNorm(v, p, i.readFloat().toDouble())?.let { port.send(it) }
+    /**
+     * Takes back what [snapshot] wrote: a changed setting goes to the engine, at once, or for engine time [atMs] when
+     * one is given (a song that comes in on a bar line: what still sounds before it keeps its own sound).
+     */
+    fun unsnapshot(i: java.io.DataInputStream, atMs: Long = -1) {
+        for (v in VOICES) for (p in DrumSettings.PARAMS) settings.setNorm(v, p, i.readFloat().toDouble())?.let { if (atMs < 0) port.send(it) else port.sendAt(atMs, it) }
         val b = ByteArray(DrumPattern.BYTES)
         for (k in slots.indices) { i.readFully(b); synchronized(lock) { slots[k].load(b, 0) } }
     }
@@ -457,7 +491,8 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
 
     /**
      * A pad or a key is struck by hand: heard at once and, with Record on while the beat runs, kept on the nearest
-     * step. [velocity] (MIDI, 1..127; 0 = not known) sets how loud ([DrumVoice.levelOf]); struck at least
+     * step as hard as it was struck ([DrumPattern.written]: never softer than [VmsInstrument.STEP_FLOOR]). [velocity]
+     * (MIDI, 1..127; 0 = not known) sets how loud ([DrumVoice.levelOf]); struck at least
      * [VmsInstrument.ACCENT_VELOCITY] hard, or with [accent], it is an accent, and is kept as one.
      */
     fun play(v: DrumVoice, accent: Boolean = false, velocity: Int = 0) {
@@ -470,8 +505,9 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
             if (pos >= 0) {
                 val step = Math.round(pos)
                 val s = (step % DrumPattern.STEPS).toInt()
-                // (a hard hit is this voice's accent; a soft one over an accent it had keeps the accent)
-                if (hard) pattern[v, s] = DrumPattern.ACCENT else if (pattern[v, s] == DrumPattern.OFF) pattern[v, s] = DrumPattern.HIT
+                // (a hit of no known velocity, a phone's pad or a remote's key, is a plain one, and leaves a step that has a hit as it was)
+                if (accent) pattern[v, s] = DrumPattern.ACCENT
+                else if (velocity > 0 || pattern.level(v, s) == 0) pattern.setLevel(v, s, DrumPattern.written(velocity))
                 played[v.ordinal] = step
             }
             strike(v, now, hard, level)
@@ -504,17 +540,35 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         return now
     }
 
-    /** One press on a step of [v] that knows accents: silent, hit, accent, silent again; the new state. Stopped, a hit is heard at once. */
-    fun cycle(v: DrumVoice, step: Int): Int {
-        val now = pattern.cycle(v, step)
-        if (now != DrumPattern.OFF && !clock.playing) hit(v, now == DrumPattern.ACCENT || accented(step))
-        return now
+    /**
+     * One press on a step of [v] from a pad that knows how hard it was struck: a silent step is written that hard
+     * ([velocity], MIDI: [DrumPattern.written]) and, stopped, heard so at once; a step that has a hit goes silent.
+     * True = a hit now.
+     */
+    fun press(v: DrumVoice, step: Int, velocity: Int = 0): Boolean {
+        if (pattern.level(v, step) != 0) { pattern.setLevel(v, step, 0); return false }
+        pattern.setLevel(v, step, DrumPattern.written(velocity))
+        if (!clock.playing) audition(v, step)
+        return true
     }
+
+    /**
+     * The hit [v] has on [step] is struck [velocity] hard from now on (MIDI; never softer than
+     * [VmsInstrument.STEP_FLOOR]); a silent step stays silent. Stopped, it is heard so, at most every [AUDITION_MS].
+     */
+    fun stepLevel(v: DrumVoice, step: Int, velocity: Int) {
+        if (pattern.level(v, step) == 0) return
+        pattern.setLevel(v, step, velocity.coerceIn(VmsInstrument.STEP_FLOOR, 127))
+        if (!clock.playing && port.nowMs() - lastHit[v.ordinal] >= AUDITION_MS) audition(v, step)
+    }
+
+    /** [v] is struck now, as hard as its hit on [step] is. */
+    private fun audition(v: DrumVoice, step: Int) = synchronized(lock) { val l = strength(v, step); strike(v, port.nowMs(), l >= 1.0, l) }
 
     /** When [v] was last struck (engine ms; a step sent ahead counts from when it sounds); far in the past when never. */
     fun lastHitAt(v: DrumVoice): Long = lastHit[v.ordinal]
 
-    /** Every step of [v] in the playing pattern goes silent (its own accents with them). */
+    /** Every step of [v] in the playing pattern goes silent. */
     fun clearVoice(v: DrumVoice) { synchronized(lock) { for (s in 0 until DrumPattern.STEPS) pattern[v, s] = DrumPattern.OFF } }
 
     /** Lays a hit of [v] on [step], or takes it away, without a sound: for a finger painting on. */
@@ -536,8 +590,8 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) {
         clock.advance(reader, now, VmsClock.AHEAD_MS) { step, at ->
             val s = (step % DrumPattern.STEPS).toInt()
             synchronized(lock) {
-                if (s == 0) turn()
-                for (v in VOICES) if (pattern[v, s] != DrumPattern.OFF && !muted[v.ordinal] && played[v.ordinal] != step) strike(v, at, accented(v, s))
+                if (s == 0) turn(step, at)
+                for (v in VOICES) if (pattern.level(v, s) != 0 && !muted[v.ordinal] && played[v.ordinal] != step) { val l = strength(v, s); strike(v, at, l >= 1.0, l) }
             }
         }
         synchronized(lock) {

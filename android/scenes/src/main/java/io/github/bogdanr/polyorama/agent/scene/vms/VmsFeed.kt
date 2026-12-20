@@ -25,6 +25,12 @@ interface VmsFeed {
     fun lesson(): io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? = null
     /** A string key of the surface's ("pad_v_drums") or of a lesson's in the viewer's language. */
     fun string(key: String): String = key
+    /** What the knobs of the pad that plays the instrument turn, for the rings beside the handles ([VmsPicture.hints]); null with no pad. */
+    fun hints(): VmsPadHints? = null
+    /** The loudspeakers the instrument is heard through, for the Mix's room from above ([VmsPicture.room]); null when a sound cannot be placed. */
+    fun room(): VmsRoom? = null
+    /** The songs' places, for the Songs picture ([VmsPicture.songs]); null on a device that keeps one session only. */
+    fun songs(): VmsSongTiles? = null
 
     companion object {
         /** Set once by the app that has an engine (the wall's agent). */

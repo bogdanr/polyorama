@@ -28,6 +28,10 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * another. Under the title: pad 16 starts the lesson; `<` + `>` again or Back closes it. The wall behind stays faintly
  * visible (black at [VEIL]), so the pads can be tried with the map in view.
  *
+ * Each knob is named for both of its banks (pad layout plan VP4: KNOB BANK says nothing until a knob is turned): white
+ * what it is in the first, amber ([KNOBS_2]) what it is after KNOB BANK, and under the knobs one amber line says so. The
+ * title names the pads' second bank when the sheet is that one's (PAD BANK).
+ *
  * An overlay over everything (VMS-1, the synth, apps), click-through, as the lessons' card ([io.github.bogdanr.polyorama.agent.tutorial.TutorialHost]).
  * [show] takes a supplier, asked four times a second, so a mode changed while it is up shows at once. Any thread.
  */
@@ -98,6 +102,10 @@ object PadHelpHost {
     private const val LESSON_PAD = 15
     /** The knobs in one column, 8 at the top and 1 at the bottom (owner 2026-12-04: "They should go from 1-8 from bottom to top"). */
     private val KNOB_ORDER = intArrayOf(7, 6, 5, 4, 3, 2, 1, 0)
+    /** Between a knob's two names. */
+    private const val KNOB_GAP = 18f
+    /** The knobs' second bank: amber, as the SMC-PAD's own KNOB BANK button lights and as VMS-1's strip and hints say it. */
+    private val KNOBS_2 = Design.accent(1)
 
     private class Layer(private val ctx: Context) : View(ctx) {
         private var source: (() -> PadHelp.Sheet?)? = null
@@ -167,15 +175,15 @@ object PadHelpHost {
 
         /**
          * Three columns that never meet ([GAP] between them): the knobs as a list, 8 at the top to 1 at the
-         * bottom, the 16 pads as a 4 x 4 grid (pad 13 top-left),
+         * bottom, each with its two banks' names, the 16 pads as a 4 x 4 grid (pad 13 top-left),
          * the buttons on the right. Under the title, the lesson and how to close. Every text is fitted ([fit]): whole
          * words, 28 px or more, the condensed face when the light one is too wide, narrowed as a last resort; never cut.
          */
         private fun draw(c: Canvas, s: PadHelp.Sheet, a: Float) {
             val left = Design.SAFE
             val right = Design.W - Design.SAFE
-            // the title: what it is about, the instrument, its mode (without "What the pad does here" when too long)
-            val parts = listOf(word("pad_help_title"), word(s.title), word(s.mode)).filter { it.isNotEmpty() }
+            // the title: what it is about, the instrument, its mode, the pads' second bank (without "What the pad does here" when too long)
+            val parts = listOf(word("pad_help_title"), word(s.title), word(s.mode), word(s.bank)).filter { it.isNotEmpty() }
             val full = parts.joinToString(" · ")
             val title = if (pTitle.measureText(full) <= right - left || parts.size < 2) full else parts.drop(1).joinToString(" · ")
             drawFitted(c, fit(title, right - left, 1, Design.LABEL), left, 84f, 0f, Design.TEXT, a, Paint.Align.LEFT)
@@ -194,19 +202,34 @@ object PadHelpHost {
             c.drawText(word("pad_help_pads"), PADS_X, HEAD_Y, pHead)
             c.drawText(word("pad_help_buttons"), BUTTONS_X, HEAD_Y, pHead)
 
-            // the knobs: a ring with the printed number, the word beside it on one line
+            // the knobs: a ring with the printed number, beside it on one line what the knob is in the knobs' first bank
+            // (white) and after KNOB BANK (amber); a knob that is nothing in either stays faint
             var y = TOP_Y
+            var amber = false
             for (k in KNOB_ORDER) {
                 val label = s.knobs.getOrNull(k).orEmpty()
-                val used = label.isNotEmpty() && label != RemoteSurfaceTarget.UNUSED
+                val one = if (label.isNotEmpty() && label != RemoteSurfaceTarget.UNUSED) word(label).ifEmpty { label } else ""
+                val two = s.knobs2.getOrNull(k).orEmpty().let { if (it.isEmpty()) "" else word(it).ifEmpty { it } }
+                val used = one.isNotEmpty() || two.isNotEmpty()
                 line.strokeWidth = 3f; line.color = col(if (used) Design.LIT else Design.FAINT, a)
                 c.drawCircle(KNOBS_X + 18f, y - 10f, 18f, line)
                 pCenter.color = col(if (used) Design.TEXT else Design.DIM, a)
                 c.drawText("${k + 1}", KNOBS_X + 18f, y, pCenter)
-                val text = if (used) word(label).ifEmpty { label } else "–"
-                drawFitted(c, fit(text, KNOBS_W - 48f, 1), KNOBS_X + 48f, y, 0f, if (used) Design.TEXT else Design.DIM, a, Paint.Align.LEFT)
+                val x = KNOBS_X + 48f; val w = KNOBS_W - 48f
+                if (two.isEmpty()) drawFitted(c, fit(one.ifEmpty { "–" }, w, 1), x, y, 0f, if (used) Design.TEXT else Design.DIM, a, Paint.Align.LEFT)
+                else {
+                    amber = true
+                    // (nothing in the first bank: its dash, so the amber name is not read as the first bank's)
+                    val first = one.ifEmpty { "–" }
+                    val f = fitPair(first, two, w)
+                    drawFitted(c, Fitted(listOf(first), f.condensed, f.scaleX, f.size), x, y, 0f, if (one.isEmpty()) Design.DIM else Design.TEXT, a, Paint.Align.LEFT)
+                    val at = x + measurer(f.condensed, f.size).measureText(first) * f.scaleX + KNOB_GAP
+                    drawFitted(c, Fitted(listOf(two), f.condensed, f.scaleX, f.size), at, y, 0f, KNOBS_2, a, Paint.Align.LEFT)
+                }
                 y += KNOB_PITCH
             }
+            // whose the amber names are, in amber, under the knobs
+            if (amber) drawFitted(c, fit(word(PadHelp.KNOBS_2), KNOBS_W, 1), KNOBS_X, y + 8f, 0f, KNOBS_2, a, Paint.Align.LEFT)
 
             // the pads, pad 13 top-left; pad 16 says its number at its top-right, its words under it
             for (row in 0 until 4) for (colI in 0 until 4) {
@@ -275,6 +298,19 @@ object PadHelpHost {
             val ls = balanced(t, p, max)
             val widest = ls.maxOf { p.measureText(it) }
             return Fitted(ls, true, if (widest > w) w / widest else 1f, size)
+        }
+
+        /**
+         * Two texts side by side on one line of [w], [KNOB_GAP] apart, in one face and one narrowing (a knob's two names):
+         * light, else condensed, else condensed and narrowed. Never cut.
+         */
+        private fun fitPair(one: String, two: String, w: Float, size: Float = Design.BODY): Fitted {
+            for (cond in listOf(false, true)) {
+                val p = measurer(cond, size)
+                if (p.measureText(one) + KNOB_GAP + p.measureText(two) <= w) return Fitted(listOf(one, two), cond, 1f, size)
+            }
+            val p = measurer(true, size)
+            return Fitted(listOf(one, two), true, (w - KNOB_GAP) / (p.measureText(one) + p.measureText(two)), size)
         }
 
         /** Greedy lines of [w]; null when a word alone is wider than [w]. */

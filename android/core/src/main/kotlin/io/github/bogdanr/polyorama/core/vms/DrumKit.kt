@@ -120,24 +120,28 @@ enum class DrumVoice(
 }
 
 /**
- * A pattern: eight voices by sixteen steps, each step of a voice silent, a hit or an accented hit, and one more row
- * for the whole kit: the accents. On a step that has an accent every voice that plays is struck harder (as on a
- * TR-808); a voice's own accent (a pad struck hard while recording, or a step taken through hit and accent) is
- * struck harder alone.
+ * A pattern: eight voices by sixteen steps, each step of a voice silent or struck, and one more row for the whole
+ * kit: the accents. A struck step keeps how hard ([level]: a MIDI velocity, 1-127), so what Record keeps sounds as it
+ * was played; as a kind ([get]) it is a hit, or from [VmsInstrument.ACCENT_VELOCITY] on an accented hit. On a step
+ * that has an accent every voice that plays is struck harder (as on a TR-808); a voice's own accent (a pad struck hard
+ * while recording, or a step written hard) is struck harder alone.
  */
 class DrumPattern {
     private val cells = ByteArray(DrumVoice.values().size * STEPS)
     private val accents = BooleanArray(STEPS)
 
-    operator fun get(v: DrumVoice, step: Int): Int = cells[v.ordinal * STEPS + step].toInt()
-    operator fun set(v: DrumVoice, step: Int, value: Int) { cells[v.ordinal * STEPS + step] = value.coerceIn(OFF, ACCENT).toByte() }
+    /** What kind of step [step] of [v] is: [OFF], [HIT], or [ACCENT] when it is struck at least [VmsInstrument.ACCENT_VELOCITY] hard. */
+    operator fun get(v: DrumVoice, step: Int): Int = cells[v.ordinal * STEPS + step].toInt().let { if (it == 0) OFF else if (it < VmsInstrument.ACCENT_VELOCITY) HIT else ACCENT }
+    /** Makes the step silent ([OFF]), a plain hit ([HIT]: [HIT_LEVEL]) or an accented one ([ACCENT]: [ACCENT_LEVEL]). */
+    operator fun set(v: DrumVoice, step: Int, value: Int) { cells[v.ordinal * STEPS + step] = (when (value.coerceIn(OFF, ACCENT)) { HIT -> HIT_LEVEL; ACCENT -> ACCENT_LEVEL; else -> 0 }).toByte() }
+    /** How hard [step] of [v] is struck: 0 = silent, else a MIDI velocity (1-127). */
+    fun level(v: DrumVoice, step: Int): Int = cells[v.ordinal * STEPS + step].toInt()
+    fun setLevel(v: DrumVoice, step: Int, velocity: Int) { cells[v.ordinal * STEPS + step] = velocity.coerceIn(0, 127).toByte() }
     /** One press on a step: a hit, or silent again. */
     fun toggle(v: DrumVoice, step: Int): Int { val n = if (this[v, step] == OFF) HIT else OFF; this[v, step] = n; return n }
-    /** One press on a step that knows accents: silent, hit, accented hit, silent again. */
-    fun cycle(v: DrumVoice, step: Int): Int { val n = (this[v, step] + 1) % 3; this[v, step] = n; return n }
 
     /** True when nothing at all is in the pattern: no hit, no accent. An empty slot. */
-    val empty: Boolean get() { for (c in cells) if (c.toInt() != OFF) return false; for (a in accents) if (a) return false; return true }
+    val empty: Boolean get() { for (c in cells) if (c.toInt() != 0) return false; for (a in accents) if (a) return false; return true }
 
     /** Everything taken out. */
     fun clear() { cells.fill(0); accents.fill(false) }
@@ -147,19 +151,19 @@ class DrumPattern {
     fun accent(step: Int, on: Boolean) { accents[step] = on }
 
     /** True when [v] plays nowhere in the pattern. */
-    fun silent(v: DrumVoice): Boolean { for (s in 0 until STEPS) if (this[v, s] != OFF) return false; return true }
+    fun silent(v: DrumVoice): Boolean { for (s in 0 until STEPS) if (level(v, s) != 0) return false; return true }
 
     fun copyFrom(o: DrumPattern) { System.arraycopy(o.cells, 0, cells, 0, cells.size); System.arraycopy(o.accents, 0, accents, 0, STEPS) }
 
-    /** Everything in one row of bytes (the voices' steps, then the accents), and back: for a copy sent to another device. */
+    /** Everything in one row of bytes (how hard each of the voices' steps is struck, then the accents), and back: for a copy sent to another device. */
     fun bytes(): ByteArray = ByteArray(cells.size + STEPS).also { System.arraycopy(cells, 0, it, 0, cells.size); for (s in 0 until STEPS) it[cells.size + s] = if (accents[s]) 1 else 0 }
-    fun load(b: ByteArray, from: Int) { for (i in cells.indices) cells[i] = b[from + i].toInt().coerceIn(OFF, ACCENT).toByte(); for (s in 0 until STEPS) accents[s] = b[from + cells.size + s].toInt() != 0 }
+    fun load(b: ByteArray, from: Int) { for (i in cells.indices) cells[i] = b[from + i].toInt().coerceIn(0, 127).toByte(); for (s in 0 until STEPS) accents[s] = b[from + cells.size + s].toInt() != 0 }
 
     /** Fills the pattern from one line per voice (`.` silent, `x` hit, `X` accented hit) and, after the voices, one for the accents. */
     fun load(vararg rows: String) {
         val voices = DrumVoice.values().size
         for ((r, row) in rows.withIndex()) for (s in 0 until minOf(STEPS, row.length))
-            if (r < voices) cells[r * STEPS + s] = (when (row[s]) { 'x' -> HIT; 'X' -> ACCENT; else -> OFF }).toByte() else if (r == voices) accents[s] = row[s] == 'x'
+            if (r < voices) cells[r * STEPS + s] = (when (row[s]) { 'x' -> HIT_LEVEL; 'X' -> ACCENT_LEVEL; else -> 0 }).toByte() else if (r == voices) accents[s] = row[s] == 'x'
     }
 
     companion object {
@@ -167,8 +171,16 @@ class DrumPattern {
         const val OFF = 0
         const val HIT = 1
         const val ACCENT = 2
+        /** How hard a plain hit and an accented one are struck when nothing says more: what [set] writes. */
+        const val HIT_LEVEL = 100
+        const val ACCENT_LEVEL = 127
         /** How many bytes [bytes] gives. */
         val BYTES = DrumVoice.values().size * STEPS + STEPS
+        /**
+         * How hard a step is written for a pad struck with MIDI [velocity]: as hard as it was struck, but never softer
+         * than [VmsInstrument.STEP_FLOOR] (a written step must be heard); 0 (no velocity known) is a plain hit.
+         */
+        fun written(velocity: Int): Int = if (velocity <= 0) HIT_LEVEL else velocity.coerceIn(VmsInstrument.STEP_FLOOR, 127)
         /** The groove a new session starts with, so Play does something at once. */
         fun house() = DrumPattern().apply {
             load("x...x...x...x..x", "....x.......x...", "..x...x...x...x.", "..............x.", "................", "................", "....x.......x...", "................",

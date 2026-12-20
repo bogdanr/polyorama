@@ -24,6 +24,11 @@ data class SurfaceView(
      * the knobs' own, whatever [bank] the pads are in (owner 2026-12-20: KNOB BANK did nothing, PAD BANK moved the knobs).
      */
     val knobBank: Int = 0,
+    /**
+     * The eight knobs of the knob bank the knobs are NOT on (empty for a device with one bank): a wall can name both
+     * banks at once, since the SMC-PAD's KNOB BANK says nothing until a knob is turned.
+     */
+    val knobsOther: List<Knob> = emptyList(),
     /** 16 pads in profile order: pad 1 (bottom-left) first, MPC order. */
     val pads: List<Pad> = List(16) { Pad() },
     /** 8 knobs, K1 first. */
@@ -56,8 +61,12 @@ data class SurfaceView(
      */
     data class Pad(val label: String = "", val text: String = "", val color: Int = 0, val level: Level = Level.OFF, val playhead: Boolean = false)
 
-    /** A knob: [value] 0..1 (NaN = unassigned or unknown), [text] the value for people ("120 bpm"), [steps] > 1 for a stepped one. */
-    data class Knob(val label: String = "", val value: Double = Double.NaN, val text: String = "", val steps: Int = 0)
+    /**
+     * A knob: [value] 0..1 (NaN = unassigned or unknown), [text] the value for people ("120 bpm"), [steps] > 1 for a
+     * stepped one. [handle]: the target's own number for what the knob turns, -1 = none (VMS-1: the handle's place in
+     * `VmsFocus.WALK`, so its picture can put the knob's number beside that handle).
+     */
+    data class Knob(val label: String = "", val value: Double = Double.NaN, val text: String = "", val steps: Int = 0, val handle: Int = -1)
 
     data class Button(val label: String = "", val lit: Boolean = false)
 
@@ -69,12 +78,14 @@ data class SurfaceView(
         "knob_bank" to knobBank,
         "pads" to pads.map { linkedMapOf("label" to it.label, "text" to it.text, "color" to "#%06X".format(it.color and 0xFFFFFF),
             "level" to it.level.name.lowercase(), "playhead" to it.playhead) },
-        "knobs" to knobs.map { linkedMapOf("label" to it.label, "value" to it.value.takeIf { v -> !v.isNaN() }, "text" to it.text, "steps" to it.steps) },
+        "knobs" to knobs.map { knobJson(it) }, "knobs_other" to knobsOther.map { knobJson(it) },
         "buttons" to buttons.mapValues { (_, b) -> linkedMapOf("label" to b.label, "lit" to b.lit) },
         "hint" to hint, "flash" to flash,
         "hold" to hold?.let { linkedMapOf("control" to it.control, "progress" to it.progress) },
         "mode_at" to modeAt, "cue" to cue,
     )
+
+    private fun knobJson(k: Knob) = linkedMapOf("label" to k.label, "value" to k.value.takeIf { v -> !v.isNaN() }, "text" to k.text, "steps" to k.steps, "handle" to k.handle)
 
     /** [cue] put in: the cued pads pulse, at [phaseOn] bright, else lit (a dark pad lights in its colour, white if it has none). */
     fun cued(cue: List<String>, phaseOn: Boolean): SurfaceView {
@@ -140,6 +151,33 @@ interface SurfaceTarget {
 
     /** Knob units per step of a stepped knob [i] ([Surface.STEP_UNITS] unless the target wants it finer). */
     fun knobStepUnits(mode: Int, page: Int, i: Int): Int = Surface.STEP_UNITS
+
+    /** The eight knobs of knob bank [page] in [mode], as [view] shows them. Override when [view] is costly. */
+    fun knobs(mode: Int, page: Int): List<SurfaceView.Knob> = view(mode, 0, page).knobs
+
+    /**
+     * Channel pressure (aftertouch: one value 0-127 for every pad held) while this target is played; true = taken
+     * (false: the message goes the way it went before there was a surface).
+     */
+    fun pressure(mode: Int, value: Int): Boolean = false
+
+    /** The surface starts playing this target (a device came, or what is in front changed), in [mode], [bank] and knob bank [page]. */
+    fun attached(mode: Int, bank: Int, page: Int) {}
+
+    /** The surface stops playing this target (what is in front changed, or the device went). Held pads were let go first. */
+    fun detached() {}
+
+    /** The pads' bank changed (a pad of the other bank was played, or the device said so) while in [mode]. */
+    fun bankChanged(mode: Int, bank: Int) {}
+
+    /** The knobs' bank changed (a knob of the other bank was touched) while in [mode]. */
+    fun pageChanged(mode: Int, page: Int) {}
+
+    /**
+     * A mode (one of [modes]) the target wants the surface in after what was just pressed, asked once after every pad
+     * and button (VMS-1: a new empty song puts the pad on Drums, ready to play); null = stay.
+     */
+    fun wantsMode(): String? = null
 
     /**
      * The target's own timers (a held key repeating), run by the [Surface] on each message and every ~50 ms while

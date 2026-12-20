@@ -8,6 +8,10 @@ import { t } from '../core/i18n.js'
 // step by step (the wall's own lines, GET /api/tutorial), the pad's cheat sheet for every mode (the wall's own views,
 // GET /api/tutorial/sheets: what the HUDs and Pad Live draw) and "Start the lesson on the wall". Nothing here sounds:
 // only that button acts, on the wall this page talks to (VMS-1's and the synth's lessons open their instrument).
+//
+// A mode has a second sheet where PAD BANK shows other pads (VMS-1: an instrument played, then its 16 steps written),
+// named after its mode ("Drums · after PAD BANK"). Every knob is named for both knob banks, as on the wall's own help:
+// what it is at first, then in amber what it is after KNOB BANK.
 
 export const TOPICS = [
   { id: 'menu', title: 'tut_menu', lessons: ['menu'], keys: ['help_menu_remote_keys', 'help_menu_ds4_keys'] },
@@ -22,17 +26,26 @@ const BUTTONS = [['prev', '<'], ['next', '>'], ['play', '▶'], ['stop', '‖'],
 const KNOB_ORDER = [7, 6, 5, 4, 3, 2, 1, 0]   // 8 at the top to 1 at the bottom (owner 2026-12-04)
 const word = k => k ? t(k) : ''
 
-/** One mode's cheat sheet: the pads as they lie (pad 13 top-left), the knobs as they lie (two columns, 7 8 on top), the buttons, its hint. */
-const knob = (k, i) => html`<span class=${k.label && k.label !== 'pad_r_unused' ? '' : 'faint'}><b>K${i + 1}</b> ${word(k.label)}</span>`
+/**
+ * One sheet: the pads as they lie (pad 13 top-left), the knobs in one column (8 at the top), the buttons, its hint.
+ * A knob's two names come from the wall (`knob_names`, `knob_names_2`); a wall that does not send them yet names the
+ * knobs of the one bank it shows.
+ */
+const used = k => k && k !== 'pad_r_unused'
+const knob = (one, two, i) => html`<span class=${used(one) || two ? '' : 'faint'}><b>K${i + 1}</b> ${used(one) ? word(one) : two ? '–' : word(one)}${two
+  ? html` <span class="helpknob2">${word(two)}</span>` : ''}</span>`
 
 function Sheet({ v }) {
   const rows = [3, 2, 1, 0].map(r => [0, 1, 2, 3].map(c => v.pads[r * 4 + c]))
-  return html`<section class="helpsheet" aria-label=${word(v.mode)}>
-    <h3>${word(v.mode)}</h3>
+  const one = v.knob_names || (v.knobs || []).map(k => k.label), two = v.knob_names_2 || []
+  const name = word(v.mode) + (v.bank_name ? ' · ' + word(v.bank_name) : '')
+  return html`<section class="helpsheet" aria-label=${name} data-bank=${v.bank || 0}>
+    <h3>${name}</h3>
     ${v.hint && html`<p class="muted">${word(v.hint)}</p>`}
     <div class="helppads" role="list" aria-label=${t('help_pads')}>${rows.flat().map(p => html`<span role="listitem"
       class=${'helppad ' + (p?.level || 'off')} style=${p?.color && p.color !== '#000000' ? `--c:${p.color}` : ''}>${p?.text || word(p?.label)}</span>`)}</div>
-    <div class="helpknobs" aria-label=${t('help_knobs')}>${(v.knobs || []).length === 8 ? KNOB_ORDER.map(i => knob(v.knobs[i], i)) : (v.knobs || []).map(knob)}</div>
+    <div class="helpknobs" aria-label=${t('help_knobs')}>${(one.length === 8 ? KNOB_ORDER : one.map((_, i) => i)).map(i => knob(one[i], two[i], i))}
+      ${two.some(Boolean) && html`<span class="helpknob2 helpknoblegend">${t('pad_help_knobs_2')}</span>`}</div>
     <div class="helpbuttons" aria-label=${t('help_buttons')}>${BUTTONS.filter(([id]) => v.buttons?.[id]).map(([id, sym]) => html`<span><b>${sym}</b> ${word(v.buttons[id].label)}</span>`)}</div>
   </section>`
 }
@@ -80,7 +93,7 @@ export function Help({ toast, query }) {
       <p class="helppadhelp">${t('pad_help_hint')}</p>
       <p class="helppadhelp">${t('pad_help_menu_hint')}</p>
       ${modes.length > 1 && html`<p class="muted">${t('help_modes')}</p>`}
-      <div class="helpsheets">${modes.map(v => html`<${Sheet} key=${v.mode} v=${v} />`)}</div>`}
+      <div class="helpsheets">${modes.map(v => html`<${Sheet} key=${v.mode + '/' + (v.bank || 0)} v=${v} />`)}</div>`}
     ${data && html`<h2 class="helph">${t('help_lessons')}</h2>
       <ul class="helplist">${data.lessons.map(l => html`<li><a href=${'#/library/help?topic=' + (TOPICS.find(x => x.lessons.includes(l.id))?.id || 'menu')}>${word(l.title)}</a>
         <span class="muted">${l.done ? '✓ ' + t('help_done') : l.step != null ? t('help_lesson_step', l.step, l.steps) : ''}</span></li>`)}</ul>

@@ -5,49 +5,86 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceTarget
 import io.github.bogdanr.polyorama.core.midi.SurfaceView
 
 /**
- * The SMC-PAD (any controller with a written profile) on VMS-1, Push/MPC style (SMC-PAD plan PD4). Five modes, stepped
- * with `<` and `>`; bank A plays, bank B is the function layer of the same mode. The pad grid reads like the wall: steps
- * and slots run from the top-left pad, the way the pattern and the rail read; things you play (drums, bass notes) rise
- * from pad 1, bottom-left, as on an MPC.
+ * The SMC-PAD (any controller with a written profile) on VMS-1: the second layout (plan "VMS-1 on the SMC-PAD",
+ * 2026-12-20; the first, five modes with hidden bank B layers, was "very hard to use"). Three buttons, three questions:
  *
- * | Mode       | Bank A                                                          | Bank B                                        |
- * |------------|-----------------------------------------------------------------|-----------------------------------------------|
- * | Drums      | bottom rows: the 8 voices, with velocity (a hit picks the voice) | bottom: pick a voice, silently                |
- * |            | top rows: each voice on or off (lit, flashing on its hits)       | top: the drum patterns (slots 1-8)            |
- * | Drum steps | the 16 steps of the picked voice: silent, hit, accent; playhead  | bottom: pick a voice (heard) · top: drum slots |
- * | Bass keys  | 2 octaves of the bass's scale from pad 1; two pads held = slide  | 1 octave down, 2 up · top: bass slots         |
- * | Bass steps | 16 steps: silent, note, accent, joined; hold one, turn K1: pitch | bottom: the pitch a new step gets · top: slots |
- * | Session    | top rows: drum slots, bottom rows: bass slots; a tap plays it   | the same; held 1 s, the slot is emptied        |
- * |            | from the next bar (an empty one gets a copy of the one playing) |                                               |
+ * - **`<` `>`: what is played.** A ring: one stop per instrument (Drums, Bass; a lead and a sampler will be two more),
+ *   then Session and Songs.
+ * - **PAD BANK: play or write.** Bank 1 is played with the fingers; bank 2 is the 16 steps of the same instrument.
+ * - **KNOB BANK: the knobs' first bank or their second**, whatever bank the pads are in.
  *
- * Knobs, per machine, by the knobs' own bank (the SMC-PAD's KNOB BANK; never the pads' bank): the drums' K1-K4 are the
- * picked voice's Tune, Decay, Tone, Level, K5 tempo, K6 swing, K7 the voice, K8 the bass's Cutoff, on both knob banks; the
- * bass's knob bank 1 Cutoff, Resonance, Env amount, Drive, Decay, Glide, Sub, Wave, knob bank 2 Attack, Decay, Sustain,
- * Release, Octave, tempo, swing, Cutoff; Session tempo, swing and the bass's filter and decay. A knob
- * puts the wall's cursor on its handle, so the picture shows what it changes, and with Record on while the beat runs a
- * bass handle's movement is kept (as any handle moved then). A few seconds after the knob rests, the picture of the
- * mode comes back.
+ * | Mode    | PAD BANK 1 (play)                                                  | PAD BANK 2 (write)                                    |
+ * |---------|--------------------------------------------------------------------|-------------------------------------------------------|
+ * | Drums   | lower rows: the 8 voices, with velocity · upper rows: each on or off | the picked voice's 16 steps                           |
+ * | Bass    | pads 1-14: two octaves of the scale · 15, 16: octave down, up       | the 16 steps                                          |
+ * | Session | a row per instrument (Drums the top row, Bass the next), patterns 1-4 | patterns 5-8                                          |
+ * | Songs   | songs 1-16, from the top-left                                       | songs 17-32                                           |
+ *
+ * **A step** takes one press: a silent one is written at once, as hard as it was tapped; one that sounds is silenced
+ * when the pad is let go. While a step is held, K2 is its loudness (the bass: accent or not) and, for the bass, K1 its
+ * pitch; a bass step held and a later one tapped joins the note up to there. A new bass step takes the note last played.
+ *
+ * **Session** is the mixer: each row of pads and the two knobs beside it are an instrument's channel. A tap on a
+ * pattern plays it from the next bar (an empty one first gets a copy of the one playing); a tap on the one that plays
+ * mutes the instrument, and again brings it back. **Songs** is Session one level up: a tap loads a song at the next
+ * bar, a tap on an empty pad makes a copy of the song that plays (a variation), a tap on the one that plays brings it
+ * back to how it was when it was loaded.
+ *
+ * **Rec held is the eraser.** In an instrument, held 1 s, it clears the picked voice or the bass line. In Session,
+ * with a tap on a pattern, it empties it. In Songs, with a tap on an empty pad, it makes a new empty song (and the pad
+ * goes to Drums, ready to play); with a song held 1 s, the song goes to the bin. Never by a long press alone: a finger
+ * resting on a pad must not delete.
+ *
+ * Knobs, as they lie on the pad (7 8 / 5 6 / 3 4 / 1 2), by the knobs' own bank:
+ *
+ * | Knobs | Drums, 1      | Drums, 2        | Bass, 1              | Bass, 2        | Session and Songs, 1 | 2                    |
+ * |-------|---------------|-----------------|----------------------|----------------|----------------------|----------------------|
+ * | 7 · 8 |               |                 | Env amount · Drive   | Octave · Glide | Drums: Volume ·      | Drums: Where · Width |
+ * | 5 · 6 |               |                 | Cutoff · Resonance   | Wave · Sub     | Bass: Volume · Cutoff | Bass: Where · Width  |
+ * | 3 · 4 | Tone · Level  | Tempo · Volume  | Sustain · Release    | Tempo · Volume |                      |                      |
+ * | 1 · 2 | Tune · Decay  | Voice · Swing   | Attack · Decay       | · Swing        |                      |                      |
+ *
+ * A block of four is one picture of the wall, in its handles' order; Tempo and Swing are where the pad prints them.
+ * Volume is one knob with two halves ([MixParam.LEVEL]). Where and Width show only in a room with speakers to place a
+ * sound between ([speakers]). A knob puts the wall's cursor on its handle, so the picture shows what it changes, and a
+ * few seconds after it rests the mode's own picture comes back.
+ *
+ * **Pressure** (the pad's aftertouch) on a held bass note opens the filter above where Cutoff stands.
  *
  * Transport: Play = play/stop; Stop = stop (the next Play starts from step 1), pressed while stopped = undo, held =
- * redo; Rec = record on/off, held 1 s = clear the picked voice or the bass line (Session: no hold).
+ * redo; Rec = record on/off (and the eraser, above).
  *
  * Everything goes through [VmsInstrument]'s own calls (its one door, [VmsOp]), so a pad on any wall reaches the wall that
- * is heard and every other. Not thread-safe: the hub calls it under its device's lock; [view] may come from elsewhere
- * and only reads.
+ * is heard and every other; the instrument is also told the pad's mode and knob bank ([VmsInstrument.pad]), so every
+ * wall can put the knobs' numbers beside its handles. Not thread-safe: the hub calls it under its device's lock;
+ * [view] may come from elsewhere and only reads.
  */
-class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val clock: () -> Long) : SurfaceTarget {
+class VmsSurfaceTarget(
+    private val instrument: () -> VmsInstrument?,
+    /** How many of the room's speakers the instrument is heard through: 1 = one loudspeaker (nothing to place), 2 = a pair, more = around the room. */
+    private val speakers: () -> Int = { 1 },
+    private val clock: () -> Long,
+) : SurfaceTarget {
     enum class Mode(val label: String, val machine: VmsMachine?) {
-        DRUMS("pad_v_drums", VmsMachine.DRUMS), DRUM_STEPS("pad_v_drum_steps", VmsMachine.DRUMS),
-        BASS_KEYS("pad_v_bass_keys", VmsMachine.BASS), BASS_STEPS("pad_v_bass_steps", VmsMachine.BASS),
-        SESSION("pad_v_session", null),
+        DRUMS("pad_v_drums", VmsMachine.DRUMS), BASS("pad_v_bass", VmsMachine.BASS),
+        SESSION("pad_v_session", null), SONGS("pad_v_songs", null),
     }
 
-    /** What a knob does: a handle of the picture ([steps] > 1: stepped), or the voice the drum knobs act on. */
+    /** What a knob does: a handle of a picture ([steps] > 1: stepped), or one of the things only the pad has. */
     private sealed class K(val label: String) {
         class Handle(val f: VmsFocus, label: String, val steps: Int = 0) : K(label)
+        /** The drum voice the pads' steps and K1-K4 are about, picked without a sound. */
         object Voice : K("vms_voice")
+        /** A held bass step's pitch. */
         object Pitch : K("pad_v_pitch")
+        /** A held bass step: an accent or not. */
+        object Accent : K("pad_v_accent")
+        /** A held drum step's loudness. */
+        object Loud : K("pad_v_loudness")
     }
+
+    /** A step a pad holds: [done] = the press already did its work (it wrote the step, or a knob or a join changed it), so letting go does nothing. */
+    private class Held(val voice: Int, var done: Boolean)
 
     override val id = ID
     override val label = "pad_v_title"
@@ -59,29 +96,76 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
     private val bassHeld = LinkedHashMap<Int, Int>()
     /** Bass keys: octaves down (-1) or none. */
     private var octave = 0
-    /** The pitch a new bass step gets: the last bass note played on the pad, or picked on bank B. */
+    /** The pitch a new bass step gets: the last bass note played on the pad, or the last step's. */
     private var pen = BassPattern.SCALE[0]
-    /** Bass steps: the step a pad holds (-1 = none), whether that press already changed it, whether K1 turned its pitch. */
-    private var stepHeld = -1
-    private var stepActed = false
-    private var stepTurned = false
+    /** The steps pads hold, oldest first: step -> what its press did. */
+    private val steps = LinkedHashMap<Int, Held>()
     /** Knobs: the exact value each handle was moved to and when (the instrument rounds tempo and swing to whole numbers). */
     private val exact = HashMap<Int, Pair<Double, Long>>()
     /** The handle a knob last put the cursor on, and when the mode's picture comes back (0 = it is there). */
     private var knobFocus: VmsFocus? = null
     private var homeAt = 0L
-    /** The mode of the last call, for [tick]. */
+    /** The mode, the pads' bank and the knobs' bank the surface is on. */
     private var mode = 0
+    private var bank = 0
+    private var page = 0
     /** Stop's press already stopped the music: its release or long press does nothing more. */
     private var stopUsed = false
-    /** A Session B pad's hold fired: its release says nothing more. */
-    private var emptied = -1
+    /** Session and Songs: Rec is held, and a pad already took it as the eraser (its release is not Record). */
+    private var recHeld = false
+    private var recUsed = false
+    /** Songs: the pad whose song goes to the bin if it stays held with Rec (-1 = none). */
+    private var binning = -1
+    /** The mode the pad should go to after this press ([wantsMode]). */
+    private var wanted: String? = null
+    /** When the newest bass note went down, and the pressure last sent on. */
+    private var keyAt = 0L
+    private var pressed = 0.0
     /** A one-line flash (a string key) and when. */
     private var flash = ""
     private var flashAt = Long.MIN_VALUE / 2
 
     private fun mode(i: Int) = Mode.values()[Math.floorMod(i, Mode.values().size)]
     private fun say(key: String) { flash = key; flashAt = clock() }
+
+    // ---- what the surface is on ----------------------------------------------------------------------
+
+    /** The pad starts playing the instrument: the wall shows the picture the pad's mode is played on, and hears what the pad is on. */
+    override fun attached(mode: Int, bank: Int, page: Int) {
+        this.mode = mode; this.bank = bank; this.page = page
+        val v = instrument() ?: return
+        home(v, mode(mode), bank)
+        tell()
+    }
+
+    override fun detached() { forget(); recUsed = false; instrument()?.let { if (it.padMode >= 0) it.pad(-1, 0) } }
+    override fun pageChanged(mode: Int, page: Int) { this.mode = mode; this.page = page; tell() }
+
+    override fun bankChanged(mode: Int, bank: Int) {
+        this.mode = mode; this.bank = bank
+        steps.clear()
+        val v = instrument() ?: return
+        home(v, mode(mode), bank)
+        homeAt = 0; knobFocus = null
+        tell()
+    }
+
+    override fun modeChanged(mode: Int) {
+        this.mode = mode
+        forget()
+        val v = instrument() ?: return
+        home(v, mode(mode), bank)
+        homeAt = 0; knobFocus = null
+        tell()
+    }
+
+    /** Every wall hears which mode the pad is on, and which bank its knobs and its pads, for its hints and its tiles. */
+    private fun tell() { instrument()?.let { v -> if (v.padMode != mode || v.padPage != page || v.padBank != bank) v.pad(mode, page, bank) } }
+
+    /** Nothing is held any more. (Whether Rec's press was the eraser's hand is kept: its release may come in another mode.) */
+    private fun forget() { steps.clear(); drumHeld.clear(); bassHeld.clear(); recHeld = false; binning = -1; pressed = 0.0 }
+
+    override fun wantsMode(): String? = wanted.also { wanted = null }
 
     // ---- pads --------------------------------------------------------------------------------------
 
@@ -90,41 +174,87 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         val v = instrument() ?: return
         val m = mode(mode)
         if (!down) { release(v, m, bank, i); return }
+        this.bank = bank
         when (m) {
             Mode.DRUMS -> when {
-                bank == 0 && i < 8 -> { drumHeld += i; v.hit(VOICES[i], velocity) }
-                bank == 0 -> v.mute(VOICES[i - 8])
-                i < 8 -> v.voice(VOICES[i], false)
-                else -> pick(v, VmsMachine.DRUMS, slotOfPad(i, upper = true))
+                bank == 1 -> drumStep(v, stepOfPad(i), velocity)
+                i < 8 -> { drumHeld += i; v.hit(VOICES[i], velocity) }
+                else -> v.mute(VOICES[i - 8])
             }
-            Mode.DRUM_STEPS -> when {
-                bank == 0 -> v.step(v.drums.voice, stepOfPad(i))
-                i < 8 -> v.voice(VOICES[i], !v.clock.recording)
-                else -> pick(v, VmsMachine.DRUMS, slotOfPad(i, upper = true))
-            }
-            Mode.BASS_KEYS -> when {
-                bank == 0 -> { val n = keyNote(i); bassHeld.remove(i); bassHeld[i] = n; pen = n; v.note(n, velocity = velocity) }
-                i == 0 || i == 1 -> {
-                    val to = (octave + if (i == 1) 1 else -1).coerceIn(MIN_OCTAVE, 0)
-                    if (to != octave) { octave = to; say(if (i == 1) "pad_s_oct_up" else "pad_s_oct_down") }
+            Mode.BASS -> when {
+                bank == 1 -> bassStep(v, stepOfPad(i), velocity)
+                i < KEYS -> { val n = keyNote(i); bassHeld.remove(i); bassHeld[i] = n; pen = n; keyAt = clock(); v.note(n, velocity = velocity) }
+                else -> {
+                    val up = i == OCTAVE_UP
+                    val to = (octave + if (up) 1 else -1).coerceIn(MIN_OCTAVE, 0)
+                    if (to != octave) { octave = to; say(if (up) "pad_s_oct_up" else "pad_s_oct_down") }
                 }
-                i >= 8 -> pick(v, VmsMachine.BASS, slotOfPad(i, upper = true))
             }
-            Mode.BASS_STEPS -> when {
-                bank == 0 -> {
-                    val s = stepOfPad(i)
-                    stepHeld = s; stepTurned = false
-                    // an empty step takes a note at once; one with a note goes round its states on the release, unless K1 turned its pitch
-                    stepActed = v.bass.pattern.kind(s) == BassPattern.OFF
-                    v.lineStep(s, pen, stepActed)
-                }
-                i < 8 -> { pen = BassPattern.SCALE[i]; bassHeld.remove(i); bassHeld[i] = pen; v.note(pen, velocity = velocity) }
-                else -> pick(v, VmsMachine.BASS, slotOfPad(i, upper = true))
+            Mode.SESSION -> session(v, bank, i)
+            Mode.SONGS -> songs(v, bank, i)
+        }
+    }
+
+    /** A silent step is written at once, as hard as it was tapped; one that has a hit waits for the pad to be let go (K2 may set its loudness first). */
+    private fun drumStep(v: VmsInstrument, s: Int, velocity: Int) {
+        val voice = v.drums.voice
+        val silent = v.drums.pattern.level(voice, s) == 0
+        steps.remove(s); steps[s] = Held(voice.ordinal, silent)
+        if (silent) v.step(voice, s, velocity)
+    }
+
+    /**
+     * A silent step takes the pen's note at once (hit hard, an accent); one that has a note waits for the pad to be let
+     * go. With an earlier step still held, the note of that one is joined up to here instead.
+     */
+    private fun bassStep(v: VmsInstrument, s: Int, velocity: Int) {
+        val from = steps.entries.firstOrNull { it.key < s }
+        if (from != null) {
+            v.lineJoin(from.key, s)
+            from.value.done = true
+            steps.remove(s); steps[s] = Held(0, true)
+            return
+        }
+        val silent = v.bass.pattern.kind(s) == BassPattern.OFF
+        steps.remove(s); steps[s] = Held(0, silent)
+        if (silent) v.lineTap(s, pen, velocity) else { pen = v.bass.pattern.note(s); v.lineStep(s, pen, false) }
+    }
+
+    /**
+     * Session: a tap plays the pattern from the next bar; on the one that plays it mutes the instrument, or brings it
+     * back; with Rec held it empties the pattern.
+     */
+    private fun session(v: VmsInstrument, bank: Int, i: Int) {
+        val (m, k) = sessionSlot(i, bank) ?: return
+        when {
+            recHeld -> { recUsed = true; if (slotEmpty(v, m, k)) say("pad_v_already_empty") else { v.clearSlot(m, k); say("pad_v_emptied") } }
+            v.slotState(m, k) == VmsInstrument.SLOT_PLAYING -> { v.muteMachine(m); say(if (v.machineMuted(m)) "pad_v_muted" else "pad_v_unmuted") }
+            else -> { if (v.machineMuted(m)) v.muteMachine(m); pick(v, m, k) }
+        }
+    }
+
+    /**
+     * Songs: a tap loads the song at the next bar; on an empty pad it makes a copy of the song that plays; on the one that
+     * plays it brings it back to how it was loaded, also at the bar (a pad that waits for the bar, tapped again, waits no more). With Rec held: an empty pad takes a new empty song (and the pad goes
+     * to Drums), a song held on goes to the bin ([padLong]).
+     */
+    private fun songs(v: VmsInstrument, bank: Int, i: Int) {
+        val place = songOfPad(i, bank)
+        val state = v.songState(place)
+        if (recHeld) {
+            recUsed = true
+            when (state) {
+                VmsInstrument.SONG_EMPTY -> { v.songNew(place, true); say("pad_v_song_new"); wanted = Mode.DRUMS.label }
+                VmsInstrument.SONG_PLAYING -> say("pad_v_song_plays")
+                else -> binning = i
             }
-            Mode.SESSION -> {
-                val (mc, k) = sessionSlot(i)
-                if (bank == 0) pick(v, mc, k) else emptied = -1
-            }
+            return
+        }
+        when (state) {
+            VmsInstrument.SONG_EMPTY -> { v.songNew(place, false); say("pad_v_song_copied") }
+            // (while another song waits for the bar, the one that plays takes the wait back, as a pattern's slot does)
+            VmsInstrument.SONG_PLAYING -> if (v.songQueued >= 0) v.songLoad(place) else { v.songBack(); say("pad_v_song_back") }
+            else -> v.songLoad(place)
         }
     }
 
@@ -133,30 +263,33 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         if (bassHeld.containsKey(i)) {
             val newest = bassHeld.keys.last() == i
             bassHeld.remove(i)
-            if (bassHeld.isEmpty()) v.noteOff() else if (newest) v.noteBack(bassHeld.values.last())
+            if (bassHeld.isEmpty()) { pressed = 0.0; v.noteOff() } else if (newest) v.noteBack(bassHeld.values.last())
         }
-        if (m == Mode.BASS_STEPS && bank == 0 && stepHeld == stepOfPad(i)) {
-            if (!stepActed && !stepTurned) v.lineStep(stepHeld, pen, true)
-            stepHeld = -1
+        if (m.machine != null && bank == 1) {
+            val s = stepOfPad(i)
+            val h = steps.remove(s)
+            // (only what is still there is silenced: the beat, Record or another hand may have changed the step meanwhile)
+            if (h != null && !h.done) {
+                if (m == Mode.DRUMS) { if (v.drums.pattern.level(VOICES[h.voice], s) != 0) v.step(VOICES[h.voice], s, 0) }
+                else if (v.bass.pattern.kind(s) != BassPattern.OFF) v.lineTap(s, pen, 0)
+            }
         }
-        if (m == Mode.SESSION && bank == 1 && emptied != i) say("pad_v_hold_empty")
+        if (m == Mode.SONGS && binning == i) { binning = -1; say("pad_v_hold_bin") }
     }
 
-    /** Session B: a pad held [holdMs] empties its slot. */
+    /** Songs, Rec held: a song held [BIN_MS] goes to the bin. */
     override fun padLong(mode: Int, bank: Int, i: Int) {
         val v = instrument() ?: return
-        if (mode(mode) != Mode.SESSION || bank != 1) return
-        val (mc, k) = sessionSlot(i)
-        emptied = i
-        if (slotEmpty(v, mc, k)) { say("pad_v_already_empty"); return }
-        v.clearSlot(mc, k)
-        say("pad_v_emptied")
+        if (mode(mode) != Mode.SONGS || binning != i) return
+        binning = -1
+        v.songBin(songOfPad(i, bank))
+        say("pad_v_song_binned")
     }
 
     override fun holdMs(mode: Int, bank: Int, control: String): Long = when {
-        control.startsWith("pad:") -> if (mode(mode) == Mode.SESSION && bank == 1) EMPTY_MS else 0L
+        control.startsWith("pad:") -> if (mode(mode) == Mode.SONGS && binning == control.removePrefix("pad:").toIntOrNull()) BIN_MS else 0L
         control == "stop" -> Surface.LONG_MS
-        control == "record" -> if (mode(mode) == Mode.SESSION) 0L else CLEAR_MS
+        control == "record" -> if (mode(mode).machine == null) 0L else CLEAR_MS
         else -> 0L
     }
 
@@ -167,14 +300,40 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         v.pickSlot(m, k)
     }
 
+    // ---- pressure ----------------------------------------------------------------------------------
+
+    /**
+     * The pad's pressure on a held bass note opens the filter. A plain tap already says 30-80 in its first moment and
+     * 20-30 while it rests (the owner's pad, 2026-12-20), so the first [PRESSURE_AFTER_MS] and everything up to
+     * [PRESSURE_FLOOR] count as none.
+     */
+    override fun pressure(mode: Int, value: Int): Boolean {
+        val v = instrument() ?: return true
+        if (mode(mode) != Mode.BASS || bassHeld.isEmpty()) return true
+        val p = if (clock() - keyAt < PRESSURE_AFTER_MS || value <= PRESSURE_FLOOR) 0.0
+            else Math.rint((value - PRESSURE_FLOOR) * PRESSURE_STEPS / (127.0 - PRESSURE_FLOOR)) / PRESSURE_STEPS
+        if (p != pressed) { pressed = p; v.pressure(p) }
+        return true
+    }
+
     // ---- knobs -------------------------------------------------------------------------------------
 
-    /** The eight knobs of [m] in knob bank [page]. A bass step held gives K1 its pitch, on either knob bank. */
-    private fun page(m: Mode, page: Int): List<K> = when (m) {
-        Mode.DRUMS, Mode.DRUM_STEPS -> DRUM_PAGE
-        Mode.BASS_KEYS -> if (page == 0) BASS_A else BASS_B
-        Mode.BASS_STEPS -> (if (page == 0) BASS_A else BASS_B).let { if (stepHeld >= 0) listOf<K>(K.Pitch) + it.drop(1) else it }
-        Mode.SESSION -> SESSION_PAGE
+    /** The eight knobs of [m] in knob bank [page], with what a held step puts on K1 and K2. */
+    private fun knobsOf(m: Mode, page: Int): List<K?> {
+        val base = table(m, page).map { k -> if (k is K.Handle && !placed(k.f)) null else k }
+        if (bank != 1 || steps.isEmpty()) return base
+        return when (m) {
+            Mode.DRUMS -> base.toMutableList().also { it[1] = K.Loud }
+            Mode.BASS -> base.toMutableList().also { it[0] = K.Pitch; it[1] = K.Accent }
+            else -> base
+        }
+    }
+
+    /** Where and Width are knobs only in a room that has speakers to place a sound between: a pair for Where, more for Width. */
+    private fun placed(f: VmsFocus): Boolean = when ((f as? VmsFocus.Mix)?.param) {
+        MixParam.WHERE -> speakers() >= 2
+        MixParam.WIDTH -> speakers() > 2
+        else -> true
     }
 
     private fun keyOf(v: VmsInstrument, f: VmsFocus) = VmsFocus.WALK.indexOf(f) * 16 + if (f is VmsFocus.Drum) v.drums.voice.ordinal else 15
@@ -188,19 +347,30 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
     override fun knob(mode: Int, page: Int, i: Int, delta: Double) {
         this.mode = mode
         val v = instrument() ?: return
-        val k = page(mode(mode), page).getOrNull(i) ?: return
-        when (k) {
+        when (val k = knobsOf(mode(mode), page).getOrNull(i) ?: return) {
             K.Pitch -> {
-                val s = stepHeld.takeIf { it >= 0 } ?: return
+                val (s, h) = steps.entries.lastOrNull() ?: return
                 repeat(Math.abs(delta.toInt()).coerceAtMost(4)) { v.linePitch(s, delta > 0) }
-                stepTurned = true
+                h.done = true
                 pen = v.bass.pattern.note(s)
-                return
+            }
+            K.Accent -> {
+                val (s, h) = steps.entries.lastOrNull() ?: return
+                v.lineAccent(s, delta > 0)
+                h.done = true
+            }
+            K.Loud -> {
+                val (s, h) = steps.entries.lastOrNull() ?: return
+                val voice = VOICES[h.voice]
+                val now = v.drums.pattern.level(voice, s)
+                if (now == 0) return
+                v.stepLevel(voice, s, Math.round((now / 127.0 + delta) * 127).toInt().coerceIn(VmsInstrument.STEP_FLOOR, 127))
+                h.done = true
             }
             K.Voice -> {
                 val to = DrumEngine.VOICES.getOrNull((v.drums.voice.ordinal + delta.toInt()).coerceIn(0, VOICES.size - 1)) ?: return
                 cursor(v, VmsFocus.Voice)
-                if (to != v.drums.voice) v.voice(to, !v.clock.playing)
+                if (to != v.drums.voice) v.voice(to, false)
             }
             is K.Handle -> {
                 val f = k.f
@@ -221,42 +391,41 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
 
     override fun knobValue(mode: Int, page: Int, i: Int): Double {
         val v = instrument() ?: return Double.NaN
-        return when (val k = page(mode(mode), page).getOrNull(i)) {
+        return when (val k = knobsOf(mode(mode), page).getOrNull(i)) {
             is K.Handle -> valueOf(v, k.f)
             K.Voice -> v.drums.voice.ordinal / (VOICES.size - 1.0)
+            K.Loud -> steps.entries.lastOrNull()?.let { (s, h) -> v.drums.pattern.level(VOICES[h.voice], s) / 127.0 } ?: Double.NaN
+            K.Accent -> steps.keys.lastOrNull()?.let { if (v.bass.pattern.kind(it) == BassPattern.ACCENT) 1.0 else 0.0 } ?: Double.NaN
             K.Pitch -> 0.5
             null -> Double.NaN
         }
     }
 
-    override fun knobSteps(mode: Int, page: Int, i: Int): Int = when (val k = page(mode(mode), page).getOrNull(i)) {
+    override fun knobSteps(mode: Int, page: Int, i: Int): Int = when (val k = knobsOf(mode(mode), page).getOrNull(i)) {
         is K.Handle -> k.steps
         K.Voice -> VOICES.size
         K.Pitch -> 2 * BassPattern.SCALE.size
-        null -> 0
+        K.Accent -> 2
+        K.Loud, null -> 0
     }
 
     override fun knobStepUnits(mode: Int, page: Int, i: Int): Int =
-        if (page(mode(mode), page).getOrNull(i) == K.Pitch) PITCH_UNITS else Surface.STEP_UNITS
+        if (knobsOf(mode(mode), page).getOrNull(i) == K.Pitch) PITCH_UNITS else Surface.STEP_UNITS
+
+    override fun knobs(mode: Int, page: Int): List<SurfaceView.Knob> {
+        val v = instrument()
+        return knobsOf(mode(mode), page).map { k -> if (v == null || k == null) SurfaceView.Knob(k?.label ?: "") else knobView(v, k) }
+    }
 
     // ---- the mode's own picture ----------------------------------------------------------------------
 
-    override fun modeChanged(mode: Int) {
-        this.mode = mode
-        stepHeld = -1; drumHeld.clear(); bassHeld.clear()
-        val v = instrument() ?: return
-        home(v, mode(mode))
-        homeAt = 0; knobFocus = null
-    }
-
-    /** The picture a mode is played on: the voice's hit, the drum grid at the voice's row, the bass's waves, its pattern. */
-    private fun home(v: VmsInstrument, m: Mode) {
+    /** The picture a mode is played on: the voice's hit or the drum grid, the bass's waves or its pattern, the mix, the songs. */
+    private fun home(v: VmsInstrument, m: Mode, bank: Int) {
         when (m) {
-            Mode.DRUMS -> if (v.view != VmsView.VOICE) v.show(VmsView.VOICE)
-            Mode.DRUM_STEPS -> if (v.focus != VmsFocus.Grid) v.focus(VmsFocus.Grid)
-            Mode.BASS_KEYS -> if (v.view != VmsView.SOURCE) v.show(VmsView.SOURCE)
-            Mode.BASS_STEPS -> if (v.focus != VmsFocus.Line) v.focus(VmsFocus.Line)
-            Mode.SESSION -> Unit
+            Mode.DRUMS -> if (bank == 1) { if (v.focus != VmsFocus.Grid) v.focus(VmsFocus.Grid) } else if (v.view != VmsView.VOICE) v.show(VmsView.VOICE)
+            Mode.BASS -> if (bank == 1) { if (v.focus != VmsFocus.Line) v.focus(VmsFocus.Line) } else if (v.view != VmsView.SOURCE) v.show(VmsView.SOURCE)
+            Mode.SESSION -> if (v.view != VmsView.MIX) v.show(VmsView.MIX)
+            Mode.SONGS -> if (v.view != VmsView.SONGS) v.show(VmsView.SONGS)
         }
     }
 
@@ -266,7 +435,7 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         homeAt = 0
         val v = instrument() ?: return false
         // (only if nobody moved the cursor since: a remote's or a phone's choice stands)
-        if (v.focus === knobFocus) home(v, mode(mode))
+        if (v.focus === knobFocus) home(v, mode(mode), bank)
         knobFocus = null
         return false
     }
@@ -279,7 +448,14 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
             "play" -> if (down && !long) v.play(!v.clock.playing)
             "record" -> {
                 val m = mode(mode)
-                if (holdMs(mode, 0, "record") == 0L) { if (down && !long) v.record(!v.clock.recording); return }
+                // its press was the eraser's hand (a pad took it), in whichever mode it is let go: not Record
+                if (!down && recUsed) { recHeld = false; recUsed = false; binning = -1; return }
+                if (m.machine == null) {
+                    // Session and Songs: held, Rec is the eraser's hand; alone, it is Record
+                    if (down) { recHeld = true; recUsed = false }
+                    else { if (recHeld) v.record(!v.clock.recording); recHeld = false; binning = -1 }
+                    return
+                }
                 when {
                     down && long -> {
                         if (m.machine == VmsMachine.BASS) { v.clearLine(); say("pad_v_cleared_line") }
@@ -309,21 +485,16 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         val m = mode(mode)
         val v = instrument()
         val names = MODES
-        val knobs = List(8) { i ->
-            val k = page(m, page).getOrNull(i)
-            if (v == null || k == null) SurfaceView.Knob(k?.label ?: "") else knobView(v, k)
-        }
         val pads = if (v == null) List(16) { SurfaceView.Pad() } else when (m) {
-            Mode.DRUMS -> drumsView(v, bank)
-            Mode.DRUM_STEPS -> if (bank == 0) drumStepsView(v) else drumsView(v, 1, audition = true)
-            Mode.BASS_KEYS -> if (bank == 0) keysView() else keysFunctionsView(v)
-            Mode.BASS_STEPS -> if (bank == 0) bassStepsView(v) else bassPenView(v)
-            Mode.SESSION -> sessionView(v)
+            Mode.DRUMS -> if (bank == 0) drumsView(v) else drumStepsView(v)
+            Mode.BASS -> if (bank == 0) keysView() else bassStepsView(v)
+            Mode.SESSION -> List(16) { i -> sessionSlot(i, bank)?.let { (mc, k) -> slotPad(v, mc, k) } ?: SurfaceView.Pad() }
+            Mode.SONGS -> List(16) { i -> songPad(v, songOfPad(i, bank)) }
         }
         val playing = v?.clock?.playing == true
         val canUndo = v?.history?.canUndo == true
         return SurfaceView(
-            pads = pads, knobs = knobs,
+            pads = pads, knobs = knobs(mode, page),
             buttons = linkedMapOf(
                 "prev" to SurfaceView.Button(names[Math.floorMod(mode - 1, names.size)]),
                 "next" to SurfaceView.Button(names[Math.floorMod(mode + 1, names.size)]),
@@ -337,9 +508,14 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
     }
 
     private fun knobView(v: VmsInstrument, k: K): SurfaceView.Knob = when (k) {
-        is K.Handle -> SurfaceView.Knob(k.label, valueOf(v, k.f), v.text(k.f) + if (k.f == VmsFocus.Tempo) " bpm" else "", k.steps)
-        K.Voice -> SurfaceView.Knob(k.label, v.drums.voice.ordinal / (VOICES.size - 1.0), v.drums.voice.label, VOICES.size)
-        K.Pitch -> SurfaceView.Knob(k.label, 0.5, stepHeld.takeIf { it >= 0 }?.let { noteName(v.bass.pattern.note(it)) } ?: "", 2 * BassPattern.SCALE.size)
+        is K.Handle -> SurfaceView.Knob(k.label, valueOf(v, k.f), v.text(k.f) + if (k.f == VmsFocus.Tempo) " bpm" else "", k.steps, VmsFocus.WALK.indexOf(k.f))
+        K.Voice -> SurfaceView.Knob(k.label, v.drums.voice.ordinal / (VOICES.size - 1.0), v.drums.voice.label, VOICES.size, VmsFocus.WALK.indexOf(VmsFocus.Voice))
+        K.Pitch -> SurfaceView.Knob(k.label, 0.5, steps.keys.lastOrNull()?.let { noteName(v.bass.pattern.note(it)) } ?: "", 2 * BassPattern.SCALE.size)
+        K.Accent -> SurfaceView.Knob(k.label, steps.keys.lastOrNull()?.let { if (v.bass.pattern.kind(it) == BassPattern.ACCENT) 1.0 else 0.0 } ?: Double.NaN, "", 2)
+        K.Loud -> {
+            val level = steps.entries.lastOrNull()?.let { (s, h) -> v.drums.pattern.level(VOICES[h.voice], s) } ?: 0
+            SurfaceView.Knob(k.label, level / 127.0, "${Math.round(level * 100 / 127.0)} %")
+        }
     }
 
     private fun pad(text: String = "", label: String = "", color: Int, level: SurfaceView.Level, playhead: Boolean = false) =
@@ -347,80 +523,66 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
 
     private fun lit(on: Boolean) = if (on) SurfaceView.Level.BRIGHT else SurfaceView.Level.LIT
 
-    /** Drums: the voices below (the picked one bright), above them each voice on or off (B: the drum slots). */
-    private fun drumsView(v: VmsInstrument, bank: Int, audition: Boolean = false): List<SurfaceView.Pad> = List(16) { i ->
+    /** Drums, played: the voices below (the picked one bright), above them each voice on or off (lit, flashing on its hits). */
+    private fun drumsView(v: VmsInstrument): List<SurfaceView.Pad> = List(16) { i ->
         if (i < 8) {
             val voice = VOICES[i]
-            pad(label = VOICE_LABELS[i], color = DRUMS, level = lit(voice == v.drums.voice || (bank == 0 && !audition && i in drumHeld)))
-        } else if (bank == 0) {
+            pad(label = VOICE_LABELS[i], color = DRUMS, level = lit(voice == v.drums.voice || i in drumHeld))
+        } else {
             val voice = VOICES[i - 8]
             val ago = v.hitAgo(voice)
             pad(label = MUTE_LABELS[i - 8], color = DRUMS,
                 level = if (v.drums.muted(voice)) SurfaceView.Level.OFF else lit(ago in 0 until FLASH_HIT_MS))
-        } else slotPad(v, VmsMachine.DRUMS, slotOfPad(i, upper = true))
+        }
     }
 
-    /** The picked voice's 16 steps, from the top-left: a hit lit, an accent bright, the step being heard white. */
+    /** The picked voice's 16 steps, from the top-left: a hit lit, a hard one bright, the step being heard white. */
     private fun drumStepsView(v: VmsInstrument): List<SurfaceView.Pad> {
         val voice = v.drums.voice
         val head = v.heardStep()
         val p = v.drums.pattern
         return List(16) { i ->
             val s = stepOfPad(i)
-            val level = when (p[voice, s]) { DrumPattern.ACCENT -> SurfaceView.Level.BRIGHT; DrumPattern.HIT -> SurfaceView.Level.LIT; else -> SurfaceView.Level.OFF }
+            val l = p.level(voice, s)
+            val level = when { l == 0 -> SurfaceView.Level.OFF; l >= BRIGHT_FROM -> SurfaceView.Level.BRIGHT; else -> SurfaceView.Level.LIT }
             pad(text = "${s + 1}", color = DRUMS, level = level, playhead = s == head)
         }
     }
 
-    /** Two octaves of the bass's scale from pad 1: the roots in the bass's colour, the rest white, held pads bright. */
+    /** Two octaves of the bass's scale from pad 1 (the roots in the bass's colour, the rest white, held pads bright), then octave down and up. */
     private fun keysView(): List<SurfaceView.Pad> = List(16) { i ->
-        val n = keyNote(i)
-        pad(text = noteName(n), color = if (Math.floorMod(n - BassPattern.SCALE[0], 12) == 0) BASS else SurfaceView.WHITE, level = lit(i in bassHeld))
-    }
-
-    private fun keysFunctionsView(v: VmsInstrument): List<SurfaceView.Pad> = List(16) { i ->
         when {
-            i == 0 -> pad(label = "pad_s_oct_down", color = SurfaceView.WHITE, level = if (octave <= MIN_OCTAVE) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
-            i == 1 -> pad(label = "pad_s_oct_up", color = SurfaceView.WHITE, level = if (octave >= 0) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
-            i >= 8 -> slotPad(v, VmsMachine.BASS, slotOfPad(i, upper = true))
-            else -> SurfaceView.Pad()
+            i < KEYS -> { val n = keyNote(i); pad(text = noteName(n), color = if (Math.floorMod(n - BassPattern.SCALE[0], 12) == 0) BASS else SurfaceView.WHITE, level = lit(i in bassHeld)) }
+            i == OCTAVE_UP -> pad(label = "pad_s_oct_up", color = SurfaceView.WHITE, level = if (octave >= 0) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
+            else -> pad(label = "pad_s_oct_down", color = SurfaceView.WHITE, level = if (octave <= MIN_OCTAVE) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
         }
     }
 
-    /** The bass's 16 steps from the top-left: a note lit, an accent bright, a joined step (a slide) violet; the playhead white. */
+    /** The bass's 16 steps from the top-left: a note lit, an accent bright, a joined step violet; the playhead white. */
     private fun bassStepsView(v: VmsInstrument): List<SurfaceView.Pad> {
         val p = v.bass.pattern
         val head = v.heardStep()
         return List(16) { i ->
             val s = stepOfPad(i)
             val n = p.note(s)
+            val held = s in steps
             when (p.kind(s)) {
-                BassPattern.NOTE -> pad(noteName(n), color = BASS, level = lit(s == stepHeld), playhead = s == head)
+                BassPattern.NOTE -> pad(noteName(n), color = BASS, level = lit(held), playhead = s == head)
                 BassPattern.ACCENT -> pad(noteName(n), color = BASS, level = SurfaceView.Level.BRIGHT, playhead = s == head)
-                BassPattern.JOIN -> pad("~" + noteName(n), color = JOIN, level = lit(s == stepHeld), playhead = s == head)
+                BassPattern.JOIN -> pad("~" + noteName(n), color = JOIN, level = lit(held), playhead = s == head)
                 else -> pad(color = BASS, level = SurfaceView.Level.OFF, playhead = s == head)
             }
         }
     }
 
-    /** Bass steps, bank B: the scale's eight notes below (the pen bright), the bass slots above. */
-    private fun bassPenView(v: VmsInstrument): List<SurfaceView.Pad> = List(16) { i ->
-        if (i < 8) {
-            val n = BassPattern.SCALE[i]
-            pad(noteName(n), color = if (i == 0 || i == 7) BASS else SurfaceView.WHITE, level = lit(n == pen || i in bassHeld))
-        } else slotPad(v, VmsMachine.BASS, slotOfPad(i, upper = true))
-    }
-
-    private fun sessionView(v: VmsInstrument): List<SurfaceView.Pad> = List(16) { i ->
-        val (m, k) = sessionSlot(i)
-        slotPad(v, m, k)
-    }
-
-    /** A slot: empty dark, a pattern lit, the one playing bright; a queued one blinks with the beat until the bar line. */
+    /**
+     * A pattern: empty dark, one with notes lit, the one playing bright; a queued one blinks with the beat until the bar
+     * line. The one that plays on a muted instrument goes on and off slowly instead.
+     */
     private fun slotPad(v: VmsInstrument, m: VmsMachine, k: Int): SurfaceView.Pad {
         val color = if (m == VmsMachine.DRUMS) DRUMS else BASS
         val level = when (v.slotState(m, k)) {
-            VmsInstrument.SLOT_PLAYING -> SurfaceView.Level.BRIGHT
+            VmsInstrument.SLOT_PLAYING -> if (!v.machineMuted(m)) SurfaceView.Level.BRIGHT else if ((clock() / MUTED_MS) % 2 == 0L) SurfaceView.Level.LIT else SurfaceView.Level.OFF
             VmsInstrument.SLOT_FULL -> SurfaceView.Level.LIT
             VmsInstrument.SLOT_QUEUED -> if (blink(v)) SurfaceView.Level.BRIGHT else if (slotEmpty(v, m, k)) SurfaceView.Level.OFF else SurfaceView.Level.LIT
             else -> SurfaceView.Level.OFF
@@ -428,36 +590,55 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         return pad("${k + 1}", color = color, level = level)
     }
 
+    /** A song in its own colour: none dark, one lit, the one playing bright; one waiting for the bar blinks with the beat. */
+    private fun songPad(v: VmsInstrument, place: Int): SurfaceView.Pad {
+        val color = SurfaceView.ACCENTS[Math.floorMod(v.songColour(place), SurfaceView.ACCENTS.size)]
+        val level = when (v.songState(place)) {
+            VmsInstrument.SONG_PLAYING -> SurfaceView.Level.BRIGHT
+            VmsInstrument.SONG_FULL -> SurfaceView.Level.LIT
+            VmsInstrument.SONG_QUEUED -> if (blink(v)) SurfaceView.Level.BRIGHT else SurfaceView.Level.LIT
+            else -> SurfaceView.Level.OFF
+        }
+        return pad("${place + 1}", color = if (level == SurfaceView.Level.OFF) 0 else color, level = level)
+    }
+
     private fun slotEmpty(v: VmsInstrument, m: VmsMachine, k: Int) = if (m == VmsMachine.DRUMS) v.drums.slots[k].empty else v.bass.slots[k].empty
 
-    /** On for the first half of every two steps left in the bar, so a queued slot blinks in time and the blinks run out at the bar line. */
+    /** On for the first half of every two steps left in the bar, so a queued pattern blinks in time and the blinks run out at the bar line. */
     private fun blink(v: VmsInstrument): Boolean = Math.floor(v.barLeft() * 8).toInt() % 2 == 1
 
     private fun hintOf(m: Mode, bank: Int) = when (m) {
-        Mode.DRUMS -> if (bank == 0) "pad_v_hint_drums" else "pad_v_hint_drums_b"
-        Mode.DRUM_STEPS -> if (bank == 0) "pad_v_hint_drum_steps" else "pad_v_hint_drums_b"
-        Mode.BASS_KEYS -> if (bank == 0) "pad_v_hint_bass_keys" else "pad_v_hint_bass_keys_b"
-        Mode.BASS_STEPS -> if (bank == 0) "pad_v_hint_bass_steps" else "pad_v_hint_bass_steps_b"
+        Mode.DRUMS -> if (bank == 0) "pad_v_hint_drums" else "pad_v_hint_drum_steps"
+        Mode.BASS -> if (bank == 0) "pad_v_hint_bass" else "pad_v_hint_bass_steps"
         Mode.SESSION -> if (bank == 0) "pad_v_hint_session" else "pad_v_hint_session_b"
+        Mode.SONGS -> if (bank == 0) "pad_v_hint_songs" else "pad_v_hint_songs_b"
     }
 
-    /** Bass keys: pad [i]'s note, degree [i] of the scale (two octaves and one from pad 1), [octave] down. */
-    fun keyNote(i: Int): Int = BassPattern.SCALE[i % 7] + 12 * (i / 7) + 12 * octave
+    /** The bass's key on pad [i] (0-13): degree [i] of the scale, two octaves from pad 1, [octave] down. */
+    fun keyNote(i: Int): Int = (BassPattern.SCALE[i % 7] + 12 * (i / 7) + 12 * octave).coerceIn(BassPattern.LOWEST, BassPattern.HIGHEST)
 
     companion object {
         const val ID = "vms"
         val MODES: List<String> = Mode.values().map { it.label }
         private val VOICES = DrumEngine.VOICES
+        /** The instruments Session gives a row each, from the top row down (two more rows wait for a lead and a sampler). */
+        val ROWS: List<VmsMachine> = listOf(VmsMachine.DRUMS, VmsMachine.BASS)
         /** The voices' names, string keys of the wall's own (`vms_kick` …). */
         val VOICE_LABELS: List<String> = VOICES.map { "vms_" + it.label.lowercase().replace(' ', '_') }
-        /** Drums' top rows (bank A): each voice on or off, so the help, Pad Live and the web say "Mute kick", not "Kick" (`pad_v_mute_kick` …). */
+        /** Drums' top rows: each voice on or off, so the help, Pad Live and the web say "Mute kick", not "Kick" (`pad_v_mute_kick` …). */
         val MUTE_LABELS: List<String> = VOICE_LABELS.map { "pad_v_mute_" + it.removePrefix("vms_") }
-        /** The machines' colours (`Design.accent`: the drums amber, the bass cyan, as the rail draws them); a slide violet. */
+        /** The machines' colours (`Design.accent`: the drums amber, the bass cyan, as the rail draws them); a joined step violet. */
         val DRUMS = SurfaceView.ACCENTS[1]
         val BASS = SurfaceView.ACCENTS[0]
         val JOIN = SurfaceView.ACCENTS[4]
-        /** Bass keys reach an octave down, no further: the pattern's lowest note ([BassPattern.LOWEST]). */
+        /** The bass's keys: pads 1-14 are notes, pad 15 is octave down and pad 16 octave up (where the pad prints OCTAVE - and +). */
+        const val KEYS = 14
+        const val OCTAVE_DOWN = 14
+        const val OCTAVE_UP = 15
+        /** Bass keys reach an octave down, no further: the pattern's lowest note ([BassPattern.LOWEST]); up, its highest stops them. */
         const val MIN_OCTAVE = -1
+        /** A drum step struck at least this hard shows bright. */
+        const val BRIGHT_FROM = 110
         /** A knob's own value is trusted this long before the instrument's (rounded) one wins. */
         const val TRUST_MS = 1500L
         /** The mode's picture comes back this long after a knob last moved. */
@@ -467,33 +648,58 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         const val FLASH_HIT_MS = 110L
         /** Rec held this long clears the picked voice or the bass line. */
         const val CLEAR_MS = 1000L
-        /** A Session pad on bank B held this long empties its slot. */
-        const val EMPTY_MS = 1000L
+        /** Songs: a song held this long, with Rec, goes to the bin. */
+        const val BIN_MS = 1000L
+        /** The pattern that plays on a muted instrument is lit and dark this long in turn. */
+        const val MUTED_MS = 500L
         /** Knob units per scale note while a bass step is held. */
         const val PITCH_UNITS = 6
+        /** Pressure: none for this long after a key went down, none up to this value, and this many steps above it. */
+        const val PRESSURE_AFTER_MS = 120L
+        const val PRESSURE_FLOOR = 36
+        const val PRESSURE_STEPS = 32
 
-        private val DRUM_PAGE: List<K> = listOf(
-            K.Handle(VmsFocus.drum(DrumParam.TUNE), "vms_tune"), K.Handle(VmsFocus.drum(DrumParam.DECAY), "vms_decay"),
-            K.Handle(VmsFocus.drum(DrumParam.TONE), "vms_tone"), K.Handle(VmsFocus.drum(DrumParam.LEVEL), "vms_level"),
-            K.Handle(VmsFocus.Tempo, "vms_tempo"), K.Handle(VmsFocus.Swing, "vms_swing"), K.Voice, bass(BassParam.CUTOFF))
-        private val BASS_A: List<K> = listOf(BassParam.CUTOFF, BassParam.RESONANCE, BassParam.ENV_AMOUNT, BassParam.DRIVE,
-            BassParam.DECAY, BassParam.GLIDE, BassParam.SUB, BassParam.WAVE).map { bass(it) }
-        private val BASS_B: List<K> = listOf(bass(BassParam.ATTACK), bass(BassParam.DECAY), bass(BassParam.SUSTAIN), bass(BassParam.RELEASE),
-            K.Handle(VmsFocus.bass(BassParam.OCTAVE), "vms_octave", 3), K.Handle(VmsFocus.Tempo, "vms_tempo"), K.Handle(VmsFocus.Swing, "vms_swing"),
-            bass(BassParam.CUTOFF))
-        private val SESSION_PAGE: List<K> = listOf(K.Handle(VmsFocus.Tempo, "vms_tempo"), K.Handle(VmsFocus.Swing, "vms_swing"),
-            bass(BassParam.CUTOFF), bass(BassParam.RESONANCE), bass(BassParam.ENV_AMOUNT), bass(BassParam.DRIVE), bass(BassParam.DECAY), bass(BassParam.GLIDE))
-
+        private fun drum(p: DrumParam): K = K.Handle(VmsFocus.drum(p), "vms_" + p.name.lowercase())
         private fun bass(p: BassParam): K = K.Handle(VmsFocus.bass(p), "vms_" + p.label.lowercase().replace(' ', '_'))
+        private fun mix(m: VmsMachine, p: MixParam): K = K.Handle(VmsFocus.mix(m, p), when (p) { MixParam.LEVEL -> "pad_v_volume"; MixParam.WHERE -> "pad_v_where"; MixParam.WIDTH -> "pad_v_width" })
+        private val TEMPO: K = K.Handle(VmsFocus.Tempo, "vms_tempo")
+        private val SWING: K = K.Handle(VmsFocus.Swing, "vms_swing")
+
+        /** The knobs, K1 first, per mode and knob bank (the class comment draws them as they lie). */
+        private val DRUMS_1: List<K?> = listOf(drum(DrumParam.TUNE), drum(DrumParam.DECAY), drum(DrumParam.TONE), drum(DrumParam.LEVEL), null, null, null, null)
+        private val DRUMS_2: List<K?> = listOf(K.Voice, SWING, TEMPO, mix(VmsMachine.DRUMS, MixParam.LEVEL), null, null, null, null)
+        private val BASS_1: List<K?> = listOf(BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE,
+            BassParam.CUTOFF, BassParam.RESONANCE, BassParam.ENV_AMOUNT, BassParam.DRIVE).map { bass(it) }
+        private val BASS_2: List<K?> = listOf(null, SWING, TEMPO, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.WAVE), bass(BassParam.SUB),
+            K.Handle(VmsFocus.bass(BassParam.OCTAVE), "vms_octave", 3), bass(BassParam.GLIDE))
+        private val MIX_1: List<K?> = listOf(null, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null)
+        private val MIX_2: List<K?> = listOf(null, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
+            mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH))
+
+        private fun table(m: Mode, page: Int): List<K?> = when (m) {
+            Mode.DRUMS -> if (page == 0) DRUMS_1 else DRUMS_2
+            Mode.BASS -> if (page == 0) BASS_1 else BASS_2
+            Mode.SESSION, Mode.SONGS -> if (page == 0) MIX_1 else MIX_2
+        }
+
+        /**
+         * The handle each of the eight knobs turns in [mode] (an index into [MODES]) and knob bank [page], null for a knob
+         * that turns none: with [VmsInstrument.padMode] and [VmsInstrument.padPage] every wall can put a knob's number
+         * beside its handle, whichever wall the pad is on.
+         */
+        fun handles(mode: Int, page: Int): List<VmsFocus?> {
+            val m = Mode.values().getOrNull(mode) ?: return List(8) { null }
+            return table(m, page).map { k -> when (k) { is K.Handle -> k.f; K.Voice -> VmsFocus.Voice; else -> null } }
+        }
 
         /** A step (0-15) as the pad it lies on, from the top-left; the same sum turns a pad back into its step. */
         fun stepOfPad(i: Int): Int = (3 - i / 4) * 4 + i % 4
 
-        /** The slot (0-7) on pad [i] of the two upper rows ([upper]) or the two lower, from their top-left. */
-        fun slotOfPad(i: Int, upper: Boolean): Int = if (upper) (3 - i / 4) * 4 + i % 4 else (1 - i / 4) * 4 + i % 4
+        /** Session: the instrument and the pattern (0-7) on pad [i] in the pads' [bank], or null on a row no instrument has. */
+        fun sessionSlot(i: Int, bank: Int): Pair<VmsMachine, Int>? = ROWS.getOrNull(3 - i / 4)?.let { it to i % 4 + 4 * bank.coerceIn(0, 1) }
 
-        /** Session: the drum slots on the upper rows, the bass's below, each read from its top-left. */
-        fun sessionSlot(i: Int): Pair<VmsMachine, Int> = if (i >= 8) VmsMachine.DRUMS to slotOfPad(i, true) else VmsMachine.BASS to slotOfPad(i, false)
+        /** Songs: the place (0-31) on pad [i] in the pads' [bank], from the top-left. */
+        fun songOfPad(i: Int, bank: Int): Int = stepOfPad(i) + 16 * bank.coerceIn(0, 1)
 
         private val NAMES = arrayOf("C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B")
         /** A1 = 33 (the bass's names, as its pattern's rows write them). */

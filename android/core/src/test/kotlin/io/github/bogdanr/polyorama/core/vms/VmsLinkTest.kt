@@ -188,6 +188,96 @@ class VmsLinkTest {
         assertTrue(all.none { it.vms.bass.live })
     }
 
+    /** One press per step (pad layout plan VP5): what a pad writes on any wall is as hard on all of them, and stays so. */
+    @Test fun aStepWrittenOnAnyDeviceIsAsHardOnAll() {
+        val (net, d) = room(1, 0, 0)
+        net.run(1500)
+        assertEquals(VmsLink.Role.HOST, d[0].link.role)
+        d[2].vms.step(DrumVoice.PERC, 9, 64); d[1].vms.lineTap(4, 45, 120)
+        net.run(300)
+        for (x in d) {
+            assertEquals(64, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
+            assertEquals(BassPattern.ACCENT, x.vms.bass.pattern.kind(4), "device ${x.n}"); assertEquals(45, x.vms.bass.pattern.note(4), "device ${x.n}")
+        }
+        d[0].vms.stepLevel(DrumVoice.PERC, 9, 90); d[2].vms.lineJoin(4, 5); d[1].vms.lineAccent(4, false)
+        net.run(300)
+        for (x in d) {
+            assertEquals(90, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
+            assertEquals(listOf(BassPattern.NOTE, BassPattern.JOIN), (4..5).map { x.vms.bass.pattern.kind(it) }, "device ${x.n}"); assertEquals(45, x.vms.bass.pattern.note(5), "device ${x.n}")
+        }
+        // a second press takes the step away everywhere, and the host's state keeps saying so
+        d[1].vms.step(DrumVoice.PERC, 9, 127)
+        net.run(1500)
+        for (x in d) assertEquals(0, x.vms.drums.pattern.level(DrumVoice.PERC, 9), "device ${x.n}")
+    }
+
+    /** The pad's mode and its banks (pad layout plan VP4): a wall that does not hold the pad knows them too, to draw the knobs' hints and whether the pads play or write. */
+    @Test fun everyWallKnowsThePadsModeAndItsBanks() {
+        val (net, d) = room(1, 0, 0)
+        net.run(1500)
+        assertTrue(d.all { it.vms.padMode == -1 && it.vms.padPage == 0 && it.vms.padBank == 0 }, "no pad plays the instrument yet")
+        val before = d[0].vms.snapshot()
+        d[2].vms.pad(1, 1)                                          // the pad is held by a mirror
+        assertEquals(1, d[2].vms.padMode); assertEquals(1, d[2].vms.padPage); assertEquals(0, d[2].vms.padBank, "said without a bank: the pads play")
+        net.run(300)
+        val late = Dev(net, 9, 0, 1_000L)
+        net.run(1500)
+        for (x in d + late) { assertEquals(1, x.vms.padMode, "device ${x.n}"); assertEquals(1, x.vms.padPage, "device ${x.n}"); assertEquals(0, x.vms.padBank, "device ${x.n}") }
+        // said again unchanged it is nothing done; changed, it is
+        var told = 0
+        val link = d[2].vms.sink
+        d[2].vms.sink = { op, a, b, x -> told++; link?.invoke(op, a, b, x) }
+        repeat(20) { d[2].vms.pad(1, 1) }
+        assertEquals(0, told)
+        d[2].vms.pad(2, 0)
+        assertEquals(1, told)
+        net.run(300)
+        for (x in d + late) { assertEquals(2, x.vms.padMode, "device ${x.n}"); assertEquals(0, x.vms.padPage, "device ${x.n}") }
+        // PAD BANK: the pads write; the knobs' bank is another thing and stays
+        d[2].vms.pad(2, 0, 1)
+        assertEquals(2, told, "the pads' bank alone is something to say"); assertEquals(1, d[2].vms.padBank)
+        repeat(5) { d[2].vms.pad(2, 0, 1) }
+        assertEquals(2, told)
+        net.run(300)
+        val later = Dev(net, 10, 0, 2_000L)
+        net.run(1500)
+        for (x in d + late + later) { assertEquals(1, x.vms.padBank, "device ${x.n}"); assertEquals(0, x.vms.padPage, "device ${x.n}"); assertEquals(2, x.vms.padMode, "device ${x.n}") }
+        d[2].vms.pad(2, 1, 1); d[2].vms.pad(2, 1, 0)
+        net.run(300)
+        for (x in d + late + later) { assertEquals(0, x.vms.padBank, "device ${x.n}"); assertEquals(1, x.vms.padPage, "device ${x.n}") }
+        d[2].vms.pad(2, 0)
+        net.run(300)
+        // it is no part of the song, and no edit
+        assertTrue(before.contentEquals(d[0].vms.snapshot())); assertFalse(d[2].vms.history.canUndo)
+        // the pad goes: nobody draws its hints any more
+        d[2].vms.pad(-1, 0)
+        net.run(300)
+        assertTrue((d + late).all { it.vms.padMode == -1 })
+        // an instrument that takes this one's place knows it too
+        d[0].vms.pad(3, 1, 1)
+        val next = VmsInstrument(Fake(5000)).also { it.adopt(d[0].vms) }
+        assertEquals(3, next.padMode); assertEquals(1, next.padPage); assertEquals(1, next.padBank)
+    }
+
+    /** Aftertouch (pad layout plan VP7): a note pressed on one device is pressed as hard on all, a late one too, and let off on all. */
+    @Test fun aPressedNoteIsPressedOnEveryDevice() {
+        val (net, d) = room(1, 0)
+        net.run(1500)
+        fun cutoff(x: Dev) = x.port.sent.last { it.second.matches(Regex("i48v0F[0-9.]+Z")) }.second
+        d[1].vms.note(40); d[1].vms.pressure(0.5)
+        net.run(200)
+        val late = Dev(net, 9, 0, 1_000L)
+        net.run(1500)
+        for (x in d + late) {
+            assertTrue(x.vms.bass.live, "device ${x.n}"); assertEquals(0.5, x.vms.bass.settings.pressure, 1e-6, "device ${x.n}")
+            assertEquals(840.0, x.vms.cutoffNow(), 1e-3, "device ${x.n}: an octave above the Cutoff"); assertEquals("i48v0F840.0Z", cutoff(x), "device ${x.n}")
+            assertEquals(420.0, x.vms.bass.settings[BassParam.CUTOFF], 1e-3, "device ${x.n}: the setting stays")
+        }
+        d[1].vms.pressure(0.0); d[1].vms.noteOff()
+        net.run(300)
+        for (x in d + late) { assertFalse(x.vms.bass.live, "device ${x.n}"); assertEquals(0.0, x.vms.bass.settings.pressure, "device ${x.n}"); assertEquals("i48v0F420.0Z", cutoff(x), "device ${x.n}") }
+    }
+
     @Test fun lostPacketsLoseNothingAndNothingIsDoneTwice() {
         val (net, d) = room(1, 0)
         net.run(1500)
@@ -337,7 +427,7 @@ class VmsLinkTest {
         assertEquals(listOf(VmsView.PATTERN, VmsView.LINE), pictures(2), "two walls: a machine each, its pattern first")
         assertEquals(listOf(VmsView.PATTERN, VmsView.FILTER, VmsView.LINE), pictures(3))
         assertEquals(listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.FILTER, VmsView.LINE), pictures(4))
-        assertEquals(VmsView.values().toList(), pictures(6))
+        assertEquals(VmsView.values().take(6), pictures(6), "six walls: each one of the machines' pictures")
         // the cursor walks into another picture: the wall that has it shows it, the others stay
         v.focus(VmsFocus.bass(BassParam.ATTACK))
         assertEquals(listOf(VmsView.PATTERN, VmsView.ENVELOPE, VmsView.LINE), pictures(3))
@@ -350,6 +440,81 @@ class VmsLinkTest {
         w.place(0, 2); assertEquals(DrumVoice.FOCUS_BUS, port.watched)
         // the transport is on every wall's rail
         v.focus(VmsFocus.Transport); v.place(0, 3); assertEquals(VmsFocus.Transport, v.cursor); assertFalse(v.shown == VmsView.ENVELOPE)
+        // the Mix is no machine's and has no wall of its own: while it is looked at, the wall of the bass's sound shows it
+        v.focus(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL))
+        assertEquals(listOf(VmsView.MIX), pictures(1))
+        assertEquals(listOf(VmsView.PATTERN, VmsView.MIX), pictures(2))
+        assertEquals(listOf(VmsView.PATTERN, VmsView.MIX, VmsView.LINE), pictures(3), "three walls: both patterns stay on show")
+        assertEquals(listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.MIX, VmsView.LINE), pictures(4))
+        assertEquals(listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.MIX, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE), pictures(6))
+        // a seventh wall is the Mix's own: the Source's wall keeps its picture
+        assertEquals(VmsView.values().take(6) + VmsView.MIX, pictures(7))
+        v.place(6, 7); assertEquals(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), v.cursor); v.place(2, 7); assertNull(v.cursor)
+        v.place(1, 3); assertEquals(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), v.cursor)
+        v.place(2, 3); assertNull(v.cursor, "the cursor is on the wall that shows the Mix")
+        v.show(VmsView.SONGS); assertEquals(listOf(VmsView.PATTERN, VmsView.SONGS, VmsView.LINE), pictures(3))
+        v.show(VmsView.FILTER); assertEquals(listOf(VmsView.PATTERN, VmsView.FILTER, VmsView.LINE), pictures(3), "looked away from, the wall has its own picture again")
+        // seven walls: the seventh shows the Mix, and the Songs while the cursor's picture is the Songs
+        assertEquals(VmsView.values().take(6) + VmsView.MIX, pictures(7), "whatever the cursor's picture")
+        v.show(VmsView.SONGS); assertEquals(VmsView.values().take(6) + VmsView.SONGS, pictures(7))
+        v.show(VmsView.MIX); assertEquals(VmsView.values().take(6) + VmsView.MIX, pictures(7))
+        v.show(VmsView.PATTERN); assertEquals(VmsView.MIX, pictures(7)[6], "looked away from, it is the Mix again")
+        // a wall that shows the Mix leaves its taps on the machine they watched
+        w.place(1, 2); assertEquals(BassVoice.BUS, port.watched)
+        w.show(VmsView.MIX); assertEquals(VmsView.MIX, w.shown); assertEquals(BassVoice.BUS, port.watched)
+        w.place(0, 2); assertEquals(VmsView.PATTERN, w.shown); assertEquals(DrumVoice.FOCUS_BUS, port.watched)
+    }
+
+    /** Enough walls (pad layout plan VP4): with eight every picture has a wall of its own, whatever is looked at; further walls show the machines' pictures again. */
+    @Test fun withEightWallsAndMoreEveryPictureHasAWall() {
+        val port = Fake(5000)
+        val v = VmsInstrument(port).also { it.init() }
+        fun pictures(n: Int) = (0 until n).map { v.place(it, n); v.shown }
+        val all = VmsView.values().toList()
+        assertEquals(all, pictures(8), "the eight pictures in their order")
+        assertEquals(all + VmsView.VOICE, pictures(9), "a ninth wall starts the machines' pictures again")
+        assertEquals(all + listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE, VmsView.VOICE), pictures(15), "and so on in turn, the Mix and the Songs once")
+        // what the cursor looks at moves no wall's picture
+        for (look in all) { v.show(look); assertEquals(all + VmsView.VOICE, pictures(9), "looking at $look") }
+        v.focus(VmsFocus.mix(VmsMachine.BASS, MixParam.WHERE))
+        assertEquals(all + VmsView.VOICE, pictures(9))
+        // the cursor is seen on the wall whose picture it is in (and on a wall that shows that picture again)
+        v.place(6, 9); assertEquals(VmsFocus.mix(VmsMachine.BASS, MixParam.WHERE), v.cursor)
+        v.place(2, 9); assertNull(v.cursor, "the Source's wall keeps the Source: the Mix has its own")
+        v.focus(VmsFocus.drum(DrumParam.TONE))
+        v.place(0, 9); assertEquals(VmsFocus.drum(DrumParam.TONE), v.cursor); v.place(8, 9); assertEquals(VmsFocus.drum(DrumParam.TONE), v.cursor); v.place(6, 9); assertNull(v.cursor)
+        // each wall's taps watch its own picture's machine; the Mix's and the Songs' walls leave them where they were
+        v.place(5, 9); assertEquals(BassVoice.BUS, port.watched)
+        v.place(7, 9); assertEquals(VmsView.SONGS, v.shown); assertEquals(BassVoice.BUS, port.watched)
+        v.place(8, 9); assertEquals(DrumVoice.FOCUS_BUS, port.watched)
+    }
+
+    /** The mix (pad layout plan VP6): a volume, a push and a switched-off machine are the same on every device, and a device that joins late takes them from the host. */
+    @Test fun theMixIsTheSameOnEveryDevice() {
+        val (net, d) = room(1, 0)
+        net.run(1500)
+        assertEquals(VmsLink.Role.HOST, d[0].link.role)
+        d[1].vms.set(VmsFocus.mix(VmsMachine.BASS, MixParam.LEVEL), 0.27)              // the bass at 60 %, on the mirror
+        d[0].vms.set(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), 0.775)            // the drums pushed half, on the host
+        d[1].vms.set(VmsFocus.mix(VmsMachine.BASS, MixParam.WHERE), 0.25); d[1].vms.set(VmsFocus.mix(VmsMachine.DRUMS, MixParam.WIDTH), 0.1)
+        net.run(300)
+        val late = Dev(net, 9, 0, 1_000L)
+        net.run(1500)
+        assertEquals(VmsLink.Role.MIRROR, late.link.role)
+        for (x in d + late) {
+            assertEquals(0.6, x.vms.volume(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(0.5, x.vms.push(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
+            assertEquals(0.25, x.vms.where(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(0.1, x.vms.width(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
+            assertEquals(0.3, x.vms.gain(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(1.0, x.vms.gain(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
+            assertEquals("y4V4Zy5V0.360Zy7V4Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}: its engine's buses follow, with a fader's taper")
+        }
+        // a machine switched off on a mirror is off on all; the picture of the mix is every device's cursor's picture
+        late.vms.muteMachine(VmsMachine.DRUMS); d[1].vms.show(VmsView.MIX)
+        net.run(600)
+        for (x in d + late) {
+            assertTrue(x.vms.machineMuted(VmsMachine.DRUMS), "device ${x.n}"); assertEquals(0.0, x.vms.gain(VmsMachine.DRUMS), "device ${x.n}")
+            assertEquals(VmsView.MIX, x.vms.view, "device ${x.n}")
+            assertEquals("y4V0Zy5V0.360Zy7V0Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}")
+        }
     }
 
     @Test fun theWholeStateCrossesInOneDatagram() {

@@ -127,6 +127,14 @@ object Net {
         }
     }
 
+    /** Like [post], with the HTTP status (0 = no answer): a refusal's reason is in the body's `error`. */
+    fun postCode(path: String, cb: (Int, JSONObject?) -> Unit) {
+        io.execute {
+            val (code, out) = try { execCode("POST", path) } catch (e: Exception) { 0 to null }
+            main.post { cb(code, out) }
+        }
+    }
+
     /** A POST to the wall at [at] alone (`http://ip:port`), no failover; the callback gets the status (0 = no answer). */
     fun postAt(at: String, path: String, cb: (Int, JSONObject?) -> Unit) {
         io.execute {

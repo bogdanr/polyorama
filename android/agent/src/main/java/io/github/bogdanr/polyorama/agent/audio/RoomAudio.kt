@@ -70,6 +70,8 @@ class RoomAudio(private val svc: AgentService) {
     /** Already-rendered instrument stems, mixed before bass management and limiting. */
     @Volatile private var instrument: ((RoomMix, Long, Int) -> Unit)? = null
     fun instrumentLatencyMs(): Double = latencyMs
+    /** True while [feed] is the one that fills the instrument's part of the mix (another may have taken its place). */
+    fun instrumentFeedIs(feed: (RoomMix, Long, Int) -> Unit): Boolean = instrument === feed
     fun instrumentFeed(feed: ((RoomMix, Long, Int) -> Unit)?) {
         instrument = feed
         if (feed != null && !setup()?.feedsOf(svc.store.unitId).isNullOrEmpty()) playLocal(svc.room.myRoom(), emptyList())

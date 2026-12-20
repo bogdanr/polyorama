@@ -43,10 +43,15 @@ import java.net.SocketAddress
  * The remote's arrows and OK and a MIDI keyboard's notes go to the instrument while it is up, on whichever wall
  * they arrive: the link takes them to the wall that is heard and to all the others.
  *
- * The session (sounds, tempo, swing, every slot of both machines) is kept in `files/vms/session.json` (SMC-PAD plan
- * PD3): read when the instrument first starts, written a couple of seconds after it last changed ([VmsAutosave]) and
- * when it stops. Every wall keeps its own copy of the room's session, the followers too, so whichever wall is heard
- * next time starts from it.
+ * What is made is kept as songs (pad layout plan VP3, [VmsSongsHost]: `files/vms/songs/`): the song that played last
+ * is read when the instrument first starts, and the wall that is heard writes the one that plays a couple of seconds
+ * after it last changed ([VmsAutosave]) and when it stops. Every wall has every song (they are copied between the
+ * walls), so whichever wall is heard next time starts from it. A wall whose songs cannot be opened keeps the one
+ * session file there was before (`files/vms/session.json`, SMC-PAD plan PD3).
+ *
+ * In a room with speakers (the 5.1 card, [io.github.bogdanr.polyorama.agent.audio.RoomAudio]) each machine sounds
+ * where its Where and How wide say ([placeSound]): the wall that is heard takes the machines' sounds apart and hands each
+ * to the room's mix.
  */
 object VmsHost : VmsFeed {
     /** The engine is let go this long after the last frame was asked for. */
@@ -90,11 +95,30 @@ object VmsHost : VmsFeed {
     /** The session file has been read into the instrument (once per run of the agent). */
     @Volatile private var loaded = false
     private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vms-save").apply { isDaemon = true } }
-    private val autosave = VmsAutosave({ text -> saver.execute { writeSession(text) } })
+    private val autosave = VmsAutosave({ text -> val v = vms; saver.execute { if (v.songs != null) v.songWrite(text) else writeSession(text) } })
+    /**
+     * This wall is the one heard, or plays alone ([VmsInstrument.heard]): it reads and writes the songs. Kept as it was
+     * when the instrument stops, so what is still to be written then is written by the wall that was heard only.
+     */
+    @Volatile private var heardHere = true
 
     private fun sessionFile(): java.io.File? = ctx?.let { java.io.File(java.io.File(it.filesDir, "vms"), "session.json") }
 
-    /** Reads the saved session into [v] (on a freshly started engine: what changed is sent to it, nothing is struck). */
+    /**
+     * At the instrument's first start: the song that played last becomes what [v] holds (on a freshly started engine:
+     * what changed is sent to it, nothing is struck). With no songs on this wall, its one session file, as before.
+     */
+    private fun openSongs(v: VmsInstrument) {
+        val s = ctx?.let { VmsSongsHost.open(it) }
+        if (s == null) { loadSession(v); return }
+        v.songs = s
+        v.heard = { heardHere }
+        if (v.songOpen()) AgentLog.add("vms: \"${v.songName(v.songPlace)}\" (place ${v.songPlace + 1}, ${v.clock.bpm.toInt()} bpm)")
+        else AgentLog.add("vms: the song that played last cannot be read; nothing is written until a song is loaded")
+        autosave.loaded(v)
+    }
+
+    /** Reads the saved session into [v]: what a wall with no songs does. */
     private fun loadSession(v: VmsInstrument) {
         val f = sessionFile() ?: return
         try {
@@ -133,11 +157,82 @@ object VmsHost : VmsFeed {
         "High tom" to R.string.vms_high_tom, "Clap" to R.string.vms_clap, "Perc" to R.string.vms_perc, "Accent" to R.string.vms_accent,
         BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
-            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty)
+            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
+        // pad layout plan VP3 and VP6: the Mix and the Songs
+        "Mix" to R.string.vms_mix, "Songs" to R.string.pad_v_songs, "Song" to R.string.vms_song, "Volume" to R.string.pad_v_volume,
+        "Where" to R.string.pad_v_where, "How wide" to R.string.pad_v_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
+        "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right)
 
-    fun attach(c: Context) { ctx = c.applicationContext; VmsFeed.current = this }
+    fun attach(c: Context) { ctx = c.applicationContext; VmsFeed.current = this; VmsSongsHost.warm(c.applicationContext) }
 
-    override fun word(english: String): String = words[english]?.let { id -> ctx?.getString(id) } ?: english
+    /** (A value the engine words itself, "90° left" on the pad's strip, has its last word put into the wall's language.) */
+    override fun word(english: String): String = words[english]?.let { id -> ctx?.getString(id) } ?: when {
+        english.endsWith(" left") -> english.dropLast(4) + word("left")
+        english.endsWith(" right") -> english.dropLast(5) + word("right")
+        else -> english
+    }
+
+    // ---- what the pictures are told each frame (pad layout plan VP3, VP4, VP6) --------------------------
+
+    private var hintsFor = -1
+    private var hintsNow: io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints? = null
+
+    /**
+     * The handles the knobs of the pad that plays the instrument turn, in both knob banks, for the numbered rings
+     * beside them. From what the instrument says of the pad ([VmsInstrument.padMode]), so every wall shows them,
+     * whichever wall the pad is on.
+     */
+    override fun hints(): io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints? {
+        val v = vms
+        val mode = v.padMode
+        if (!running || mode < 0) return null
+        val key = mode * 8 + v.padPage
+        if (key != hintsFor) {
+            hintsFor = key
+            hintsNow = io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints(v.padPage,
+                io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget.handles(mode, 0), io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget.handles(mode, 1))
+        }
+        return hintsNow
+    }
+
+    private var roomOf: List<Double>? = null
+    private var roomNow: io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom? = null
+
+    /** The speakers the instrument is heard through ([speakerAngles]), as the Mix draws the room; null with fewer than two. */
+    override fun room(): io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom? {
+        val a = speakerAngles
+        if (a !== roomOf) { roomOf = a; roomNow = if (a.size >= 2) io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(a.map { it.toFloat() }) else null }
+        return roomNow
+    }
+
+    /**
+     * The songs as the Songs picture asks for them: the page the pad's pads are on while the pad is in Songs (else the
+     * page of the song that plays), and each place's song with what it is doing. A tile is made anew only when its
+     * song or its state changed: this is asked sixteen times a frame.
+     */
+    private val tiles = object : io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles {
+        private val songOf = arrayOfNulls<io.github.bogdanr.polyorama.core.vms.VmsSongs.Song>(io.github.bogdanr.polyorama.core.vms.VmsSongs.PLACES)
+        private val stateOf = IntArray(io.github.bogdanr.polyorama.core.vms.VmsSongs.PLACES)
+        private val tileOf = arrayOfNulls<io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile>(io.github.bogdanr.polyorama.core.vms.VmsSongs.PLACES)
+        override val page: Int get() {
+            val v = vms
+            return if (v.padMode == io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget.Mode.SONGS.ordinal) v.padBank.coerceIn(0, 1) else (v.songPlace / 16).coerceIn(0, 1)
+        }
+        override fun tile(place: Int): io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile? {
+            if (place !in songOf.indices) return null
+            val v = vms
+            val s = v.songs?.at(place) ?: return null
+            // (the engine's SONG_FULL, SONG_PLAYING and SONG_QUEUED are the tile's FULL, PLAYING and QUEUED)
+            val state = v.songState(place)
+            if (songOf[place] !== s || stateOf[place] != state) {
+                songOf[place] = s; stateOf[place] = state
+                tileOf[place] = io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile(s.name, s.colour, s.tempo, s.locked, state)
+            }
+            return tileOf[place]
+        }
+    }
+
+    override fun songs(): io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles? = if (vms.songs != null) tiles else null
 
     private val strings = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -168,8 +263,9 @@ object VmsHost : VmsFeed {
         Synth.acquire(Synth.Config(defaultSynths = false))
         // a new instrument for the started synth (its rate is known now), with everything made so far
         val old = vms
-        vms = VmsInstrument(port).also { it.adopt(old); it.init(); if (!loaded) { loaded = true; loadSession(it) } }
+        vms = VmsInstrument(port).also { it.adopt(old); it.init(); if (!loaded) { loaded = true; openSongs(it) } }
         connect()
+        VmsSongsHost.started()
         running = true
         Thread({
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (e: Throwable) { /* then at the usual priority */ }
@@ -177,6 +273,7 @@ object VmsHost : VmsFeed {
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
                 try { greet(); link?.tick() } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
                 try { if (!testing) autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
+                try { if (!testing) VmsSongsHost.tick(heardWall(), walls) } catch (t: Throwable) { android.util.Log.e("vms", "songs", t) }
                 if (live != true && SystemClock.elapsedRealtime() - lastFrame > IDLE_MS) { stop(); break }
                 try { Thread.sleep(PUMP_MS) } catch (e: InterruptedException) { break }
             }
@@ -187,6 +284,8 @@ object VmsHost : VmsFeed {
         if (!running) return@synchronized
         running = false
         try { if (!testing) autosave.tick(vms, force = true) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
+        try { VmsSongsHost.stopped(heardWall()) } catch (t: Throwable) { android.util.Log.e("vms", "songs", t) }
+        unplaceSound()
         vms.leave()
         link?.vms = null; link = null
         socket?.close(); socket = null
@@ -206,16 +305,19 @@ object VmsHost : VmsFeed {
             val l = VmsLink(unit.hashCode().let { if (it == 0) 1 else it }, VmsLink.key(svc.store.identity.secret.toByteArray()), { rank }, port, sock::send, { peers }, player = { player })
             l.onRole = { r ->
                 // only the host is heard; a wall still looking for one keeps quiet too
+                heardHere = r == VmsLink.Role.HOST
                 Synth.muteOutputForDiagnostics(r != VmsLink.Role.HOST)
                 AgentLog.add("vms: this wall is ${r.name.lowercase()} (host ${l.hostAddr ?: "here"}; own output ${OUTPUTS[rank.coerceIn(0, VmsLink.BEST)]}${if (player) ", played here" else ""})")
             }
             Synth.muteOutputForDiagnostics(true)
+            heardHere = false
             rank = outputRank(); player = playedHere()
             l.vms = vms
             peersAt = 0
             socket = sock; link = l
         } catch (e: Exception) {
             AgentLog.add("vms: no link, this wall plays alone: ${e.message}")
+            heardHere = true
             Synth.muteOutputForDiagnostics(false)
         }
     }
@@ -223,16 +325,138 @@ object VmsHost : VmsFeed {
     /** Now and then: where the other walls of this room are. */
     private fun greet() {
         val t = SystemClock.elapsedRealtime()
-        if (link == null || t - peersAt < PEERS_MS) return
+        // (a wall that plays alone, with no link, still looks: the room's speakers and the songs are its own business)
+        if (t - peersAt < PEERS_MS) return
         peersAt = t
         rank = outputRank()       // a card plugged in or a speaker switched on since: the link moves the sound there
         player = playedHere()     // a pad or a keyboard here: the sound comes here (VmsLink.claim)
         val svc = AgentService.instance ?: return
         val room = svc.room.myRoom()
-        peers = svc.store.others().filter { it.room == room }.mapNotNull { m ->
+        val others = svc.store.others().filter { it.room == room }
+        peers = others.mapNotNull { m ->
             val host = svc.store.addrOf(m.unitId)?.substringBefore(':')?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             try { InetSocketAddress(InetAddress.getByName(host), VmsLink.PORT) } catch (e: Exception) { null }
         }
+        walls = others.filter { svc.store.online(it.unitId) }.mapNotNull { svc.store.addrOf(it.unitId) }
+        heardUnit = when (link?.role) {
+            null, VmsLink.Role.HOST -> svc.store.unitId
+            VmsLink.Role.MIRROR -> link?.hostId?.let { id -> others.firstOrNull { linkId(it.unitId) == id }?.unitId }
+            VmsLink.Role.SEEKING -> null
+        }
+        val heard = heardUnit
+        speakerAngles = (if (heard == null) null else svc.roomAudio.setup(room)?.speakers?.filter { it.on && !it.ch.isLfe && it.feed?.unit == heard }?.map { it.az })
+            ?.takeIf { it.size >= 2 } ?: emptyList()
+        placeSound()
+    }
+
+    /** This wall's number in the link: what [VmsLink.hostId] is of the wall that is heard. */
+    private fun linkId(unit: String) = unit.hashCode().let { if (it == 0) 1 else it }
+
+    /** The room's other walls that answer, by their HTTP address. */
+    @Volatile private var walls: List<String> = emptyList()
+    /** The unit that is heard, as last looked up ([greet]); null while the walls have not settled it. */
+    @Volatile private var heardUnit: String? = null
+
+    /** The HTTP address of the wall that is heard, when it is another one; null when it is this wall, or not settled. */
+    private fun heardWall(): String? {
+        val svc = AgentService.instance ?: return null
+        val unit = heardUnit?.takeIf { it != svc.store.unitId } ?: return null
+        return svc.store.addrOf(unit)
+    }
+
+    /** The room's other walls that answer (HTTP addresses), whether or not VMS-1 runs: for the songs' copying. */
+    fun walls(c: Context): List<String> {
+        val svc = AgentService.instance ?: return emptyList()
+        val room = svc.room.myRoom()
+        return svc.store.others().filter { it.room == room && svc.store.online(it.unitId) }.mapNotNull { svc.store.addrOf(it.unitId) }
+    }
+
+    /**
+     * Where VMS-1 is heard, for whoever wants something done to the song that plays: "" = on this wall (it is the one
+     * heard, or plays alone), an HTTP address = on that wall, null = it runs nowhere in the room (or the walls have not
+     * yet settled who is heard). A wall that does not run it asks the room's others ([elsewhere]), which may take a
+     * second: not for a thread that draws.
+     */
+    fun heardAt(): String? {
+        val svc = AgentService.instance ?: return null
+        val j = join().toMap()
+        if (j["running"] != true) return null
+        val host = j["host"] as? String ?: return null
+        if (host.isEmpty()) return ""
+        return svc.store.others().mapNotNull { svc.store.addrOf(it.unitId) }.firstOrNull { it.substringBefore(':') == host } ?: "$host:${AgentService.PORT}"
+    }
+
+    // ---- the room's speakers (pad layout plan VP6) ---------------------------------------------------
+
+    /**
+     * The speakers the instrument is heard through, by angle (degrees: 0 = the front's centre, positive = to the
+     * right): the full-range speakers of the room's setup that the wall that is heard feeds. Empty when it plays through
+     * its own output, where there is nothing to place a sound between. Looked up every [PEERS_MS] ([greet]).
+     */
+    @Volatile var speakerAngles: List<Double> = emptyList()
+        private set
+
+    /** How many speakers a machine's sound can be placed between: 1 = none to choose from ([VmsSurfaceTarget]'s knobs). */
+    fun speakers(): Int = if (running) speakerAngles.size.coerceAtLeast(1) else 1
+
+    /**
+     * One machine's sound as the synth made it (its bus, after its effects and its volume), taken a block at a time
+     * for the room's mix. The synth and the room's output run on two clocks, so a block's worth is kept in hand
+     * ([WAIT] blocks pass before the first is taken); a stem that runs dry starts over, one that has fallen behind
+     * drops a block.
+     */
+    private class Stem(val bus: Int, val machine: VmsMachine) {
+        val buf = FloatArray(3 * 960)
+        private val cursor = longArrayOf(-1)
+        private var wait = 0
+
+        fun restart() { cursor[0] = -1 }
+
+        /** The next [frames] samples in [buf]; false = silence this time. */
+        fun read(frames: Int): Boolean {
+            if (cursor[0] < 0) { Synth.readInstrumentBus(bus, buf, cursor); wait = WAIT; return false }
+            if (wait > 0) { wait--; return false }
+            val at = cursor[0]
+            val n = Synth.readInstrumentBus(bus, buf, cursor)
+            if (n < frames) { cursor[0] = -1; if (n <= 0) return false; java.util.Arrays.fill(buf, n, frames, 0f); return true }
+            cursor[0] = at + frames + (if (n >= buf.size) frames else 0)
+            return true
+        }
+        companion object { const val WAIT = 1 }
+    }
+    private val stems = arrayOf(Stem(DrumVoice.BUS, VmsMachine.DRUMS), Stem(DrumVoice.FOCUS_BUS, VmsMachine.DRUMS),
+        Stem(io.github.bogdanr.polyorama.core.vms.BassVoice.BUS, VmsMachine.BASS))
+    /** A placed machine is as loud as it was through the front pair, where the same sound came from two speakers. */
+    private const val STEM_GAIN = 1.41
+
+    /** The room's mix asks for a block: each machine's sound goes where its Where says, as wide as its How wide. */
+    private val roomFeed: (io.github.bogdanr.polyorama.core.audio.RoomMix, Long, Int) -> Unit = { mix, _, frames ->
+        val v = vms
+        for (s in stems) if (s.read(frames)) mix.addPlaced(s.buf, frames, mix.azOf(v.where(s.machine)), v.width(s.machine), STEM_GAIN)
+    }
+    @Volatile private var placed = false
+
+    /**
+     * Now and then ([greet]): while this wall is the one heard and feeds the room's speakers, the machines' sounds are
+     * taken out of the synth's own mix and handed to the room's one by one ([roomFeed]); when it is no longer, they go
+     * back. Said again while it holds: the Experimental synth uses the same way out and closes it when it leaves.
+     */
+    private fun placeSound() {
+        val svc = AgentService.instance ?: return
+        // (only while the room's output runs and takes the synth's sound: with its card gone, the sound stays on the wall's own output)
+        val want = running && heardHere && !testing && speakerAngles.isNotEmpty() && heardUnit == svc.store.unitId && Synth.redirectedToRoom
+        if (!want) { unplaceSound(); return }
+        if (!placed) { for (s in stems) s.restart(); AgentLog.add("vms: each machine has its place between ${speakerAngles.size} speakers") }
+        placed = true
+        Synth.captureInstrumentBuses(true)
+        if (!svc.roomAudio.instrumentFeedIs(roomFeed)) svc.roomAudio.instrumentFeed(roomFeed)
+    }
+
+    private fun unplaceSound() {
+        if (!placed) return
+        placed = false
+        val svc = AgentService.instance
+        if (svc?.roomAudio?.instrumentFeedIs(roomFeed) == true) { svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false) }
     }
 
     /**
@@ -377,6 +601,10 @@ object VmsHost : VmsFeed {
                 for (i in 0 until BassPattern.POINTS) v.bass.pattern.write(p, (i - 0.5) / BassPattern.PER_STEP, i.toDouble() / BassPattern.PER_STEP, shape(i.toDouble() / BassPattern.POINTS))
             }
             if (q["play"] != "0") v.play(true)
+            wait(ms)
+        } else if (view.own == null) {
+            // the Mix or the Songs: the instrument as it is (`play=1`: with the beat running)
+            if (q["play"] == "1") v.play(true)
             wait(ms)
         } else if (view.machine == VmsMachine.BASS) {
             v.bass.noteOff(); Thread.sleep(60)

@@ -362,8 +362,29 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** The PAD BANK the hub was last told (0 = A, 1 = B; -1 = nothing yet): told again only when the pad's answer changes. */
         private var toldBank = -1
 
+        /**
+         * A look past the status block's 12 bytes (owner 2026-12-20: "does it know of KNOB BANK?": nothing in the block
+         * moves with that button, so the wall learns of it only when a knob turns). Asked once a session; only if the pad
+         * answers with bytes is it asked again, every [BEYOND_MS], and each change is logged, to be read against what
+         * the knobs then send. Nothing acts on it.
+         */
+        var beyond = ""
+        private var beyondAt = 0L
+        private var beyondAsked = false
+
+        private fun lookBeyond(now: Long) {
+            if (phase != Phase.RUNNING || link.busy() || now - beyondAt < BEYOND_MS) return
+            if (beyondAsked && beyond.isEmpty()) return
+            if (send(SmcPadProtocol.read(SmcPadProtocol.REGION_GLOBAL, SmcPadProtocol.GLOBAL_LEN, BEYOND_LEN))) { beyondAt = now; beyondAsked = true }
+        }
+
         private fun onReply(r: SmcPadProtocol.Reply, now: Long) {
             val w = waiting
+            if (r.region == SmcPadProtocol.REGION_GLOBAL && r.address == SmcPadProtocol.GLOBAL_LEN) {
+                val g = r.payload.joinToString(" ") { "%02X".format(it) }
+                if (g != beyond) { AgentLog.add("pad lights: $key beyond the status block ${beyond.ifEmpty { "(first look)" }} -> ${g.ifEmpty { "(nothing)" }}"); beyond = g }
+                return
+            }
             if (r.region == SmcPadProtocol.REGION_GLOBAL) {
                 val g = r.payload.joinToString(" ") { "%02X".format(it) }
                 if (g != global) { if (global.isNotEmpty()) AgentLog.add("pad lights: $key global $global -> $g"); global = g }
@@ -501,6 +522,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 fail("no_answer"); return
             }
             if (phase != Phase.IDLE && now - lastKeep >= KEEP_MS && !link.busy()) { if (send(SmcPadProtocol.keepalive())) { lastKeep = now; keeps++ } }
+            lookBeyond(now)
             // the surface's views ten times a second (two banks each): enough for a playhead, cheap for the targets
             if (now - lastWant < WANT_MS) { send(now, d); return }
             lastWant = now
@@ -664,7 +686,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 "handshake" to linkedMapOf("answered" to answered, "of" to hs.size, "config" to config.filled, "times" to handshakes),
                 "writes" to writes, "buttons" to SmcPadButtons.ROLES.indices.associate { SmcPadButtons.ROLES[it] to
                     when { btnNumber[it] < 0 -> "unknown"; btnNow[it] != btnNumber[it] -> "pad"; btnLit[it] == true -> "on"; else -> "off" } },
-                "button_writes" to btnWrites, "global" to global, "preset" to preset + 1, "bank_shown" to bankA + 1, "refused" to refused, "polls" to keeps, "pending" to painter.pending(), "bad" to parser.bad,
+                "button_writes" to btnWrites, "global" to global, "beyond" to beyond, "preset" to preset + 1, "bank_shown" to bankA + 1, "refused" to refused, "polls" to keeps, "pending" to painter.pending(), "bad" to parser.bad,
             ))
         }
     }
@@ -810,6 +832,9 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** The editor's poll, about twice a second; it also shows us a preset or bank switch. Kept at the editor's rate
          *  (owner 2026-12-04: don't spend the pad's battery or the wall's CPU on a faster one). */
         const val KEEP_MS = 500L
+        /** The look past the status block: how often, and how many bytes after its twelve. */
+        const val BEYOND_MS = 2000L
+        const val BEYOND_LEN = 20
         /** Nothing from the pad this long while lit: connect again. */
         const val LOST_MS = 10_000L
         const val OPEN_MS = 15_000L

@@ -21,8 +21,9 @@ enum class Input {
 
 /**
  * One thing that happened, fed by the wall: a key ([KEY], arg = [io.github.bogdanr.polyorama.core.remote.Key] name), the
- * menu reacting (`menu.focus`, `menu.open`, …), a pad's surface (`pad.pad` arg = the pad's label, `pad.mode`, `pad.knob`,
- * `pad.button`), VMS-1 (`vms.*`, from [VmsWatch]) or the synth (`synth.*`). [input] = who did it, null = the room itself.
+ * menu reacting (`menu.focus`, `menu.open`, …), a pad's surface (`pad.pad` arg = the pad's label, `pad.knob`,
+ * `pad.button`; its mode and its pads' bank, `pad.mode` and `pad.bank`, from [PadWatch]), VMS-1 (`vms.*`, from
+ * [VmsWatch]) or the synth (`synth.*`). [input] = who did it, null = the room itself.
  */
 data class TutorialEvent(val kind: String, val arg: String = "", val input: Input? = null) {
     companion object {
@@ -46,7 +47,8 @@ data class Matcher(val kind: String, val args: Set<String> = emptySet(), val cou
  * Where a step points, drawn as a ring by whatever shows the place ([kind] + [id]):
  * - `card` `focus`: the menu's focused card;
  * - `pads` `12,8`: pads of the controller (profile order, pad 1 = 0), pulsed on the wall's pad picture and on the pad;
- * - `button` `play|stop|record|prev|next`, `knob` `0..7`: the pad's own controls;
+ * - `button` `play|stop|record|prev|next|bank` (a role of the pad's profile; `bank` = PAD BANK), `knob` `0..7`: the pad's
+ *   own controls;
  * - `vms` `transport|record|grid|slot|swing|cutoff|voice|line`: VMS-1's stations and handles.
  */
 data class Anchor(val kind: String, val id: String) {

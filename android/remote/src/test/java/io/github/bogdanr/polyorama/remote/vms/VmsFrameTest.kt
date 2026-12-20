@@ -114,9 +114,10 @@ class VmsFrameTest {
     /** Draws what [vms] has on show as a device would, and paints it. [k]: pixels per design unit; [oy]: the rail's height above the picture. */
     private fun frame(vms: VmsInstrument, name: String, frameW: Float, frameH: Float, oy: Float, metrics: VmsMetrics, k: Float,
                       hud: VmsPadHud? = null, pad: SurfaceView? = null, cursorHere: Boolean = true,
-                      lesson: io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? = null, now: Long = 0L) {
+                      lesson: io.github.bogdanr.polyorama.core.tutorial.TutorialState.View? = null, now: Long = 0L, least: Int = 100, setup: (VmsPicture) -> Unit = {}) {
         val pic = VmsPicture()
         pic.words = { it }
+        setup(pic)
         val wPx = Math.round(frameW * k); val hPx = Math.round(frameH * k)
         // (a pad playing: the picture leaves the HUD its strip, as VmsDraw does)
         val band = if (lesson != null) io.github.bogdanr.polyorama.agent.scene.vms.VmsLessonCard.BAND else 0f
@@ -153,7 +154,7 @@ class VmsFrameTest {
         val lit = words.pixels().count { p -> (p shr 16 and 255) + (p shr 8 and 255) + (p and 255) > 120 }
         val share = lit.toFloat() / (wPx * hPx)
         println("$name: ${c.lines.count} lines, ${c.rects.count} boxes, ${pic.labels.size} words, ${"%.1f".format(share * 100)} % lit")
-        assertTrue(c.lines.count + c.rects.count > 100, "$name: nothing much was drawn")
+        assertTrue(c.lines.count + c.rects.count > least, "$name: nothing much was drawn")
         assertTrue(outside == 0, "$name: $outside words leave the frame")
         assertTrue(share < 0.25f, "$name: ${share * 100} % of the frame is lit")
     }
@@ -228,26 +229,29 @@ class VmsFrameTest {
     }
 
     /**
-     * The SMC-PAD playing VMS-1 (SMC-PAD plan PD4), as its wall shows it: the cheat sheet on a mode change over the quiet
-     * picture, then the strip at the picture's foot (the pad mirror, the mode, a knob's ring and value, a flash line).
+     * The SMC-PAD playing VMS-1 (pad layout plan VP2 and VP4), as its wall shows it: the cheat sheet when PAD BANK or
+     * `<` `>` changed what the pads do, over the quiet picture, then the strip at the picture's foot (the pad mirror,
+     * the mode, the steps mark, the knobs as they lie, a knob's ring and value, a flash line).
      */
     @Test fun aPadPlayingVmsOnAWall() {
         val profile = ControllerProfile.parse(File("../agent/src/main/assets/midi/smc-pad.json").readText())
         var now = 100_000L
         val v = instrument(VmsView.PATTERN, 6.3)
         val port: Fake = field(v, "port")
-        val target = VmsSurfaceTarget({ v }) { now }
+        val target = VmsSurfaceTarget({ v }, { 5 }) { now }
         val s = Surface(profile) { now }.also { it.target = target }
         fun cc(role: String, value: Int) = s.input(MidiMsg(0xB0, profile.role(role)!!.num(0), value))
         fun next() { cc("next", 127); cc("next", 0) }
-        fun tap(i: Int, bank: Int = 0) { s.input(MidiMsg(0x99, 36 + 16 * bank + i, 100)); s.input(MidiMsg(0x89, 36 + 16 * bank + i, 0)) }
+        fun hit(i: Int, bank: Int = 0) = s.input(MidiMsg(0x99, 36 + 16 * bank + i, 100))
+        fun lift(i: Int, bank: Int = 0) = s.input(MidiMsg(0x89, 36 + 16 * bank + i, 0))
+        fun tap(i: Int, bank: Int = 0) { hit(i, bank); lift(i, bank) }
         fun beat(ms: Long) { val until = port.clock + ms; while (port.clock < until) { port.clock += 15; v.pump(); v.step() } }
         val hud = VmsPadHud().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
         fun look(ms: Long = 0) { now += ms; hud.update(s.view(), now) }
         look(); now += 100
-        // Drum steps: the cheat sheet over the quiet pattern, the playhead white on its pad
-        next(); look(600)
-        assertTrue(hud.sheet > 0.99f)
+        // Drums, PAD BANK: the pads write the kick's steps; the cheat sheet over the quiet pattern, the playhead white on its pad
+        tap(VmsSurfaceTarget.stepOfPad(2), bank = 1); look(40); look(560)
+        assertTrue(s.bank == 1 && hud.sheet > 0.99f, "PAD BANK shows the steps' sheet")
         frame(v, "wall-pad-sheet-drum-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
         // after it: the strip; K2 (the kick's Decay) turning shows its ring and value
         look(3000)
@@ -258,28 +262,40 @@ class VmsFrameTest {
         frame(v, "wall-pad-strip-knob", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
         // the same on a wall whose picture is not the cursor's: the strip says the knob's name and value, with its ring
         frame(v, "wall-pad-strip-knob-elsewhere", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), cursorHere = false)
-        // Session: a tap on an empty drum slot copies the playing one into it and queues it; the strip says so
-        next(); next(); next(); look(3000)
-        val slot = (0 until 16).first { VmsSurfaceTarget.sessionSlot(it) == io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS to 2 }
+        // a step held: its two knobs are named in the strip
+        hit(VmsSurfaceTarget.stepOfPad(6), bank = 1); look(40)
+        frame(v, "wall-pad-step-held", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        s.input(MidiMsg(0xB0, 31, 71)); lift(VmsSurfaceTarget.stepOfPad(6), bank = 1)
+        // Session: a tap on an empty drum pattern copies the playing one into it and queues it; the strip says so
+        next(); next(); tap(0); look(3000)
+        assertTrue(s.mode == VmsSurfaceTarget.Mode.SESSION.ordinal && s.bank == 0)
+        val slot = (0 until 16).first { VmsSurfaceTarget.sessionSlot(it, 0) == io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS to 2 }
         tap(slot); beat(200); look(40)
         assertTrue(hud.sheet == 0f, "a mode seen late shows no sheet")
-        frame(v, "wall-pad-session", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
-        // Bass steps on bank B: the layer's cheat sheet (the pen's notes, the bass's slots)
-        next(); next(); next(); next(); look(3000)
-        tap(15, bank = 1); look(40); look(500)
-        assertTrue(hud.sheet > 0.99f, "the other bank's layer shows its sheet")
-        frame(v, "wall-pad-sheet-bass-steps-b", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // (as in a room with five speakers, where each machine has its place: the Mix draws the room from above)
+        val five = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 0f, 30f, -110f, 110f))
+        val rings = { m: Int, page: Int -> io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints(page, VmsSurfaceTarget.handles(m, 0), VmsSurfaceTarget.handles(m, 1)) }
+        frame(v, "wall-pad-session", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view()) { it.room = five; it.hints = rings(s.mode, 0) }
+        // Bass, PAD BANK: the bass line's sixteen steps, each with its note
+        cc("prev", 127); cc("prev", 0); look(3000)
+        tap(VmsSurfaceTarget.stepOfPad(3), bank = 1); look(40); look(500)
+        assertTrue(s.mode == VmsSurfaceTarget.Mode.BASS.ordinal && hud.sheet > 0.99f, "the pads' other bank shows its sheet")
+        frame(v, "wall-pad-sheet-bass-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
         // Bass keys on an upright wall, with the strip
-        cc("prev", 127); cc("prev", 0); tap(2); look(3000)
+        tap(2); look(40); look(3000)
         frame(v, "wall-pad-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, hud, s.view())
-        // Bass keys with the knobs on their second bank (KNOB BANK: CC 38-45): K1 is Attack, and the strip says the bank in amber
-        s.input(MidiMsg(0xB0, 38, 40)); look(30)
+        // the knobs on their second bank (KNOB BANK: CC 38-45): K5 is the bass's Wave, and the strip says the bank in amber
+        s.input(MidiMsg(0xB0, 42, 40)); look(30)
         assertTrue(s.view()!!.knobBank == 1, "the first touch already shows the knobs' bank")
-        for (x in 41..70) s.input(MidiMsg(0xB0, 38, x))
+        for (x in 41..70) s.input(MidiMsg(0xB0, 42, x))
         look(30)
-        assertTrue(v.focus === io.github.bogdanr.polyorama.core.vms.VmsFocus.bass(io.github.bogdanr.polyorama.core.vms.BassParam.ATTACK), "the cursor is on Attack")
+        assertTrue(v.focus === io.github.bogdanr.polyorama.core.vms.VmsFocus.bass(io.github.bogdanr.polyorama.core.vms.BassParam.WAVE), "the cursor is on Wave")
         assertTrue(hud.sheet == 0f, "KNOB BANK opens no sheet over the picture being played")
-        frame(v, "wall-pad-knob-bank-2", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        frame(v, "wall-pad-knob-bank-2", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view()) { it.hints = rings(s.mode, 1) }
+        // Songs: the sixteen places, the song that plays in its colour
+        next(); next(); look(600)
+        assertTrue(s.mode == VmsSurfaceTarget.Mode.SONGS.ordinal && hud.sheet > 0.99f)
+        frame(v, "wall-pad-sheet-songs", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), least = 40)
     }
 
     /**
@@ -304,9 +320,13 @@ class VmsFrameTest {
         s.jump(VmsSurfaceTarget.ID, Lessons.VMS_FIRST_BEAT.padMode)
         hud.update(s.view(), now); now += 3000; hud.update(s.view(), now)
         frame(v, "wall-lesson-pad-hit", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), lesson = tut.view(now), now = now)
-        // the beat step in Drum steps: the four steps ringed in the mirror (and pulsing on the pad itself)
-        ev("vms.hit"); ev("vms.hit"); ev("pad.mode", "pad_v_drum_steps")
-        s.jump(VmsSurfaceTarget.ID, "pad_v_drum_steps"); now += 3000; hud.update(s.view(), now)
+        // PAD BANK asked for (pad layout plan VP8): a button that sends nothing, so only its line says it here
+        ev("vms.hit"); ev("vms.hit")
+        assertEquals("tut_vms_bank", tut.view(now)!!.text)
+        frame(v, "wall-lesson-pad-bank", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), lesson = tut.view(now), now = now)
+        // the beat step, the pads writing the drum's steps: four of them ringed in the mirror (and pulsing on the pad itself)
+        ev("pad.bank", "1")
+        s.bankSeen(1); now += 3000; hud.update(s.view(), now)
         assertEquals("tut_vms_beat_pad", tut.view(now)!!.text)
         frame(v, "wall-lesson-pad-beat", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), lesson = tut.view(now), now = now)
         // the remote: no pad strip, the ring on the pattern's grid
@@ -343,5 +363,411 @@ class VmsFrameTest {
         v.bass.pattern.load("0 -2 -4 . 7 -7 -5 . 3 . 1 -0 . 6 -7 .")
         for ((s, n) in listOf(3 to 46, 7 to 48, 9 to 30, 12 to 28, 15 to 50)) v.bass.pattern.set(s, BassPattern.NOTE, n)
         frame(v, "phone-line-keys", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f)
+    }
+
+    // ---- the pad's second layout (plan 2026-12-20 pad layout v1, VP3 to VP7): what its pictures need beyond the instrument ----
+
+    /**
+     * As [frame], for the pictures that take more than the instrument: [setup] hands the picture what its host sets
+     * each frame (the pad's hints, the room, the songs) before it draws. With [strip] a pad plays, so the picture leaves
+     * the pad's strip its line at the foot (the strip is `VmsPadHud`'s own and is not drawn here). Beyond what [frame]
+     * checks: with [strict] (the pictures made for this layout) no word on a wall is smaller than the design system's
+     * 28 px and no two words overlap (the older pictures write their frequency marks at 26 px); a
+     * hint ring covers no handle (nor the ring the cursor puts round one), no other ring and no word but its own
+     * number, and stays inside the picture and its safe margins. Returns the picture, for what a test looks up in it.
+     */
+    private fun picture(vms: VmsInstrument, name: String, frameW: Float, frameH: Float, oy: Float, metrics: VmsMetrics, k: Float,
+                        strip: Boolean = false, least: Int = 100, strict: Boolean = false, setup: (VmsPicture) -> Unit = {}): VmsPicture {
+        val pic = VmsPicture()
+        pic.words = { it }
+        setup(pic)
+        val wall = metrics === VmsMetrics.WALL
+        val wPx = Math.round(frameW * k); val hPx = Math.round(frameH * k)
+        val h = frameH - oy - (if (wall) 24f else 0f) - (if (strip) VmsPadHud.STRIP else 0f)
+        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.TRANSPORT_X,
+            if (oy > 0) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW)
+        val c: VmsCanvas = field(pic, "c")
+        val img = Raster(wPx, hPx)
+        fun rgb(b: ByteBuffer, at: Int) = ((b.get(at).toInt() and 255) shl 16) or ((b.get(at + 1).toInt() and 255) shl 8) or (b.get(at + 2).toInt() and 255)
+        val lb: ByteBuffer = field<ByteBuffer>(c.lines, "buf").duplicate().order(ByteOrder.nativeOrder())
+        for (i in 0 until c.lines.count) {
+            val o = i * LineBatch.STRIDE
+            val ax = lb.getFloat(o); val ay = lb.getFloat(o + 4) + oy; val bx = lb.getFloat(o + 12); val by = lb.getFloat(o + 16) + oy
+            img.line(ax * k, ay * k, bx * k, by * k, lb.getFloat(o + 24) * k, rgb(lb, o + 28))
+            for ((x, y) in listOf(ax to ay, bx to by)) assertTrue(x in -2f..frameW + 2f && y in -2f..frameH + 2f, "$name: a line reaches $x, $y")
+        }
+        val rb: ByteBuffer = field<ByteBuffer>(c.rects, "buf").duplicate().order(ByteOrder.nativeOrder())
+        for (i in 0 until c.rects.count) {
+            val o = i * RectBatch.STRIDE
+            val cx = rb.getFloat(o); val cy = rb.getFloat(o + 4) + oy; val hw = rb.getFloat(o + 8); val hh = rb.getFloat(o + 12)
+            img.box(cx * k, cy * k, hw * k, hh * k, rb.getFloat(o + 16) * k, rb.getFloat(o + 20) * k, rgb(rb, o + 24))
+            assertTrue(cx - hw >= -2f && cx + hw <= frameW + 2f && cy - hh >= -2f && cy + hh <= frameH + 2f, "$name: a box reaches $cx, $cy (half $hw x $hh)")
+        }
+        val words = Words(wPx, hPx, img.px)
+        var outside = 0; var small = 0; var clash = 0
+        // each word's box, in design units: left, right, top (its capitals' height), baseline
+        val boxes = ArrayList<FloatArray>()
+        for (l in pic.labels) {
+            val (left, right) = words.write(l.text, l.x * k, (l.y + oy) * k, l.size * k, l.color, l.align)
+            if (left < -1f || right > wPx + 1f || (l.y + oy) * k > hPx + 1f || (l.y + oy - l.size) * k < -1f) { outside++; println("$name: \"${l.text}\" leaves the frame at ${l.x}, ${l.y}") }
+            if (wall && l.size < 27.99f) { small++; println("$name: \"${l.text}\" is ${l.size} px high") }
+            val box = floatArrayOf(left / k, right / k, l.y - l.size * 0.74f, l.y)
+            for ((i, o) in boxes.withIndex()) if (box[0] < o[1] - 1f && o[0] < box[1] - 1f && box[2] < o[3] - 1f && o[2] < box[3] - 1f) { clash++; println("$name: \"${l.text}\" is written over \"${pic.labels[i].text}\"") }
+            boxes.add(box)
+        }
+        val ringsAt: FloatArray = field(c, "ringsAt"); val ringsN: Int = field(c, "ringsN")
+        val r = c.hintR
+        var covered = 0
+        for (i in 0 until ringsN) {
+            val x = ringsAt[2 * i]; val y = ringsAt[2 * i + 1]
+            fun bad(what: String) { covered++; println("$name: the ring at $x, $y $what") }
+            for (hd in pic.handles) if (Math.hypot((hd.x - x).toDouble(), (hd.y - y).toDouble()) < r + 17f * metrics.stroke - 0.5f) bad("covers the handle at ${hd.x}, ${hd.y}")
+            for (j in 0 until i) if (Math.hypot((ringsAt[2 * j] - x).toDouble(), (ringsAt[2 * j + 1] - y).toDouble()) < 2 * r) bad("covers the ring at ${ringsAt[2 * j]}, ${ringsAt[2 * j + 1]}")
+            if (x - r < metrics.pad - 0.5f || x + r > frameW - metrics.pad + 0.5f || y - r < -0.5f || y + r > h + 0.5f) bad("leaves the picture ($frameW x $h) or its margins")
+            for ((b, l) in boxes.zip(pic.labels)) {
+                if (l.text.all { it.isDigit() } && Math.abs(l.x - x) < 1f && Math.abs(l.y - l.size * 0.36f - y) < 1f) continue     // its own number
+                val nx = x.coerceIn(b[0], b[1]); val ny = y.coerceIn(b[2], b[3])
+                if (Math.hypot((nx - x).toDouble(), (ny - y).toDouble()) < r) bad("covers the word \"${l.text}\"")
+            }
+        }
+        System.getenv("VMS_FRAMES_DIR")?.let { dir -> File(dir).mkdirs(); words.save(File(dir, "$name.png")) }
+        val lit = words.pixels().count { p -> (p shr 16 and 255) + (p shr 8 and 255) + (p and 255) > 120 }
+        val share = lit.toFloat() / (wPx * hPx)
+        println("$name: ${c.lines.count} lines, ${c.rects.count} boxes, ${pic.labels.size} words, $ringsN rings, ${"%.1f".format(share * 100)} % lit")
+        assertTrue(c.lines.count + c.rects.count > least, "$name: nothing much was drawn")
+        assertTrue(outside == 0, "$name: $outside words leave the frame")
+        if (strict) assertTrue(small == 0, "$name: $small words are smaller than 28 px")
+        assertTrue(covered == 0, "$name: $covered times a hint ring covers something or leaves the picture")
+        if (strict) assertTrue(clash == 0, "$name: $clash words are written over another")
+        assertTrue(share < 0.25f, "$name: ${share * 100} % of the frame is lit")
+        return pic
+    }
+
+    /** The colour a picture wrote the word [text] in; fails when it did not write it. */
+    private fun inkOf(pic: VmsPicture, text: String): Int = pic.labels.first { it.text == text }.color
+
+    /**
+     * The Mix and the Songs are no machine's (pad layout plan VP6, VP3): nothing breaks when one is on show, the rail
+     * names that one picture as the current one, and both machines' names wear their colours under the Mix and
+     * neither under the Songs.
+     */
+    @Test fun theRailUnderTheMixAndTheSongs() {
+        val design = io.github.bogdanr.polyorama.agent.launcher.Design
+        for (upright in listOf(false, true)) {
+            val fw = if (upright) 720f else 1280f; val fh = if (upright) 1280f else 720f; val oy = if (upright) 182f else 118f
+            val mix = picture(instrument(VmsView.MIX, 5.2), "wall-rail-mix${if (upright) "-upright" else ""}", fw, fh, oy, VmsMetrics.WALL, 1f, least = 20)
+            assertEquals(design.TEXT, inkOf(mix, "Mix"))
+            assertEquals(design.LABEL, mix.labels.first { it.text == "Mix" }.size, "the picture on show is written larger")
+            assertEquals(design.accent(1), inkOf(mix, "Drums")); assertEquals(design.accent(0), inkOf(mix, "Bass"))
+            assertTrue(mix.labels.none { it.text in listOf("Voice", "Pattern", "Source", "Envelope", "Filter", "Songs") }, "the Mix alone is named")
+            val songs = picture(instrument(VmsView.SONGS, -1.0), "wall-rail-songs${if (upright) "-upright" else ""}", fw, fh, oy, VmsMetrics.WALL, 1f, least = 20)
+            assertEquals(design.TEXT, inkOf(songs, "Songs"))
+            assertEquals(design.DIM, inkOf(songs, "Drums")); assertEquals(design.DIM, inkOf(songs, "Bass"))
+            assertTrue(songs.labels.none { it.text in listOf("Voice", "Pattern", "Source", "Envelope", "Filter", "Mix") }, "the Songs alone are named")
+        }
+    }
+
+    /**
+     * What a pad's knobs turn in each of its modes, as the plan's knob tables have it (the surface hands the walls the
+     * same): the first bank's eight handles, then the second's; the knobs are on bank [page].
+     */
+    private fun knobs(mode: String, page: Int): io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints {
+        fun d(p: String) = VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.valueOf(p))
+        fun b(p: BassParam) = VmsFocus.bass(p)
+        fun mix(m: String, p: String) = VmsFocus.mix(io.github.bogdanr.polyorama.core.vms.VmsMachine.valueOf(m), io.github.bogdanr.polyorama.core.vms.MixParam.valueOf(p))
+        val (first, second) = when (mode) {
+            "drums" -> listOf(d("TUNE"), d("DECAY"), d("TONE"), d("LEVEL"), null, null, null, null) to
+                listOf(VmsFocus.Voice, VmsFocus.Swing, VmsFocus.Tempo, mix("DRUMS", "LEVEL"), null, null, null, null)
+            "bass" -> listOf(b(BassParam.ATTACK), b(BassParam.DECAY), b(BassParam.SUSTAIN), b(BassParam.RELEASE), b(BassParam.CUTOFF), b(BassParam.RESONANCE), b(BassParam.ENV_AMOUNT), b(BassParam.DRIVE)) to
+                listOf(null, VmsFocus.Swing, VmsFocus.Tempo, mix("BASS", "LEVEL"), b(BassParam.WAVE), b(BassParam.SUB), b(BassParam.OCTAVE), b(BassParam.GLIDE))
+            // Session: a pair of knobs beside each row of pads, the drums' on top (knobs 7 and 8), the bass's under it (5 and 6)
+            else -> listOf(null, null, null, null, mix("BASS", "LEVEL"), b(BassParam.CUTOFF), mix("DRUMS", "LEVEL"), null) to
+                listOf(null, null, null, null, mix("BASS", "WHERE"), mix("BASS", "WIDTH"), mix("DRUMS", "WHERE"), mix("DRUMS", "WIDTH"))
+        }
+        return io.github.bogdanr.polyorama.agent.scene.vms.VmsPadHints(page, first, second)
+    }
+
+    /** Lets [ms] of the engine's time go by on [v], pumped and looked at as a device does. */
+    private fun pass(v: VmsInstrument, ms: Long) {
+        val port: Fake = field(v, "port")
+        val until = port.clock + ms
+        while (port.clock < until) { port.clock = minOf(until, port.clock + 15); v.pump(); v.step() }
+    }
+
+    /** How many words of a picture are the number [n] written in [color]: a hint ring's number. */
+    private fun numbers(pic: VmsPicture, n: Int, color: Int) = pic.labels.count { it.text == "$n" && it.color == color }
+
+    /**
+     * The rings of a pad's knobs beside the handles they turn (pad layout plan VP4), in every picture that has such
+     * handles: white for the knobs' first bank, amber for the second, the bank the knobs are on filled with its number
+     * black, the other an outline. [picture] checks that no ring covers a handle, a word or another ring.
+     */
+    @Test fun aPadsKnobsBesideTheirHandles() {
+        val design = io.github.bogdanr.polyorama.agent.launcher.Design
+        val amber = design.accent(1)
+        fun wall(v: VmsInstrument, name: String, mode: String, page: Int, upright: Boolean = false) =
+            picture(v, name, if (upright) 720f else 1280f, if (upright) 1280f else 720f, if (upright) 182f else 118f, VmsMetrics.WALL, 1f, strip = true) { it.hints = knobs(mode, page) }
+        fun voice(name: String, focus: VmsFocus): VmsInstrument {
+            val v = instrument(VmsView.VOICE, -1.0, focus = focus)
+            v.voice(io.github.bogdanr.polyorama.core.vms.DrumVoice.valueOf(name), strike = true); pass(v, 120)
+            return v
+        }
+        val level = VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.LEVEL)
+        // the drums' Voice with the knobs on their first bank: Tune 1, Decay 2, Tone 3, Level 4 as white discs, Voice an amber outline
+        val one = wall(voice("KICK", level), "wall-hints-voice-1", "drums", 0)
+        for (n in 1..4) assertEquals(1, numbers(one, n, design.BLACK), "knob $n of the bank the knobs are on is a disc, its number black")
+        assertEquals(1, numbers(one, 1, amber), "Voice's knob, of the other bank, is an amber outline")
+        // on their second bank: Voice's ring an amber disc, the four others white outlines
+        val two = wall(voice("KICK", VmsFocus.Voice), "wall-hints-voice-2", "drums", 1)
+        assertEquals(1, numbers(two, 1, design.BLACK)); assertEquals(1, numbers(two, 1, design.TEXT)); assertEquals(1, numbers(two, 4, design.TEXT))
+        // the other kinds of voice put Tune and Tone elsewhere: a snare, a hat, a recording
+        wall(voice("SNARE", VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.TONE)), "wall-hints-voice-snare", "drums", 0)
+        wall(voice("HAT", VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.TUNE)), "wall-hints-voice-hat", "drums", 0)
+        wall(voice("CLAP", VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.DECAY)), "wall-hints-voice-clap", "drums", 1)
+        // a tom, whose Tune and Tone stand close together, at its loudest: Level's ring under Voice's
+        val tom = voice("LOW_TOM", level)
+        tom.set(level, 1.0); pass(tom, 300)
+        wall(tom, "wall-hints-voice-tom", "drums", 0)
+        wall(voice("KICK", VmsFocus.drum(io.github.bogdanr.polyorama.core.vms.DrumParam.TUNE)), "wall-hints-voice-upright", "drums", 0, upright = true)
+        // the drums' pattern: Swing 2 and Tempo 3 of the second bank, under their handles
+        val grid = wall(instrument(VmsView.PATTERN, 6.3, focus = VmsFocus.Tempo), "wall-hints-drums", "drums", 1)
+        assertEquals(1, numbers(grid, 2, design.BLACK)); assertEquals(1, numbers(grid, 3, design.BLACK))
+        wall(instrument(VmsView.PATTERN, 2.2, focus = VmsFocus.Swing), "wall-hints-drums-upright", "bass", 0, upright = true)
+        // the bass's Filter: Cutoff 5, Resonance 6, Env amount 7, Drive 8
+        fun bass(view: VmsView, focus: BassParam, accent: Boolean = false): VmsInstrument {
+            val v = instrument(view, -1.0, focus = VmsFocus.bass(focus))
+            v.note(45, accent = accent); pass(v, 400)
+            return v
+        }
+        val filter = wall(bass(VmsView.FILTER, BassParam.CUTOFF), "wall-hints-filter", "bass", 0)
+        for (n in 5..8) assertEquals(1, numbers(filter, n, design.BLACK))
+        // with the resonance at its highest and the filter wide open: the peak under Drive's ring, the handles at the right edge
+        val open = bass(VmsView.FILTER, BassParam.RESONANCE)
+        open.set(VmsFocus.bass(BassParam.RESONANCE), 1.0); open.set(VmsFocus.bass(BassParam.CUTOFF), 1.0); open.set(VmsFocus.bass(BassParam.ENV_AMOUNT), 0.1); pass(open, 100)
+        wall(open, "wall-hints-filter-open", "bass", 0)
+        wall(bass(VmsView.FILTER, BassParam.DRIVE), "wall-hints-filter-upright", "bass", 1, upright = true)
+        // the Envelope: Attack 1, Decay 2, Sustain 3, Release 4; an accented note fills the height, and the rings still stand over it
+        val env = wall(bass(VmsView.ENVELOPE, BassParam.ATTACK, accent = true), "wall-hints-envelope", "bass", 0)
+        for (n in 1..4) assertEquals(1, numbers(env, n, design.BLACK))
+        val flat = bass(VmsView.ENVELOPE, BassParam.SUSTAIN)
+        flat.set(VmsFocus.bass(BassParam.SUSTAIN), 1.0); flat.set(VmsFocus.bass(BassParam.DECAY), 0.0); pass(flat, 100)
+        wall(flat, "wall-hints-envelope-flat", "bass", 1)
+        wall(bass(VmsView.ENVELOPE, BassParam.RELEASE), "wall-hints-envelope-upright", "bass", 0, upright = true)
+        // the Source: Wave 5, Sub 6, Octave 7, Glide 8 of the second bank
+        val source = wall(bass(VmsView.SOURCE, BassParam.OCTAVE), "wall-hints-source", "bass", 1)
+        for (n in 5..8) assertEquals(1, numbers(source, n, design.BLACK))
+        wall(bass(VmsView.SOURCE, BassParam.WAVE), "wall-hints-source-upright", "bass", 0, upright = true)
+        // the bass's pattern: the handles that have a movement ride the beat, their knobs' rings stand at the lanes' ends
+        val line = wall(instrument(VmsView.LINE, 6.3, lanes = 3, record = true), "wall-hints-line", "bass", 0)
+        assertEquals(1, numbers(line, 5, design.BLACK), "Cutoff's lane"); assertEquals(1, numbers(line, 6, design.BLACK), "Resonance's lane"); assertEquals(1, numbers(line, 2, design.BLACK), "Decay's lane")
+        // no pad plays: no ring anywhere, and the pictures as they were
+        val none = picture(voice("KICK", level), "wall-hints-none", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        assertEquals(0, field<Int>(field<VmsCanvas>(none, "c"), "ringsN"))
+        // a phone, should a pad ever play there: the rings at its own sizes
+        picture(bass(VmsView.FILTER, BassParam.CUTOFF), "phone-hints-filter", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f) { it.hints = knobs("bass", 0) }
+    }
+
+    /** A handle of the Mix: machine "DRUMS" or "BASS", param "LEVEL", "WHERE" or "WIDTH". */
+    private fun mixOf(machine: String, param: String) =
+        VmsFocus.mix(io.github.bogdanr.polyorama.core.vms.VmsMachine.valueOf(machine), io.github.bogdanr.polyorama.core.vms.MixParam.valueOf(param))
+
+    /**
+     * The Mix (pad layout plan VP6): a channel for each machine (its light, what is heard, the two-halved volume knob,
+     * who holds whom down, Where and How wide, its patterns) and the room from above, as the room's loudspeakers allow:
+     * none to place a sound with, a pair, or five around. On a wall, an upright wall and a phone.
+     */
+    @Test fun theMixOnAWall() {
+        val bass = io.github.bogdanr.polyorama.core.vms.VmsMachine.BASS
+        fun room(vararg angles: Float) = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(angles.toList())
+        val five = room(-30f, 30f, 0f, -110f, 110f)
+        fun wall(v: VmsInstrument, name: String, r: io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom?, upright: Boolean = false, pad: String? = null, page: Int = 0) =
+            picture(v, name, if (upright) 720f else 1280f, if (upright) 1280f else 720f, if (upright) 182f else 118f, VmsMetrics.WALL, 1f, strip = pad != null, least = 40, strict = true) {
+                it.room = r; it.hints = pad?.let { mode -> knobs(mode, page) }
+            }
+        fun mixHandles(pic: VmsPicture) = pic.handles.count { it.focus is VmsFocus.Mix }
+        // no loudspeakers to place a sound with (or one): the channels alone, each with its volume knob
+        val plain = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "LEVEL"))
+        assertEquals(2, mixHandles(wall(plain, "wall-mix-no-room", null)))
+        assertEquals(2, mixHandles(wall(plain, "wall-mix-one-speaker", room(0f), upright = true)), "one loudspeaker places nothing")
+        // a pair: Where for each machine, a line from the left loudspeaker to the right one, no How wide
+        val pair = instrument(VmsView.MIX, 6.1, focus = mixOf("BASS", "WHERE"))
+        pair.set(mixOf("DRUMS", "WHERE"), 0.5 - 20 / 360.0); pair.set(mixOf("BASS", "WHERE"), 0.5 + 25 / 360.0)
+        val two = wall(pair, "wall-mix-two-speakers", room(-30f, 30f))
+        assertEquals(4, mixHandles(two))
+        assertTrue(two.labels.any { it.text == "Where  25° right" }, "the cursor's handle says where the bass sounds")
+        // five around: the circle, each machine's arc as wide as it sounds
+        val round = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "WIDTH"))
+        round.set(mixOf("DRUMS", "WHERE"), 0.5 - 40 / 360.0); round.set(mixOf("DRUMS", "WIDTH"), 0.25); round.set(mixOf("BASS", "WIDTH"), 0.8)
+        assertEquals(6, mixHandles(wall(round, "wall-mix-five-speakers", five)))
+        // both where a new song puts them: in front, fairly wide, one arc inside the other
+        wall(instrument(VmsView.MIX, -1.0), "wall-mix-new-song", five)
+        // the drums pushed: the bass is turned down by as much, and wears the drums' amber on the end of its bar
+        val pushed = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "LEVEL"))
+        pushed.set(mixOf("DRUMS", "LEVEL"), 0.82)
+        assertEquals(0.4, pushed.gain(bass), 0.001)
+        val push = wall(pushed, "wall-mix-drums-pushed", five)
+        assertTrue(push.labels.any { it.text == "Volume  solo 60 %" })
+        // the bass switched off, the drums turned down to a third
+        val muted = instrument(VmsView.MIX, 6.1, focus = mixOf("BASS", "LEVEL"))
+        muted.muteMachine(bass); muted.set(mixOf("DRUMS", "LEVEL"), 0.15)
+        assertEquals(0.0, muted.gain(bass), 0.0)
+        wall(muted, "wall-mix-bass-muted", five)
+        // an upright wall: the room under the channels
+        wall(pushed, "wall-mix-upright", five, upright = true)
+        wall(pair, "wall-mix-upright-two-speakers", room(-30f, 30f), upright = true)
+        // a pad in Session: the pair of knobs beside each row of pads is that machine's channel (volume on the first bank, Where and How wide on the second)
+        val session = wall(round, "wall-mix-hints-1", five, pad = "session")
+        assertEquals(2, session.labels.count { it.text in listOf("5", "7") && it.color == io.github.bogdanr.polyorama.agent.launcher.Design.BLACK }, "the two volume knobs, of the bank the knobs are on")
+        wall(muted, "wall-mix-hints-2", five, pad = "session", page = 1)
+        wall(round, "wall-mix-hints-upright", five, upright = true, pad = "session", page = 1)
+        // the drums' own mode: their volume is knob 4 of the second bank
+        wall(plain, "wall-mix-hints-drums", five, pad = "drums", page = 1)
+        // a phone, upright and on its side
+        picture(round, "phone-mix", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f, least = 40) { it.room = five }
+        picture(pushed, "phone-mix-wide", 800f, 300f, 0f, VmsMetrics.PHONE, 2.75f, least = 40) { it.room = five }
+    }
+
+    /** A page of songs for the Songs picture: the page [onPage], and the tile on each place that has a song. */
+    private fun songs(onPage: Int, vararg tiles: Pair<Int, io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile>): io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles =
+        object : io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles {
+            private val at: Map<Int, io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile> = tiles.toMap()
+            override val page: Int = onPage
+            override fun tile(place: Int): io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile? = at[place]
+        }
+
+    /**
+     * The Songs (pad layout plan VP3): sixteen places as the pad's pads lie, each song a tile in its family's colour
+     * with its name and tempo; the one that plays filled, the one queued filling up to the bar line, a lock on a locked
+     * one, an empty place a faint number. On a wall, an upright wall and a phone, and with no songs given at all.
+     */
+    @Test fun theSongsOnAWall() {
+        val design = io.github.bogdanr.polyorama.agent.launcher.Design
+        fun tile(name: String, colour: Int, tempo: Int, state: Int, locked: Boolean = false) = io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile(name, colour, tempo, locked, state)
+        val full = io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile.FULL
+        val playing = io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile.PLAYING
+        val queued = io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile.QUEUED
+        // three families (a song and its copies share a colour), one playing, one queued, locked ones, a name too long for its tile, empty places
+        val page = songs(0,
+            0 to tile("Song 1", 0, 120, playing), 1 to tile("Song 1 b", 0, 120, full), 2 to tile("Song 1 c", 0, 120, full, locked = true),
+            4 to tile("Night drive", 2, 124, queued), 5 to tile("Night drive b", 2, 124, full, locked = true), 6 to tile("Night drive, the long way home", 2, 124, full),
+            8 to tile("Song 3", 3, 96, full), 9 to tile("Song 4", 4, 140, full), 13 to tile("Song 5", 5, 172, full, locked = true),
+            15 to tile("", 1, 100, io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile.EMPTY))
+        fun wall(v: VmsInstrument, name: String, s: io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles?, upright: Boolean = false, strip: Boolean = false) =
+            picture(v, name, if (upright) 720f else 1280f, if (upright) 1280f else 720f, if (upright) 182f else 118f, VmsMetrics.WALL, 1f, strip = strip, least = 40, strict = true) { it.songs = s }
+        // half way through the bar: the queued song's tile is half full, its tempo already on the fill, its name not yet
+        val half = instrument(VmsView.SONGS, 8.0)
+        assertEquals(0.5, half.barLeft(), 0.02)
+        val mixed = wall(half, "wall-songs", page)
+        assertEquals(design.BLACK, inkOf(mixed, "Song 1")); assertEquals(design.TEXT, inkOf(mixed, "Song 1 b"))
+        assertEquals(design.TEXT, inkOf(mixed, "Night drive")); assertEquals(design.BLACK, mixed.labels.first { it.text == "124" }.color)
+        assertTrue(mixed.labels.any { it.text.endsWith("…") && it.text.startsWith("Night drive,") }, "a name too long for its tile is cut with an ellipsis")
+        for (n in listOf(4, 8, 11, 12, 13, 15, 16)) assertEquals(design.DIM, inkOf(mixed, "$n"), "place $n is empty: its number")
+        assertTrue(mixed.labels.none { it.text == "1" || it.text == "14" }, "a place with a song does not show its number")
+        // the same while a pad plays (its strip takes a line at the foot), and on an upright wall
+        wall(half, "wall-songs-strip", page, strip = true)
+        wall(half, "wall-songs-upright", page, upright = true)
+        // the second page (the pad's other bank): places 17-32; the playing song locked, the queued one almost there, and locked too
+        val second = songs(1, 16 to tile("Set opener", 1, 128, playing, locked = true), 17 to tile("Set opener b", 1, 128, queued, locked = true), 22 to tile("Song 9", 0, 90, full),
+            31 to tile("Encore", 4, 132, full, locked = true))
+        val late = wall(instrument(VmsView.SONGS, 14.6), "wall-songs-page-2", second)
+        assertEquals(design.DIM, inkOf(late, "19")); assertEquals(design.BLACK, inkOf(late, "Set opener b"))
+        // the bar just begun: the queued tile's fill is a sliver at its foot
+        wall(instrument(VmsView.SONGS, 0.9), "wall-songs-just-queued", second, upright = true)
+        // stopped, and a device that keeps one session only: the first place is "Song 1", playing, at the tempo that runs
+        val one = wall(instrument(VmsView.SONGS, -1.0), "wall-songs-one", null)
+        assertEquals(design.BLACK, inkOf(one, "Song 1")); assertEquals(design.BLACK, inkOf(one, "120"))
+        assertEquals(15, one.labels.count { it.color == design.DIM && it.text.toIntOrNull() in 2..16 })
+        picture(half, "phone-songs", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f, least = 40) { it.songs = page }
+        picture(half, "phone-songs-wide", 800f, 300f, 0f, VmsMetrics.PHONE, 2.75f, least = 40) { it.songs = second }
+    }
+
+    /** The box a picture drew with its middle at ([x], [y]) (the picture's units), as (half width, half height); fails when there is none. */
+    private fun boxAt(pic: VmsPicture, x: Float, y: Float): Pair<Float, Float> {
+        val c: VmsCanvas = field(pic, "c")
+        val rb: ByteBuffer = field<ByteBuffer>(c.rects, "buf").duplicate().order(ByteOrder.nativeOrder())
+        for (i in 0 until c.rects.count) {
+            val o = i * RectBatch.STRIDE
+            if (Math.abs(rb.getFloat(o) - x) < 0.5f && Math.abs(rb.getFloat(o + 4) - y) < 0.5f) return rb.getFloat(o + 8) to rb.getFloat(o + 12)
+        }
+        throw AssertionError("no box at $x, $y")
+    }
+
+    /**
+     * The drums' pattern shows how hard each step is struck (pad layout plan VP5): a soft step is a small low block, a
+     * plain one a wide block, a hard one taller and in the full colour, and what lies between lies between.
+     */
+    @Test fun theDrumGridShowsHowHard() {
+        val voices = io.github.bogdanr.polyorama.core.vms.DrumVoice.values()
+        fun laid(pos: Double): VmsInstrument {
+            val v = instrument(VmsView.PATTERN, pos)
+            val p = v.drums.pattern
+            p.clear()
+            // the kick from the softest a step can be to the hardest, in eight steps; then every second step soft, plain, hard
+            for ((s, level) in listOf(38, 50, 64, 80, 100, 105, 110, 127).withIndex()) p.setLevel(voices[0], s, level)
+            for ((s, level) in listOf(9 to 38, 11 to 100, 13 to 127)) p.setLevel(voices[0], s, level)
+            // a snare with ghost notes round its backbeat, as a hand plays it; hats that swell
+            for ((s, level) in listOf(2 to 45, 4 to 118, 7 to 52, 10 to 40, 12 to 122, 15 to 60)) p.setLevel(voices[1], s, level)
+            for (s in 0 until 16) p.setLevel(voices[2], s, 44 + s * 5)
+            // a voice switched off keeps its steps as outlines, soft and hard too
+            for ((s, level) in listOf(0 to 38, 4 to 100, 8 to 127, 12 to 70)) p.setLevel(voices[6], s, level)
+            v.mute(voices[6])
+            // the kit's accent on a step makes every hit there a hard one, a soft one too
+            p.accent(9, true)
+            return v
+        }
+        val pic = picture(laid(5.3), "wall-drums-loudness", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        val g = pic.grid!!
+        val soft = boxAt(pic, g.cx(0), g.cy(0)); val plain = boxAt(pic, g.cx(4), g.cy(0)); val hard = boxAt(pic, g.cx(7), g.cy(0))
+        assertTrue(soft.second < plain.second * 0.5f && soft.first < plain.first * 0.7f, "a soft step is much smaller than a plain one: $soft, $plain")
+        assertTrue(hard.second > plain.second * 1.3f && hard.first == plain.first, "a hard step is taller than a plain one: $hard, $plain")
+        assertEquals(hard, boxAt(pic, g.cx(6), g.cy(0)), "110 is an accent already, as a key struck that hard is")
+        assertEquals(hard, boxAt(pic, g.cx(9), g.cy(0)), "a soft step under the kit's accent is struck hard")
+        assertEquals(plain, boxAt(pic, g.cx(11), g.cy(0)))
+        for (s in 1..7) assertTrue(boxAt(pic, g.cx(s), g.cy(0)).second >= boxAt(pic, g.cx(s - 1), g.cy(0)).second, "the kick's blocks grow with its steps")
+        // the design system's lines: even the softest block is no thinner than 3 px on the panel
+        assertTrue(soft.second * 2 >= 3f, "the softest block is ${soft.second * 2} px high")
+        // the same with the pad's strip under it (lower rows), on an upright wall and on a phone
+        picture(laid(-1.0), "wall-drums-loudness-strip", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, strip = true)
+        picture(laid(9.2), "wall-drums-loudness-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f)
+        picture(laid(2.4), "phone-drums-loudness", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f)
+    }
+
+    /**
+     * The filter under a finger (pad layout plan VP7): while a held bass note is pressed, the Cutoff handle stands where
+     * the filter stands (no further than a handle can go), a small mark stays where the setting rests, and the setting
+     * itself, which the handle still says, has not moved.
+     */
+    @Test fun theFilterUnderAFinger() {
+        val cutoff = VmsFocus.bass(BassParam.CUTOFF)
+        fun held(pressure: Double, setting: Double? = null): VmsInstrument {
+            val v = instrument(VmsView.FILTER, -1.0, focus = cutoff)
+            setting?.let { v.set(cutoff, it) }
+            v.note(45); pass(v, 200)
+            if (pressure > 0) { v.pressure(pressure); pass(v, 60) }
+            return v
+        }
+        fun at(pic: VmsPicture) = pic.handles.first { it.focus === cutoff }
+        val rest = picture(held(0.0), "wall-filter-held", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        val pressed = held(0.7)
+        assertEquals(420.0 * Math.pow(2.0, 1.4), pressed.cutoffNow(), 1.0)
+        val pic = picture(pressed, "wall-filter-pressed", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        // 1.4 octaves up: 1.4 x 3 bands of the picture's 28 further right, and still on the curve's slope
+        val band = (1280f - 96f) / 28
+        assertEquals(at(rest).x + 1.4f * 3 * band, at(pic).x, 2f)
+        assertEquals(at(rest).y, at(pic).y, 0.01f)
+        assertTrue(pic.labels.any { it.text == "Cutoff  420 Hz" }, "the setting has not moved")
+        // pressed all the way with Cutoff near its top: the filter goes past what the handle can show, the handle stops at its end
+        val top = held(1.0, setting = 0.9)
+        assertTrue(top.cutoffNow() > BassParam.CUTOFF.max)
+        val far = picture(top, "wall-filter-pressed-top", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
+        val end = instrument(VmsView.FILTER, -1.0, focus = cutoff).also { it.set(cutoff, 1.0); it.note(45); pass(it, 200) }
+        assertEquals(at(picture(end, "wall-filter-cutoff-top", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)).x, at(far).x, 0.5f)
+        // while a pad plays (its knob's ring goes with the handle), on an upright wall and on a phone
+        picture(pressed, "wall-filter-pressed-hints", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, strip = true) { it.hints = knobs("bass", 0) }
+        picture(pressed, "wall-filter-pressed-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f)
+        picture(pressed, "phone-filter-pressed", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f)
+        // let go: the handle is back on its setting, and the mark is gone
+        pressed.noteOff(); pass(pressed, 60)
+        assertEquals(at(rest).x, at(picture(pressed, "wall-filter-let-go", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)).x, 0.01f)
     }
 }

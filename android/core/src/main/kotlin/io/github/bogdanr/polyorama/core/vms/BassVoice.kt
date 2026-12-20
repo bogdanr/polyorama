@@ -28,6 +28,8 @@ object BassVoice {
 
     const val VELOCITY = 0.6
     const val ACCENT = 1.0
+    /** The highest the filter's cutoff is ever put by a pressed note, in Hz: well under half the engine's rate, where its filter stops being one. */
+    const val CUTOFF_TOP = 16000.0
 
     /** A struck note. Glide is switched off first: AMY's glide memory is not initialised. */
     fun noteOn(note: Int, accent: Boolean = false) = "i48m0Zi48n${note}l${num(if (accent) ACCENT else VELOCITY, 2)}Z"
@@ -87,6 +89,13 @@ enum class BassParam(val min: Double, val max: Double, val default: Double, val 
 /** The bass's settings and the wire messages that carry them to the engine. */
 class BassSettings {
     private val v = DoubleArray(BassParam.values().size) { BassParam.values()[it].default }
+    /**
+     * How hard the held note is pressed, 0..1 (a pad's aftertouch, pad layout plan VP7; [BassEngine.pressure] sets it):
+     * for as long, the filter stands up to [VmsInstrument.PRESSURE_OCTAVES] above [BassParam.CUTOFF] ([cutoffNow]).
+     * It is no setting: Cutoff itself stays where it is.
+     */
+    @Volatile var pressure = 0.0
+        internal set
 
     operator fun get(p: BassParam) = v[p.ordinal]
     fun norm(p: BassParam) = p.norm(v[p.ordinal])
@@ -109,7 +118,7 @@ class BassSettings {
         BassParam.DECAY -> BassVoice.decay(this[p].toInt())
         BassParam.SUSTAIN -> BassVoice.sustain(this[p])
         BassParam.RELEASE -> BassVoice.release(this[p].toInt())
-        BassParam.CUTOFF -> BassVoice.cutoff(this[p])
+        BassParam.CUTOFF -> BassVoice.cutoff(cutoffNow())
         BassParam.RESONANCE -> BassVoice.resonance(this[p])
         BassParam.ENV_AMOUNT -> BassVoice.envAmount(this[p])
         BassParam.DRIVE -> BassVoice.drive(this[p])
@@ -119,13 +128,20 @@ class BassSettings {
     fun wireAll(): String = BassParam.values().joinToString("") { wire(it) }
 
     /**
-     * Where the filter sits [sinceOnMs] after a note was struck, in Hz: the engine opens it two octaves
-     * per unit of velocity, and by [BassParam.ENV_AMOUNT] octaves at the strike, falling back over 220 ms.
-     * A model of the engine's rule, used for the guide curve only.
+     * Where the filter's cutoff stands right now, in Hz, as the engine is given it: the Cutoff setting, raised by the
+     * [pressure] on a held note (at most to [BassVoice.CUTOFF_TOP]).
+     */
+    fun cutoffNow(): Double =
+        if (pressure <= 0.0) this[BassParam.CUTOFF] else minOf(this[BassParam.CUTOFF] * 2.0.pow(VmsInstrument.PRESSURE_OCTAVES * pressure), BassVoice.CUTOFF_TOP)
+
+    /**
+     * Where the filter sits [sinceOnMs] after a note was struck, in Hz: from where the cutoff stands ([cutoffNow]: a
+     * pressed note's is higher) the engine opens it two octaves per unit of velocity, and by [BassParam.ENV_AMOUNT]
+     * octaves at the strike, falling back over 220 ms. A model of the engine's rule, used for the guide curve only.
      */
     fun cutoffAt(sinceOnMs: Double, velocity: Double = BassVoice.VELOCITY): Double {
         val eg = when { sinceOnMs < 0 -> 0.0; sinceOnMs < 2 -> sinceOnMs / 2; sinceOnMs < 222 -> 1 - (sinceOnMs - 2) / 220; else -> 0.0 }
-        return this[BassParam.CUTOFF] * 2.0.pow(2 * velocity + this[BassParam.ENV_AMOUNT] * eg)
+        return cutoffNow() * 2.0.pow(2 * velocity + this[BassParam.ENV_AMOUNT] * eg)
     }
 
     /** The oscillator levels the engine is given: saw, square, sub. */

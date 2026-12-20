@@ -4,8 +4,10 @@ import io.github.bogdanr.polyorama.core.remote.Key
 import io.github.bogdanr.polyorama.core.vms.BassParam
 import io.github.bogdanr.polyorama.core.vms.BassPattern
 import io.github.bogdanr.polyorama.core.vms.DrumEngine
+import io.github.bogdanr.polyorama.core.vms.MixParam
 import io.github.bogdanr.polyorama.core.vms.VmsFocus
 import io.github.bogdanr.polyorama.core.vms.VmsInstrument
+import io.github.bogdanr.polyorama.core.vms.VmsMachine
 import io.github.bogdanr.polyorama.core.vms.VmsOp
 
 /**
@@ -15,7 +17,8 @@ import io.github.bogdanr.polyorama.core.vms.VmsOp
  * `vms.hit` a drum struck · `vms.note` a bass note · `vms.cursor` the cursor moved · `vms.step` a drum step changed (one
  * per step) · `vms.play` / `vms.stop` · `vms.record` Record on · `vms.line` a bass step changed · `vms.recorded` one while recording · `vms.cutoff` the
  * bass's Cutoff moved · `vms.swing` · `vms.queued` a slot waiting for the bar · `vms.copy` an empty slot filled ·
- * `vms.slot` another slot plays · `vms.undo` · `vms.view` (arg the picture).
+ * `vms.slot` another slot plays · `vms.mute` a machine switched off for now (arg [MUTED]) or brought back ([BACK]) ·
+ * `vms.volume` a machine's volume knob moved (its own volume, or its push) · `vms.undo` · `vms.view` (arg the picture).
  *
  * Most come from comparing the instrument before and after ([op], [poll]), so every device's way of doing a thing
  * counts. Not thread-safe: call under one lock.
@@ -25,6 +28,8 @@ class VmsWatch(private val v: VmsInstrument) {
         /** The playing drum pattern's cells, voice by voice, and the bass pattern's kinds and notes. */
         val drums: IntArray, val bass: IntArray, val playing: Boolean, val recording: Boolean, val cutoff: Double, val swing: Double,
         val queued: Boolean, val full: Int, val slots: Int, val view: String,
+        /** The machines switched off for now, a bit each, and where each one's volume knob stands. */
+        val mutes: Int, val levels: DoubleArray,
     )
 
     private var last = snap()
@@ -37,8 +42,11 @@ class VmsWatch(private val v: VmsInstrument) {
         val bass = IntArray(2 * BassPattern.STEPS)
         for (s in 0 until BassPattern.STEPS) { bass[2 * s] = b.kind(s); bass[2 * s + 1] = if (b.kind(s) == BassPattern.OFF) 0 else b.note(s) }
         val full = v.drums.slots.count { !it.empty } + v.bass.slots.count { !it.empty }
+        var mutes = 0
+        for (m in MACHINES) if (v.machineMuted(m)) mutes = mutes or (1 shl m.ordinal)
         return Snap(drums, bass, v.clock.playing, v.clock.recording, v.norm(VmsFocus.bass(BassParam.CUTOFF)), v.clock.swing,
-            v.drums.queued >= 0 || v.bass.queued >= 0, full, v.drums.slot * 8 + v.bass.slot, v.view.name.lowercase())
+            v.drums.queued >= 0 || v.bass.queued >= 0, full, v.drums.slot * 8 + v.bass.slot, v.view.name.lowercase(),
+            mutes, DoubleArray(MACHINES.size) { v.norm(VmsFocus.mix(MACHINES[it], MixParam.LEVEL)) })
     }
 
     private fun changed(a: IntArray, b: IntArray, stride: Int): Int {
@@ -90,6 +98,11 @@ class VmsWatch(private val v: VmsInstrument) {
         if (!sameSlots) out += e("vms.slot")
         // (after the queue: a tap on an empty slot both copies and queues; the copy is what a step waits for first)
         if (now.full > was.full) out += e("vms.copy")
+        for (m in MACHINES) {
+            val bit = 1 shl m.ordinal
+            if ((now.mutes xor was.mutes) and bit != 0) out += TutorialEvent(MUTE, if (now.mutes and bit != 0) MUTED else BACK)
+        }
+        if (MACHINES.indices.any { Math.abs(now.levels[it] - was.levels[it]) > 1e-4 }) out += e(VOLUME)
         if (now.view != was.view) out += TutorialEvent("vms.view", now.view)
         return out
     }
@@ -98,4 +111,14 @@ class VmsWatch(private val v: VmsInstrument) {
     fun caps(): Set<String> = if (v.clock.playing) setOf("vms.playing") else emptySet()
 
     private fun e(kind: String) = TutorialEvent(kind)
+
+    companion object {
+        private val MACHINES = VmsMachine.values()
+        /** A machine was switched off for now (arg [MUTED]) or brought back ([BACK]), by a pad's tap or a remote's OK on its place in the mix. */
+        const val MUTE = "vms.mute"
+        const val MUTED = "1"
+        const val BACK = "0"
+        /** A machine's volume knob moved. */
+        const val VOLUME = "vms.volume"
+    }
 }

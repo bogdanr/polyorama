@@ -153,6 +153,36 @@ class PadHelpTest {
         assertEquals(listOf("pad_help_modes", "pad_help_prev_menu"), vms.lines.first { it.role == "arrows" }.words)
         assertEquals("synth_first_song", PadHelp.sheet("synth", v).lesson)
         assertEquals(listOf("pad_help_record"), PadHelp.sheet("synth", v).lines.first { it.role == "record" }.words)
+        // the remote's knobs are the same after KNOB BANK and its pads the same after PAD BANK: nothing more is said
+        assertEquals(List(8) { "" }, r.knobs2); assertEquals("", r.bank)
+        s.bankSeen(1)
+        assertEquals("", PadHelp.sheet(remote.id, s.view()!!, s.preview(remote, 0)).bank, "the same pads in both banks")
+    }
+
+    /** Pad layout plan VP4/VP8: each knob is named for both knob banks, whichever the knobs are on; PAD BANK's sheet says it is. */
+    @Test
+    fun bothKnobBanksAndThePadsBank() {
+        fun knobs(vararg l: String) = l.map { SurfaceView.Knob(it) }
+        val one = knobs("vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance", "", "pad_v_loudness")
+        val two = knobs("", "vms_swing", "vms_tempo", "pad_v_volume", "vms_wave", "vms_sub", "", "pad_v_loudness")
+        val modes = listOf("pad_v_drums", "pad_v_bass")
+        val on1 = PadHelp.sheet("vms", SurfaceView(target = "pad_v_title", mode = "pad_v_bass", modes = modes, knobBank = 0, knobs = one, knobsOther = two))
+        assertEquals(listOf("vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance", "", "pad_v_loudness"), on1.knobs)
+        assertEquals(listOf("", "vms_swing", "vms_tempo", "pad_v_volume", "vms_wave", "vms_sub", "", ""), on1.knobs2,
+            "K1 has nothing after KNOB BANK, K7 nothing at all, K8 the same thing in both (a step held)")
+        // after KNOB BANK the view's knobs are the second bank's: the sheet still says which is the first
+        val on2 = PadHelp.sheet("vms", SurfaceView(target = "pad_v_title", mode = "pad_v_bass", modes = modes, knobBank = 1, knobs = two, knobsOther = one))
+        assertEquals(on1.knobs, on2.knobs); assertEquals(on1.knobs2, on2.knobs2)
+        // a pad with one knob bank has no other
+        assertEquals(List(8) { "" }, PadHelp.sheet("vms", SurfaceView(mode = "pad_v_bass", modes = modes, knobs = one)).knobs2)
+        // the pads' second bank is named when it is another sheet than the first
+        val play = SurfaceView(mode = "pad_v_drums", modes = modes, hint = "pad_v_hint_drums")
+        val write = SurfaceView(mode = "pad_v_drums", modes = modes, bank = 1, hint = "pad_v_hint_drum_steps", pads = List(16) { SurfaceView.Pad(text = "${it + 1}") })
+        assertEquals("", PadHelp.sheet("vms", play, write).bank)
+        assertEquals(PadHelp.BANK_2, PadHelp.sheet("vms", write, play).bank)
+        assertEquals(PadHelp.BANK_2, PadHelp.sheet("vms", write).bank, "not known what the first bank shows: it is said")
+        assertTrue(PadHelp.differs(play, write)); assertTrue(PadHelp.differs(play, play.copy(hint = "other")))
+        assertFalse(PadHelp.differs(write, write.copy(bank = 0, pads = write.pads.map { it.copy(level = SurfaceView.Level.BRIGHT, playhead = true) })), "what is lit is no other sheet")
     }
 
     @Test

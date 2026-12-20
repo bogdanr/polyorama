@@ -25,9 +25,10 @@ import kotlin.math.sqrt
  * spectrum, with Tune and Tone where they act on it (a kick's pitch falling from one frequency to another, the
  * snare's noise, the cut that leaves a hat only its highs).
  *
- * Pattern: eight voices by sixteen steps, in beats of four, with the beat passing over it. A hit is a block. Under the
- * voices stands the accents' row: a bar there underlines its whole step, and every hit on that step stands taller and
- * brighter, because it is struck harder.
+ * Pattern: eight voices by sixteen steps, in beats of four, with the beat passing over it. A hit is a block, as large
+ * as the step is struck hard: a soft one a small low block, a plain one a wide block, a hard one taller and brighter.
+ * Under the voices stands the accents' row: a bar there underlines its whole step, and every hit on that step stands
+ * as a hard one, because it is struck harder.
  */
 class DrumPicture(private val c: VmsCanvas) {
     private val col = Design.accent(1)
@@ -47,22 +48,25 @@ class DrumPicture(private val c: VmsCanvas) {
         val v = now.voice
         val wide = w > h * 1.15f
         val title = m.text * 3.1f
-        // the voice's name, and the handle that picks another
-        c.handle(VmsFocus.Voice, m.pad + 8f * m.stroke, title - m.text * 1.55f, false, h * 0.5f, focus == VmsFocus.Voice, "", "", w)
-        c.label(v.label, m.pad + 34f * m.stroke, title - m.text * 0.9f, Design.TEXT, VmsLabel.LEFT, m.text * 1.9f)
+        // the voice's name, and the handle that picks another (while a pad plays, its knob's ring has its place between the two)
+        c.handle(VmsFocus.Voice, m.pad + 8f * m.stroke, title - m.text * 1.55f, false, h * 0.5f, focus == VmsFocus.Voice, "", "", w, hintAt = VmsCanvas.HINT_RIGHT)
+        c.label(v.label, m.pad + 34f * m.stroke + c.hintSlot, title - m.text * 0.9f, Design.TEXT, VmsLabel.LEFT, m.text * 1.9f)
         // once the hit has rung out its picture dims: what no longer sounds does not stay bright
         val decay = d.settings[v, DrumParam.DECAY]
         val fade = if (now.sinceHitMs < 0) 1f else ((now.sinceHitMs - decay - 60) / FADE_MS).coerceIn(0.0, 1.0).toFloat()
+        // (Level stands on the body's left edge: a pad's ring for it has its room there)
+        val left = m.pad + maxOf(m.text * 1.2f, c.hintReach)
         if (wide) {
-            val x0 = m.pad + m.text * 1.2f
+            val x0 = left
             val x1 = w - m.pad
             val split = x0 + (x1 - x0) * 0.56f
             body(d, v, now, focus, fade, x0, split - m.text * 1.6f, title, h - m.text * 0.3f, w)
             spectrum(d, v, focus, fade, split + m.text * 0.4f, x1, title + m.text * 0.5f, h - m.text * 2.9f, w)
         } else {
             val base = h * 0.42f
-            spectrum(d, v, focus, fade, m.pad, w - m.pad, title + m.text * 0.5f, base, w)
-            body(d, v, now, focus, fade, m.pad + m.text * 1.2f, w - m.pad, base + m.text * 3.6f, h - m.text * 0.3f, w)
+            // (here the spectrum's handles stand under the name: their rings need a little more room over them)
+            spectrum(d, v, focus, fade, m.pad, w - m.pad, title + m.text * 0.5f + c.hintReach * 0.35f, base, w)
+            body(d, v, now, focus, fade, left, w - m.pad, base + m.text * 3.6f, h - m.text * 0.3f, w)
         }
     }
 
@@ -150,7 +154,7 @@ class DrumPicture(private val c: VmsCanvas) {
                 val yn = base - height * (0.1f + 0.66f * tone.toFloat())
                 c.line(bx(1000.0), base, bx(2000.0), yn, 3.5f, Design.TEXT)
                 c.line(bx(2000.0), yn, x1, yn, 3.5f, Design.TEXT)
-                c.handle(fTone, bx(5000.0), yn, false, height * 0.66f, toneOn, "Tone", toneText, w)
+                c.handle(fTone, bx(5000.0), yn, false, height * 0.66f, toneOn, "Tone", toneText, w, hintAt = VmsCanvas.HINT_ABOVE)      // (the noise's line runs through it: a ring beside it would lie on the line)
                 c.handle(fTune, xt, yg, true, bx(v.hi(DrumParam.TUNE)) - bx(v.lo(DrumParam.TUNE)), tuneOn, "Tune", tuneText, w, below = true)
             }
             v.noise -> {
@@ -169,8 +173,9 @@ class DrumPicture(private val c: VmsCanvas) {
                 }
                 var fs = tone; while (highPass(fs, tone, tune) > -12 && fs > 20) fs /= 1.02
                 val peak = if (tune > 0.75) tone / sqrt(1 - 1 / (2 * tune * tune)) else tone * 2
-                c.handle(fTone, bx(fs), y(-12.0), true, bx(v.hi(DrumParam.TONE)) - bx(v.lo(DrumParam.TONE)), toneOn, "Tone", toneText, w)
-                c.handle(fTune, bx(peak).coerceAtMost(x1 - 4f * u), y(highPass(peak, tone, tune)), false, height * 0.5f, tuneOn, "Tune", tuneText, w)
+                // (a pad's rings stand over the curve, where nothing is drawn; under and beside it are the bands)
+                c.handle(fTone, bx(fs), y(-12.0), true, bx(v.hi(DrumParam.TONE)) - bx(v.lo(DrumParam.TONE)), toneOn, "Tone", toneText, w, hintAt = VmsCanvas.HINT_ABOVE)
+                c.handle(fTune, bx(peak).coerceAtMost(x1 - 4f * u), y(highPass(peak, tone, tune)), false, height * 0.5f, tuneOn, "Tune", tuneText, w, hintAt = VmsCanvas.HINT_ABOVE)
             }
             else -> {
                 // a recording: Tone picks which, Tune plays it higher or lower
@@ -201,7 +206,8 @@ class DrumPicture(private val c: VmsCanvas) {
         val x0 = m.pad
         val gx0 = x0 + m.text * 5.4f
         val gx1 = w - m.pad
-        val foot = m.text * 3.6f
+        // (while a pad plays, the rings of Tempo's and Swing's knobs stand under them: the foot leaves them the room)
+        val foot = maxOf(m.text * 3.6f, c.hintReach + m.text * 2.0f)
         val top = m.text * 1.0f
         val voices = DrumEngine.VOICES.size
         val rows = voices + 1
@@ -231,11 +237,19 @@ class DrumPicture(private val c: VmsCanvas) {
             for (i in 0 until DrumPattern.STEPS) {
                 val x = g.cx(i)
                 if (d.pattern[v, i] == DrumPattern.OFF) { c.rects.disc(x, cy, 2.6f * u, if (i == at) Design.TEXT else if (i % 4 == 0) Design.DIM else Design.FAINT); continue }
+                // The block grows with how hard the step is struck, as the engine counts it (the kit's accent and the
+                // accents switched off included): from the softest a step can be written, small and low, through a
+                // plain hit to an accented one at its full height, which alone wears the full colour.
                 val accent = d.accented(v, i)
+                val hard = d.strength(v, i).toFloat()
+                val under = ((PLAIN - hard) / (PLAIN - SOFTEST)).coerceIn(0f, 1f)        // 1 = as soft as can be, 0 = a plain hit or harder
+                val over = ((hard - PLAIN) / (1f - PLAIN)).coerceIn(0f, 1f)             // 0 = a plain hit or softer, 1 = an accent
+                val bw = cw * (1f - (1f - SOFT_WIDE) * under)
+                val bh = if (accent) ch else ch * (PLAIN_HIGH - (PLAIN_HIGH - SOFT_HIGH) * under + (1f - PLAIN_HIGH) * over)
                 val base = if (accent) col else hitColor
                 val lit = i == at
-                if (off) c.rects.box(x, cy, cw, if (accent) ch else ch * 0.72f, 4f * u, if (accent) Design.DIM else struck, 3f * u)
-                else c.rects.box(x, cy, cw, (if (accent) ch else ch * 0.72f) * (if (lit) 1 + 0.14f * k else 1f), 4f * u, if (lit) Design.mix(base, Design.BRIGHT, 0.8f * k) else base)
+                if (off) c.rects.box(x, cy, bw, bh, 4f * u, if (accent) Design.DIM else struck, 3f * u)
+                else c.rects.box(x, cy, bw, bh * (if (lit) 1 + 0.14f * k else 1f), 4f * u, if (lit) Design.mix(base, Design.BRIGHT, 0.8f * k) else base)
             }
         }
         // the accents: a bar under the whole step
@@ -257,7 +271,7 @@ class DrumPicture(private val c: VmsCanvas) {
             else c.rects.box(g.cx(gridStep), g.cy(gridRow), cw + 14f * u, (if (gridRow >= voices) bar else ch) + 14f * u, 8f * u, Design.BRIGHT, 3f * u)
         }
         // Tempo: a handle on a line under the grid
-        val ty = h - foot * 0.42f
+        val ty = h - maxOf(foot * 0.42f, c.hintReach + 3f * u)
         val span = (gx1 - gx0) * 0.42f
         val tempoOn = focus == VmsFocus.Tempo
         if (tempoOn) { c.line(gx0, ty, gx0 + span, ty, 2.5f, Design.DIM); c.line(gx0, ty - 6f, gx0, ty + 6f, 2.5f, Design.DIM); c.line(gx0 + span, ty - 6f, gx0 + span, ty + 6f, 2.5f, Design.DIM) }
@@ -292,5 +306,12 @@ class DrumPicture(private val c: VmsCanvas) {
         const val DB_HI = -6f
         /** How long a rung-out hit takes to dim. */
         const val FADE_MS = 450.0
+        /** How hard a plain hit and the softest step that can be written are struck, as the engine counts it. */
+        private val PLAIN = DrumVoice.VELOCITY.toFloat()
+        private val SOFTEST = DrumVoice.levelOf(VmsInstrument.STEP_FLOOR).toFloat()
+        /** A step's block in the pattern: a plain hit's height and the softest one's as shares of an accented hit's, and the softest one's width as a share of the others'. */
+        const val PLAIN_HIGH = 0.72f
+        const val SOFT_HIGH = 0.3f
+        const val SOFT_WIDE = 0.6f
     }
 }

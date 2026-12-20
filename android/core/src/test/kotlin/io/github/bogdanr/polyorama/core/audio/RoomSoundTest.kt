@@ -32,6 +32,27 @@ class RoomSoundTest {
 
     private fun flat() = SoundSetup.usbOn(unit).copy(masterDb = 0.0)
 
+    /** VMS-1's "Where" and "How wide" for one instrument: a point at an angle, the whole room, and the blend between. */
+    @Test fun `a placed sound is a point, the whole room, or between, at the same power`() {
+        val tone = sine(1000.0, 48_000)
+        fun placed(az: Double, width: Double) = run(RoomMix(rate).apply { setup = flat() }) { m, at -> m.addPlaced(tone.copyOfRange(at, at + 960), 960, az, width, 1.0) }
+        fun power(x: DoubleArray) = Ch.MAINS.sumOf { x[it.ordinal] * x[it.ordinal] }
+        val point = placed(30.0, 0.0)
+        assertTrue(point[Ch.FR.ordinal] > 0.3 && Ch.MAINS.filter { it != Ch.FR }.all { point[it.ordinal] < 0.01 }, "a point at the right front speaker: ${point.toList()}")
+        val room = placed(30.0, 1.0)
+        val levels = Ch.MAINS.map { room[it.ordinal] }
+        assertTrue(levels.max() / levels.min() < 1.05, "the whole room: every speaker alike, wherever it was: $levels")
+        val between = placed(30.0, 0.5)
+        assertTrue(between[Ch.FR.ordinal] > between[Ch.RL.ordinal] * 2 && between[Ch.RL.ordinal] > 0.05, "half wide: everywhere, most where it is: ${between.toList()}")
+        for (x in listOf(room, between)) assertEquals(power(point), power(x), power(point) * 0.05, "as loud whatever its width")
+        // a pair of speakers: the knob is a pan, left to right, with nothing behind
+        val pair = RoomMix(rate).apply { setup = flat().let { f -> f.copy(speakers = f.speakers.map { it.copy(on = it.ch == Ch.FL || it.ch == Ch.FR || it.ch.isLfe) }) } }
+        assertEquals(-30.0, pair.azOf(0.0), 1e-9); assertEquals(0.0, pair.azOf(0.5), 1e-9); assertEquals(30.0, pair.azOf(1.0), 1e-9)
+        // around the room: the middle is the front, the ends are behind
+        val around = RoomMix(rate).apply { setup = flat() }
+        assertEquals(0.0, around.azOf(0.5), 1e-9); assertEquals(-90.0, around.azOf(0.25), 1e-9); assertEquals(180.0, kotlin.math.abs(around.azOf(1.0)), 1e-9)
+    }
+
     @Test
     fun encodeDecodeRoundTrip() {
         val s = SoundSetup.usbOn(unit).copy(crossoverHz = 90.0, music = MusicMode.MATRIX, by = "web",

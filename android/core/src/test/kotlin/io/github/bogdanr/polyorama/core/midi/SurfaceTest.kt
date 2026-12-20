@@ -42,6 +42,16 @@ class SurfaceTest {
         )
         override fun holdMs(mode: Int, bank: Int, control: String) = if (control == "pad:12") 1000L else super.holdMs(mode, bank, control)
         override fun padLong(mode: Int, bank: Int, i: Int) { calls += "pad long $i" }
+        /** What the surface told the target about itself, apart from what was played. */
+        val told = ArrayList<String>()
+        var takesPressure = false
+        var wants: String? = null
+        override fun pressure(mode: Int, value: Int): Boolean { if (takesPressure) told += "pressure m$mode $value"; return takesPressure }
+        override fun attached(mode: Int, bank: Int, page: Int) { told += "attached m$mode b$bank p$page" }
+        override fun detached() { told += "detached" }
+        override fun bankChanged(mode: Int, bank: Int) { told += "bank m$mode b$bank" }
+        override fun pageChanged(mode: Int, page: Int) { told += "page m$mode p$page" }
+        override fun wantsMode(): String? = wants.also { wants = null }
     }
 
     private fun surface(t: SurfaceTarget? = Fake()) = Surface(profile) { now }.also { it.target = t }
@@ -114,6 +124,57 @@ class SurfaceTest {
         s.bankSeen(1)                                          // … and one held stays in the bank it was pressed in
         s.send(0x89, 36, 0)
         assertEquals("pad m0 b0 0 0 up", f.calls.last())
+    }
+
+    /** The pad's pressure (one value for every pad held) goes to a target that takes it; one that does not leaves it to the older path. */
+    @Test
+    fun pressureGoesToATargetThatTakesIt() {
+        val f = Fake(); val s = surface(f)
+        assertFalse(s.send(0xD9, 79), "not taken: the hub plays it the way it did before")
+        f.takesPressure = true
+        assertTrue(s.send(0xD9, 79)); assertTrue(s.send(0xD9, 0))
+        assertEquals(listOf("pressure m0 79", "pressure m0 0"), f.told.filter { it.startsWith("pressure") })
+    }
+
+    /** A target is told when it starts and stops being played, and when the pads' or the knobs' bank changes. */
+    @Test
+    fun theTargetIsToldWhatTheSurfaceIsOn() {
+        val a = Fake("a"); val b = Fake("b"); val s = surface(a)
+        assertEquals(listOf("attached m0 b0 p0"), a.told)
+        s.send(0x99, 52, 100); s.send(0x89, 52, 0)            // a pad of bank B
+        s.send(0x99, 53, 100); s.send(0x89, 53, 0)            // another: no news
+        s.send(0xB0, 38, 10)                                  // a knob of the second knob bank
+        s.bankSeen(0); s.bankSeen(0)                          // the pad says it shows A again (once is news)
+        assertEquals(listOf("attached m0 b0 p0", "bank m0 b1", "page m0 p1", "bank m0 b0"), a.told)
+        s.target = b
+        assertEquals("detached", a.told.last()); assertEquals(listOf("attached m0 b0 p1"), b.told)
+        // the device went (everything let go) and came back: the same target is told again with its first message
+        s.releaseAll(); assertEquals("detached", b.told.last())
+        s.send(0x99, 36, 100)
+        assertEquals("attached m0 b0 p1", b.told.last())
+    }
+
+    /** The view names the other knob bank's knobs too: KNOB BANK says nothing until a knob is turned. */
+    @Test
+    fun theViewNamesBothKnobBanks() {
+        val f = Fake(); val s = surface(f)
+        var v = s.view()!!
+        assertEquals("p0", v.knobs[0].label); assertEquals("q0", v.knobsOther[0].label); assertEquals(8, v.knobsOther.size)
+        s.send(0xB0, 38, 10)
+        v = s.view()!!
+        assertEquals("q0", v.knobs[0].label); assertEquals("p0", v.knobsOther[0].label)
+        assertEquals(8, (v.toJson()["knobs_other"] as List<*>).size)
+        assertEquals(-1, ((v.toJson()["knobs"] as List<*>)[0] as Map<*, *>)["handle"])
+    }
+
+    /** A target may ask for a mode after a press (VMS-1: a new empty song puts the pad on Drums). */
+    @Test
+    fun aTargetCanAskForAMode() {
+        val f = Fake(); val s = surface(f)
+        f.wants = "mode_2"
+        s.send(0xB0, 30, 10); assertEquals(0, s.mode, "not after a knob")
+        s.send(0x99, 36, 100)
+        assertEquals(2, s.mode); assertNull(f.wants)
     }
 
     @Test

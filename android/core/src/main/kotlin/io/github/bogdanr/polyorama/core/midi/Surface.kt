@@ -46,7 +46,17 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             mode = t?.let { modeOf[it.id] }?.coerceIn(0, maxOf(0, t.modes().size - 1)) ?: 0
             t?.let { pendingJump.remove(it.id) }?.let { k -> t.modes().indexOf(k).takeIf { it >= 0 }?.let { mode = it } }
             modeAt = clock()
+            attach()
         }
+    /** The target was told it is played ([SurfaceTarget.attached]); [releaseAll] takes it back. */
+    private var attached = false
+
+    private fun attach() {
+        val t = target ?: return
+        if (attached) return
+        attached = true
+        t.attached(mode, bank, knobBank)
+    }
     var mode = 0
         private set
     var bank = 0
@@ -100,7 +110,9 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     /** Plays [m] on the target; false when there is no target or [m] is none of the profile's elements. */
     fun input(m: MidiMsg): Boolean {
         val t = target ?: return false
+        if (profile.isAftertouch(m)) { attach(); return t.pressure(mode, m.d1) }
         val hit = profile.find(m) ?: return false
+        attach()      // (a device that went and came back plays the same target again)
         tick()
         val e = hit.element
         if (helpOpen) { if (clock() - helpAt >= HELP_IDLE_MS) closeHelp() else helpAt = clock() }
@@ -117,7 +129,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
                 if (!m.noteOn && swallowed == i) { swallowed = -1; return true }
                 if (helpOpen && m.noteOn && runCatching { t.closesHelp(mode, hit.bank, i) }.getOrDefault(false)) closeHelp()
                 if (m.noteOn) {
-                    bank = hit.bank
+                    if (hit.bank != bank) { bank = hit.bank; t.bankChanged(mode, bank) }
                     padBank[i] = bank
                     t.pad(mode, bank, i, m.d2, true)
                     val ms = t.holdMs(mode, bank, "pad:$i")
@@ -138,6 +150,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
                 button(t, e.role.ifEmpty { e.id }, down)
             }
         }
+        if (e.kind != ControllerProfile.Kind.KNOB && target === t) t.wantsMode()?.let { jump(t.id, it) }
         return true
     }
 
@@ -147,7 +160,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
      */
     private fun knob(t: SurfaceTarget, e: ControllerProfile.Element, v: Int, kb: Int = 0) {
         val i = e.slot
-        if (kb != knobBank) { knobBank = kb; knobBankAt = clock() }
+        if (kb != knobBank) { knobBank = kb; knobBankAt = clock(); t.pageChanged(mode, kb) }
         val key = if (kb == 0) e.id else "${e.id}@$kb"
         val stepped = t.knobSteps(mode, kb, i) > 1
         val units: Int = if (e.mode == ControllerProfile.KnobMode.RELATIVE) {
@@ -183,8 +196,9 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
      * from now on. Pads still held stay in the bank they were pressed in; a pad played later says its own bank, as ever.
      */
     fun bankSeen(b: Int) {
-        if (b != 0 && b != 1) return
+        if ((b != 0 && b != 1) || b == bank) return
         bank = b
+        target?.bankChanged(mode, b)
     }
 
     private fun button(t: SurfaceTarget, id: String, down: Boolean) {
@@ -340,6 +354,12 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
 
     private val pendingJump = HashMap<String, String>()
 
+    /** The knobs of the bank the knobs are not on, for a device that has two (the SMC-PAD's KNOB BANK). */
+    private fun otherKnobs(t: SurfaceTarget, m: Int): List<SurfaceView.Knob> = if (knobBanks < 2) emptyList() else t.knobs(m, 1 - knobBank)
+
+    /** How many banks the device's knobs have: the most numbers any knob of the profile answers to. */
+    private val knobBanks = minOf(profile.banks.size, profile.knobs.maxOfOrNull { it.nums.size } ?: 1)
+
     /** Lets go of everything held (the device went, or the target changed). */
     fun releaseAll() {
         val t = target
@@ -348,6 +368,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             for (h in holds.values) if (!h.control.startsWith("pad:")) t.button(h.control, false, h.fired)
         }
         menu.reset(); menuFrom = -1
+        if (attached) { attached = false; t?.detached() }
         padBank.clear(); holds.clear(); steps.clear()
         arrows.clear(); chorded = false; waiting = null; stepFrom = -1; swallowed = -1
     }
@@ -370,6 +391,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         val hold = holds.values.filter { !it.fired && now - it.since >= HOLD_SHOW_MS }.maxByOrNull { now - it.since }
         return t.view(mode, bank, knobBank).copy(
             target = t.label, modes = t.modes(), mode = t.modes().getOrElse(mode) { "" }, modeIndex = mode, bank = bank, knobBank = knobBank,
+            knobsOther = otherKnobs(t, mode),
             hold = hold?.let { SurfaceView.Hold(it.control, ((now - it.since).toDouble() / it.ms).coerceIn(0.0, 1.0)) },
             modeAt = modeAt,
         )
@@ -388,6 +410,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         if (t === target && bank == this.bank) return if (cued) view()!! else rawView()!!
         val m = if (t === target) mode else (modeOf[t.id] ?: 0).coerceIn(0, maxOf(0, t.modes().size - 1))
         return t.view(m, bank, knobBank).copy(target = t.label, modes = t.modes(), mode = t.modes().getOrElse(m) { "" }, modeIndex = m, bank = bank, knobBank = knobBank,
+            knobsOther = otherKnobs(t, m),
             modeAt = if (t === target) modeAt else 0)
     }
 

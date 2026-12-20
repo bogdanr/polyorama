@@ -24,6 +24,7 @@ import io.github.bogdanr.polyorama.core.tutorial.Anchor
 import io.github.bogdanr.polyorama.core.tutorial.Demo
 import io.github.bogdanr.polyorama.core.tutorial.Input
 import io.github.bogdanr.polyorama.core.tutorial.Lessons
+import io.github.bogdanr.polyorama.core.tutorial.PadWatch
 import io.github.bogdanr.polyorama.core.tutorial.TutorialEvent
 import io.github.bogdanr.polyorama.core.tutorial.TutorialState
 import io.github.bogdanr.polyorama.core.tutorial.VmsWatch
@@ -52,6 +53,9 @@ fun interface TutorialAnchors {
  * - Back held 2 s puts a lesson away (its first press still does what Back does).
  * - What a lesson points at on the pad (pads, a knob, a button) goes into that surface's [Surface.cue], so the pad's own
  *   view (and with it the pad's lights, PD7) shows it.
+ * - The pad's mode and its pads' bank are events too ([PadWatch]): the bank from a pad played in the other one
+ *   ([surfaced]) and from the pad's own word for it ([padBank]: the SMC-PAD's PAD BANK sends no MIDI). While the pad
+ *   is on its second bank the place has [PadWatch.CAP_SECOND], at once ([bankNow]).
  *
  * - A lesson stays in its place ([TutorialState.moved]): VMS-1 opened during the menu's lesson sets that one aside
  *   (and the menu brings it back); a pad's message only speaks for a lesson of the place its surface plays, and a demo
@@ -73,6 +77,8 @@ class Tutorials(private val svc: AgentService) {
     /** What the place has, read on the tick ([caps]). */
     @Volatile private var capsNow: Set<String> = emptySet()
     private var capsAt = 0L
+    /** [capsNow] and what the pad's bank adds, which is never as old as the last tick ([bankNow]). */
+    private val capsHere: Set<String> get() = capsNow + PadWatch.caps(padOnBank)
     private val file get() = File(svc.filesDir, "tutorial.json")
     private var saved = ""
 
@@ -84,6 +90,8 @@ class Tutorials(private val svc: AgentService) {
     @Volatile private var padSurface: Surface? = null
     @Volatile private var padTarget: String = ""
     @Volatile private var padAt = 0L
+    /** The bank that pad's pads are on (0, or 1 after PAD BANK); changed under [lock]. */
+    @Volatile private var padOnBank = 0
     private var lastInput = Input.REMOTE
 
     /** VMS-1's instrument being watched, and its watch. */
@@ -127,7 +135,7 @@ class Tutorials(private val svc: AgentService) {
         return enabledNow
     }
 
-    /** What the place has: more than one wall, a favourite on a Fav pad, the beat running. */
+    /** What the place has: more than one wall, a favourite on a Fav pad, the beat running. (The pad's bank: [capsHere].) */
     private fun caps(): Set<String> {
         val c = HashSet<String>()
         runCatching { if (svc.cluster.view().live.size > 1) c += "walls" }
@@ -181,7 +189,7 @@ class Tutorials(private val svc: AgentService) {
                 moved(place, t)
                 st.event(TutorialEvent(TutorialEvent.KEY, k.name, input), t)
                 // the pad's own first lesson is the pad's ("The pad as a remote"); the menu's is for the other inputs
-                if (place == Lessons.MENU_PLACE && input != Input.PAD || place == Lessons.VMS_PLACE) st.arrive(place, input, capsNow, t)
+                if (place == Lessons.MENU_PLACE && input != Input.PAD || place == Lessons.VMS_PLACE) st.arrive(place, input, capsHere, t)
             }
         }
         kick()
@@ -236,26 +244,62 @@ class Tutorials(private val svc: AgentService) {
     }
 
     /**
-     * A pad's message reached surface [s] playing [t] (the hub, after the surface acted; [before] = its mode before):
-     * the arrival in the place, and what the lessons wait for (a pad of the remote, a knob, a button, a mode).
+     * A pad's message reached surface [s] playing [t] (the hub, after the surface acted; [before] = its mode before,
+     * [bankBefore] = its pads' bank before): the arrival in the place, and what the lessons wait for (a pad of the
+     * remote, a knob, a button, a mode, the pads' other bank).
      */
-    fun surfaced(addr: String, s: Surface, t: SurfaceTarget, m: MidiMsg, hit: ControllerProfile.Hit?, before: Int) {
+    fun surfaced(addr: String, s: Surface, t: SurfaceTarget, m: MidiMsg, hit: ControllerProfile.Hit?, before: Int, bankBefore: Int) {
         val e = hit?.element ?: return
         val time = now()
         val after = s.mode
+        val bank = s.bank
         val tid = t.id
         val modes = if (after != before) t.modes() else emptyList()
-        try { feed.execute { runCatching { surfacedNow(addr, s, tid, modes, m, e, after, before, time) } } }
+        try { feed.execute { runCatching { surfacedNow(addr, s, tid, modes, m, e, after, before, bank, bankBefore, time) } } }
         catch (_: java.util.concurrent.RejectedExecutionException) { }
+    }
+
+    /**
+     * The pad of surface [s] said its pads are on [bank] now, with no pad played (the hub, from the SMC-PAD's status
+     * block: PAD BANK sends no MIDI). [t] = what the surface would play now. A lesson's step that waits for PAD BANK
+     * hears it here.
+     */
+    fun padBank(s: Surface, t: SurfaceTarget?, bank: Int) {
+        val time = now()
+        val tid = t?.id.orEmpty()
+        try {
+            feed.execute {
+                runCatching {
+                    synchronized(lock) {
+                        // (another pad than the one the lessons are about says nothing of that one's bank)
+                        if (padSurface == null || padSurface === s) bankNow(bank)
+                        val place = placeOf(tid)
+                        st.event(PadWatch.bank(bank, if (place.isNotEmpty() && st.belongs(place)) Input.PAD else null), time)
+                    }
+                    kick()
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { }
+    }
+
+    /**
+     * Under [lock]: the pad's pads are on [bank]. What the place has follows at once, not at the next tick: the step that
+     * comes up on the very next event is chosen by it ([io.github.bogdanr.polyorama.core.tutorial.Step.skipIf]).
+     */
+    private fun bankNow(bank: Int) {
+        if (bank == padOnBank) return
+        padOnBank = bank
+        st.caps(capsHere)
     }
 
     /** [surfaced]'s work, on [feed]. */
     private fun surfacedNow(addr: String, s: Surface, tid: String, modes: List<String>, m: MidiMsg, e: ControllerProfile.Element,
-                            after: Int, before: Int, time: Long) {
+                            after: Int, before: Int, bank: Int, bankBefore: Int, time: Long) {
         synchronized(lock) {
             padAddr = addr; padSurface = s; padTarget = tid; padAt = time; lastInput = Input.PAD
+            bankNow(bank)
             val place = placeOf(tid)
-            if (place.isNotEmpty()) { moved(place, time); st.arrive(place, Input.PAD, capsNow, time) }
+            if (place.isNotEmpty()) { moved(place, time); st.arrive(place, Input.PAD, capsHere, time) }
             // the pad speaks for the lesson only when its surface plays that lesson's place: in VMS-1 its pads are drums,
             // not the menu's arrows, and must not turn the menu's lesson into the pad's words
             val who = if (place.isNotEmpty() && st.belongs(place)) Input.PAD else null
@@ -268,7 +312,7 @@ class Tutorials(private val svc: AgentService) {
                 }
                 ControllerProfile.Kind.BUTTON -> if (m.d2 > 0) st.event(TutorialEvent("pad.button", e.role.ifEmpty { e.id }, who), time)
             }
-            if (after != before) modes.getOrNull(after)?.let { st.event(TutorialEvent("pad.mode", it, who), time) }
+            for (ev in PadWatch.changed(modes, before, after, bankBefore, bank, who)) st.event(ev, time)
         }
         kick()
     }
@@ -341,7 +385,7 @@ class Tutorials(private val svc: AgentService) {
         val l = Lessons.byId(id) ?: return false
         val i = input ?: if (padSurface != null && Input.PAD in l.inputs) Input.PAD else if (Input.REMOTE in l.inputs) Input.REMOTE else l.inputs.first()
         capsNow = caps()
-        val ok = synchronized(lock) { st.start(id, i, capsNow, now()).also { if (it) started() } }
+        val ok = synchronized(lock) { st.start(id, i, capsHere, now()).also { if (it) started() } }
         if (ok) AgentLog.add("tutorial: '$id' started (${i.id})")
         kick()
         return ok
@@ -414,7 +458,6 @@ class Tutorials(private val svc: AgentService) {
         val json: String
         // what the place has, at most twice a second (it reads the settings and the cluster)
         if (t - capsAt >= 500) { capsAt = t; capsNow = caps() }
-        val c = capsNow
         val place = placeNow()
         val padPlace = placeOf(padTarget)
         val on = enabled()
@@ -422,7 +465,8 @@ class Tutorials(private val svc: AgentService) {
             st.enabled = on
             watch?.let { w -> for (e in w.poll()) st.event(e, t) }
             moved(place, t)
-            if (st.running) st.caps(c)
+            // (also with no lesson running: an offer taken by Stop held starts with what the place has now)
+            st.caps(capsHere)
             stopHeld(t)
             if (backSince > 0 && t - backAt > 400) { backSince = 0; st.hold = 0.0 }   // the remote's repeats stopped: let go
             demo = st.takeDemo(t)?.let { d ->
@@ -461,7 +505,9 @@ class Tutorials(private val svc: AgentService) {
         AgentLog.add("tutorial: demo ${d.action} ${d.arg}")
         when (d.action) {
             "key" -> Key.values().firstOrNull { it.name == d.arg }?.let { k -> svc.cluster.local(k, 0, false) }
-            "pad" -> addr?.let { a -> d.arg.toIntOrNull()?.let { i -> svc.midi.tap(a, 0x99, 36 + i) } }
+            "pad" -> addr?.let { a -> d.arg.toIntOrNull()?.let { i -> svc.midi.tapPad(a, i, 0) } }
+            // VMS-1's steps are the pads' second bank (PAD BANK): the wall writes one where the pad would
+            "step" -> addr?.let { a -> d.arg.toIntOrNull()?.let { i -> svc.midi.tapPad(a, i, 1) } }
             "button" -> addr?.let { a -> svc.midi.tapRole(a, d.arg) }
         }
     }
@@ -496,7 +542,7 @@ class Tutorials(private val svc: AgentService) {
                     "lessons" to list,
                 )) + "\n")
             }
-            // the pad's cheat sheets, every mode (the web's How to play pages): the wall's own views, made once
+            // the pad's cheat sheets, every mode in both of the pads' banks (the web's How to play pages): the wall's own views, made once
             m == "GET" && p == "/api/tutorial/sheets" -> {
                 val text = sheets ?: runCatching {
                     val profile = ControllerProfile.parse(svc.assets.open("midi/smc-pad.json").bufferedReader().use { it.readText() })

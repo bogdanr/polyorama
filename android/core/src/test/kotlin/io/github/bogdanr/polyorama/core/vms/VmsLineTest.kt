@@ -266,9 +266,12 @@ class VmsLineTest {
         assertEquals(BassPattern.NOTE, p.kind(3)); assertEquals(36, p.note(3), "a silent step takes the cursor's pitch")
         v.key(Key.OK, 0); v.key(Key.OK, 0); assertEquals(BassPattern.JOIN, p.kind(3))
         v.key(Key.OK, 0); assertEquals(BassPattern.OFF, p.kind(3))
-        // past the last step there is nothing until a handle has a movement: then the movements, to switch off and on
-        repeat(20) { v.key(Key.RIGHT, 0) }
+        // past the last step, while no handle has a movement, the walk goes on to the mix (pad layout plan VP6), and comes back
+        repeat(12) { v.key(Key.RIGHT, 0) }
         assertEquals(VmsFocus.Line, v.focus); assertEquals(15, v.lineStep)
+        v.key(Key.RIGHT, 0); assertEquals(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), v.focus); assertEquals(VmsView.MIX, v.view)
+        v.key(Key.LEFT, 0); assertEquals(VmsFocus.Line, v.focus); assertEquals(15, v.lineStep); assertEquals(VmsView.LINE, v.view)
+        // once a handle has a movement, the movements come first, to switch off and on
         v.bass.pattern.begin(BassParam.CUTOFF, 0.5)
         v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Lane, v.focus); assertEquals(BassParam.CUTOFF.ordinal, v.laneTarget)
         v.key(Key.OK, 0); assertFalse(p.motionOn(BassParam.CUTOFF), "OK switches the movement off")

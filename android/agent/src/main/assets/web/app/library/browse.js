@@ -134,6 +134,7 @@ function ItemDetails({ item, actions, roomName, busy, run, onClose, toast }) {
     })}</div>
     ${item.kind === 'scene' && html`<${R18Toggle} k=${'scene:' + item.id} on=${item.r18} toast=${toast} />`}
     ${item.detailPath && html`<a class="btn" href=${'#/' + item.detailPath}>${t('ux_options')} ›</a>`}
+    ${item.id === 'vms' && html`<a class="btn songslink" href="#/library/songs">${t('pad_v_songs')} ›</a>`}
     ${HELP[item.id] && html`<a class="btn helplink" href=${'#/library/help?topic=' + HELP[item.id]}>${t('help_lesson_link')} ›</a>`}
     <div class="row end">${item.running && item.settings?.length > 0 && html`<button class="btn applyitem" disabled=${applying || busy} onClick=${apply}>${t('ux_apply_live')}</button>`}<button class="btn" onClick=${onClose}>${t('ux_close')}</button>
       <button class="btn primary" disabled=${item.off || busy} onClick=${() => run(values)}>${t(itemPath(item) && !item.playRequest ? 'ux_options' : 'ux_play')}</button></div>

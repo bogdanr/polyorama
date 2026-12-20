@@ -66,9 +66,8 @@ class VmsSlotsTest {
         assertTrue(p.timed("i44l").any { it.second == "i44l1.00Z" }); assertTrue(p.timed("i45l").all { it.second != "i45l1.00Z" })
     }
 
-    @Test fun aStepCyclesThroughHitAndAccent() {
+    @Test fun aVoicesOwnAccentTravelsToAnotherDevice() {
         val p = DrumPattern()
-        assertEquals(DrumPattern.HIT, p.cycle(DrumVoice.KICK, 3)); assertEquals(DrumPattern.ACCENT, p.cycle(DrumVoice.KICK, 3)); assertEquals(DrumPattern.OFF, p.cycle(DrumVoice.KICK, 3))
         p[DrumVoice.KICK, 3] = DrumPattern.ACCENT
         val q = DrumPattern(); q.load(p.bytes(), 0)
         assertEquals(DrumPattern.ACCENT, q[DrumVoice.KICK, 3], "an accent travels to another device")
@@ -264,7 +263,7 @@ class VmsSlotsTest {
         v.pickSlot(VmsMachine.BASS, 6); v.bass.pattern.set(4, BassPattern.ACCENT, 52); v.bass.pattern.set(5, BassPattern.JOIN, 50)
         v.bass.pattern.begin(BassParam.RESONANCE, 0.3); v.bass.pattern.write(BassParam.RESONANCE, 1.0, 9.0, 0.8); v.bass.pattern.setMotionOn(BassParam.RESONANCE, false)
         val text = VmsSession.write(v)
-        assertTrue(text.startsWith("{\"format\":\"polyorama.vms\",\"version\":1,\"tempo\":97,\"swing\":62"), text.take(80))
+        assertTrue(text.startsWith("{\"format\":\"polyorama.vms\",\"version\":2,\"tempo\":97,\"swing\":62"), text.take(80))
         assertTrue(text.contains("\"snare\":"), "readable names"); assertTrue(text.contains("52!") && text.contains("-50"))
         val (p2, w) = instrument()
         p2.sent.clear()

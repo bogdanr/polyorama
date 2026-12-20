@@ -18,9 +18,9 @@ data class Step(
     val anchors: Map<Input, Anchor> = emptyMap(),
     /** Only for these inputs (null = all). */
     val inputs: Set<Input>? = null,
-    /** Only where the place has all of these (`walls`: more than one wall; `fav`: a favourite on a Fav pad). */
+    /** Only where the place has all of these (`walls`: more than one wall; `fav`: a favourite on a Fav pad; [PadWatch.CAP_SECOND]). */
     val needs: Set<String> = emptySet(),
-    /** Left out when the place has this already when the step comes up (`vms.playing`). */
+    /** Left out when the place has this already when the step comes up (`vms.playing`, [PadWatch.CAP_SECOND]). */
     val skipIf: String = "",
     /** What the wall shows after [TutorialState.DEMO_MS] with nothing done, per input; none = only the ring pulses. */
     val demo: Map<Input, Demo> = emptyMap(),
@@ -45,8 +45,9 @@ data class Step(
 
 /**
  * What the wall does by itself when a step waits too long: [action] `key` (arg a remote key's name), `pad` (arg a pad
- * index), `button` (prev, next, play…), `knob` (arg "i:units"). [acts] = it really does it; false = it only shows where
- * (a demo must never start something for the whole room).
+ * index: that pad struck in the pads' first bank), `step` (the same pad in their second bank, where VMS-1 writes the
+ * steps), `button` (prev, next, play…), `knob` (arg "i:units"). [acts] = it really does it; false = it only shows where
+ * (a demo must never start something for the whole room). A button that sends nothing (PAD BANK) has no demo.
  */
 data class Demo(val action: String, val arg: String, val acts: Boolean = true)
 
@@ -96,10 +97,11 @@ data class Tip(
 )
 
 /**
- * The five lessons and the tips (SMC-PAD plan PD8), on the mappings as they are (decisions D19, DV1, DS1-DS4): the
- * remote's pads (Home Up Menu Quick / Left OK Right Mute / Back Down Walls-off Identify / VMS-1 Synth Fav Fav), VMS-1's
- * modes (Drums, Drum steps, Bass keys, Bass steps, Session; steps and slots read from the top-left pad), the synth's
- * (Drums, Keys, Session, Mix).
+ * The five lessons and the tips (SMC-PAD plan PD8), on the mappings as they are (decisions D19, DV1, DS1-DS4; VMS-1 on
+ * the pad: the second layout, pad layout plan VP2, its lessons VP8): the remote's pads (Home Up Menu Quick / Left OK
+ * Right Mute / Back Down Walls-off Identify / VMS-1 Synth Fav Fav), VMS-1's modes (Drums, Bass, Session, Songs; PAD BANK
+ * has the pads play an instrument or write its 16 steps; steps, patterns and songs read from the top-left pad), the
+ * synth's (Drums, Keys, Session, Mix).
  */
 object Lessons {
     const val MENU_PLACE = "menu"
@@ -155,34 +157,49 @@ object Lessons {
         Step("tut_pad_vms", listOf(m("start", "vms")), anchor = Anchor.button("record")),
     ), doneText = "tut_pad_done")
 
-    // VMS-1's pads: drums rise from pad 1, steps read from the top-left (DV1)
+    // VMS-1's pads: played, the drums rise from pad 1; written (PAD BANK), the pads are the 16 steps, read from the
+    // top-left (step 1 = pad 13, index 12), as Session's patterns are (DV1)
     private val DRUM_PADS = Anchor.pads(0, 1, 2, 3, 4, 5, 6, 7)
-    private val BEAT_PADS = Anchor.pads(12, 8, 4, 0)            // steps 1, 5, 9, 13
-    private val BASS_PADS = Anchor.pads(0, 1, 2, 3, 4, 5, 6)    // the scale's first notes from A1
+    /**
+     * The drum steps the lesson has written: the second pad of each row, steps 2, 6, 10 and 14. A tap on a step that
+     * sounds takes it away, and the groove a new song starts with has no voice on those four (its kick is on the first
+     * of each row, the four on the beat): the lesson must never have a child erase the beat.
+     */
+    private val BEAT_PADS = Anchor.pads(13, 9, 5, 1)
+    /** The bass steps it has written: three the bass line of a new song leaves silent, steps 2, 10 and 14. */
+    private val BASS_PADS = Anchor.pads(13, 5, 1)
+    private val PAD_BANK = Anchor.button("bank")
     private val NOT_PAD = setOf(Input.REMOTE, Input.DS4, Input.PHONE)
     private val VMS_SAY = setOf(Input.PAD, Input.PHONE)
     /** Steps whose remote words name OK: a DualShock says ✕ (the arrows are the same on both). */
     private val VMS_SAY_OK = VMS_SAY + Input.DS4
+    /** The same for a step the pad has its own step for. */
+    private val SAY_OK_NOT_PAD = setOf(Input.PHONE, Input.DS4)
 
     val VMS_FIRST_BEAT = Lesson("vms_first_beat", VMS_PLACE, ALL_INPUTS, listOf(
         Step("tut_vms_cursor", listOf(m("vms.cursor", count = 2)), inputs = setOf(Input.REMOTE, Input.DS4), demo = keyDemo("RIGHT")),
+        // only when the pad was left on its second bank: its pads would write steps where the next step says "the drums"
+        // (the wall cannot press PAD BANK: the button sends nothing and takes nothing)
+        Step("tut_vms_bank_play", listOf(m(PadWatch.BANK, PadWatch.FIRST)), inputs = PAD, anchor = PAD_BANK, needs = setOf(PadWatch.CAP_SECOND)),
         Step("tut_vms_hit", listOf(m("vms.hit", count = 2)), say = VMS_SAY_OK, anchor = Anchor.vms("level"),
             anchors = mapOf(Input.PAD to DRUM_PADS), demo = mapOf(Input.PAD to Demo("pad", "0"))),
-        Step("tut_vms_steps_mode", listOf(m("pad.mode", "pad_v_drum_steps")), inputs = PAD, anchor = Anchor.button("next"),
-            demo = mapOf(Input.PAD to Demo("button", "next"))),
+        // PAD BANK: the pads write the 16 steps of the drum hit last
+        Step("tut_vms_bank", listOf(m(PadWatch.BANK, PadWatch.SECOND)), inputs = PAD, anchor = PAD_BANK, skipIf = PadWatch.CAP_SECOND),
         Step("tut_vms_beat", listOf(m("vms.step", count = 4)), say = VMS_SAY_OK, anchor = Anchor.vms("grid"),
-            anchors = mapOf(Input.PAD to BEAT_PADS), demo = mapOf(Input.PAD to Demo("pad", "12"))),
-        Step("tut_vms_bass_mode", listOf(m("pad.mode", "pad_v_bass_keys")), inputs = PAD, anchor = Anchor.button("next"),
+            anchors = mapOf(Input.PAD to BEAT_PADS), demo = mapOf(Input.PAD to Demo("step", "13"))),
+        // `>`: the bass, and the pads still write (their bank stays when the mode changes): its 16 steps
+        Step("tut_vms_bass_mode", listOf(m(PadWatch.MODE, "pad_v_bass")), inputs = PAD, anchor = Anchor.button("next"),
             demo = mapOf(Input.PAD to Demo("button", "next"))),
-        // the remote plays the beat and writes the bass line on its steps; the pad and the phone record what they play
-        // (Record on while still: the first note starts the beat)
+        Step("tut_vms_bass_steps", listOf(m("vms.line", count = 3)), inputs = PAD, anchor = BASS_PADS, demo = mapOf(Input.PAD to Demo("step", "13"))),
+        // the remote plays the beat and writes the bass line on its steps; the phone records what it plays (Record on
+        // while still: the first note starts the beat); the pad has written both by now and plays them
         Step("tut_vms_play", listOf(m("vms.play")), say = setOf(Input.DS4), inputs = setOf(Input.REMOTE, Input.DS4), anchor = Anchor.vms("transport")),
-        Step("tut_vms_record", listOf(m("vms.record")), say = VMS_SAY, inputs = setOf(Input.PAD, Input.PHONE),
-            anchor = Anchor.vms("record"), anchors = mapOf(Input.PAD to Anchor.button("record"))),
-        Step("tut_vms_bass", listOf(m("vms.recorded", count = 2), m("vms.line", count = 2)), say = VMS_SAY_OK, anchor = Anchor.vms("line"),
-            anchors = mapOf(Input.PAD to BASS_PADS)),
+        Step("tut_vms_record", listOf(m("vms.record")), say = setOf(Input.PHONE), inputs = setOf(Input.PHONE), anchor = Anchor.vms("record")),
+        Step("tut_vms_bass", listOf(m("vms.recorded", count = 2), m("vms.line", count = 2)), say = SAY_OK_NOT_PAD, inputs = NOT_PAD, anchor = Anchor.vms("line")),
+        Step("tut_vms_listen", listOf(m("vms.play")), inputs = PAD, anchor = Anchor.button("play"), skipIf = "vms.playing"),
+        // the bass's Cutoff: the pad's knob 5, in the knobs' first bank
         Step("tut_vms_cutoff", listOf(m("vms.cutoff")), say = VMS_SAY, anchor = Anchor.vms("cutoff"),
-            anchors = mapOf(Input.PAD to Anchor.knob(0))),
+            anchors = mapOf(Input.PAD to Anchor.knob(4))),
         Step("tut_vms_stop", listOf(m("vms.stop")), say = VMS_SAY_OK, anchor = Anchor.vms("transport"),
             anchors = mapOf(Input.PAD to Anchor.button("stop"))),
     ), padMode = "pad_v_drums", doneText = "tut_vms_first_beat_done")
@@ -190,13 +207,18 @@ object Lessons {
     val VMS_JAMMING = Lesson("vms_jamming", VMS_JAM_PLACE, ALL_INPUTS, listOf(
         Step("tut_jam_play", listOf(m("vms.play")), say = VMS_SAY_OK, anchor = Anchor.vms("transport"),
             anchors = mapOf(Input.PAD to Anchor.button("play")), skipIf = "vms.playing"),
-        // Session: the drum slots on the top two rows, read from the top-left (DV1); slot 1 = pad 13 (index 12)
-        Step("tut_jam_copy", listOf(m("vms.copy")), say = VMS_SAY_OK, anchor = Anchor.vms("slot"),
-            anchors = mapOf(Input.PAD to Anchor.pads(13, 14, 15))),
-        Step("tut_jam_queue", listOf(m("vms.queued")), say = VMS_SAY_OK, anchor = Anchor.vms("slot"),
-            anchors = mapOf(Input.PAD to Anchor.pads(12))),
-        Step("tut_jam_swing", listOf(m("vms.swing")), say = VMS_SAY, anchor = Anchor.vms("swing"),
-            anchors = mapOf(Input.PAD to Anchor.knob(1))),
+        Step("tut_jam_copy", listOf(m("vms.copy")), say = SAY_OK_NOT_PAD, inputs = NOT_PAD, anchor = Anchor.vms("slot")),
+        Step("tut_jam_queue", listOf(m("vms.queued")), say = SAY_OK_NOT_PAD, inputs = NOT_PAD, anchor = Anchor.vms("slot")),
+        Step("tut_jam_swing", listOf(m("vms.swing")), say = setOf(Input.PHONE), inputs = NOT_PAD, anchor = Anchor.vms("swing")),
+        // the pad, in Session (the mixer): the drums' patterns are the top row, pattern 1 = pad 13 (index 12). There a tap
+        // on the pattern that plays is a mute, so its two pattern steps wait until the tapped one really plays
+        // (`vms.slot`, at the bar): "the first pad again" then never lands on a pattern still playing
+        Step("tut_jam_new", listOf(m("vms.slot")), inputs = PAD, anchor = Anchor.pads(13, 14, 15)),
+        Step("tut_jam_first", listOf(m("vms.slot")), inputs = PAD, anchor = Anchor.pads(12)),
+        // done once the drums are back: the lesson never goes on with them switched off
+        Step("tut_jam_mute", listOf(m(VmsWatch.MUTE, VmsWatch.BACK)), inputs = PAD, anchor = Anchor.pads(12)),
+        // the drums' channel: knob 7, beside their row, in the knobs' first bank
+        Step("tut_jam_volume", listOf(m(VmsWatch.VOLUME)), inputs = PAD, anchor = Anchor.knob(6)),
         // the remote has no undo
         Step("tut_jam_undo", listOf(m("vms.undo")), say = VMS_SAY, inputs = setOf(Input.PAD, Input.PHONE),
             anchors = mapOf(Input.PAD to Anchor.button("stop"))),
@@ -204,12 +226,12 @@ object Lessons {
 
     val SYNTH_FIRST_SONG = Lesson("synth_first_song", SYNTH_PLACE, PAD, listOf(
         Step("tut_synth_drums", listOf(m("synth.note", "0", count = 3)), demo = mapOf(Input.PAD to Demo("pad", "0"))),
-        Step("tut_synth_keys_mode", listOf(m("pad.mode", "pad_s_keys")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
+        Step("tut_synth_keys_mode", listOf(m(PadWatch.MODE, "pad_s_keys")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
         Step("tut_synth_keys", listOf(m("synth.note", count = 3)), demo = mapOf(Input.PAD to Demo("pad", "0"))),
-        Step("tut_synth_session_mode", listOf(m("pad.mode", "pad_s_session")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
+        Step("tut_synth_session_mode", listOf(m(PadWatch.MODE, "pad_s_session")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
         // Session: columns = patterns A-D; the second column is pads 2, 6, 10, 14
         Step("tut_synth_pattern", listOf(m("synth.pattern")), anchor = Anchor.pads(13, 9, 5, 1)),
-        Step("tut_synth_mix_mode", listOf(m("pad.mode", "pad_s_mix")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
+        Step("tut_synth_mix_mode", listOf(m(PadWatch.MODE, "pad_s_mix")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
         // Mix: the second row from the bottom mutes parts 1-4
         Step("tut_synth_mute", listOf(m("synth.mute")), anchor = Anchor.pads(4, 5, 6, 7)),
         Step("tut_synth_knob", listOf(m("synth.knob")), anchor = Anchor.knob(0)),
@@ -218,9 +240,10 @@ object Lessons {
     val ALL: List<Lesson> = listOf(MENU, PAD_REMOTE, VMS_FIRST_BEAT, VMS_JAMMING, SYNTH_FIRST_SONG)
 
     val TIPS: List<Tip> = listOf(
-        Tip("vms_session", VMS_PLACE, "tut_tip_vms_session", 180_000, m("pad.mode", "pad_v_session"), PAD),
+        Tip("vms_session", VMS_PLACE, "tut_tip_vms_session", 180_000, m(PadWatch.MODE, "pad_v_session"), PAD),
+        Tip("vms_songs", VMS_PLACE, "tut_tip_vms_songs", 300_000, m(PadWatch.MODE, "pad_v_songs"), PAD),
         Tip("vms_jam", VMS_PLACE, "", 600_000, lesson = VMS_JAMMING.id, after = VMS_FIRST_BEAT.id),
-        Tip("synth_session", SYNTH_PLACE, "tut_tip_synth_session", 180_000, m("pad.mode", "pad_s_session"), PAD),
+        Tip("synth_session", SYNTH_PLACE, "tut_tip_synth_session", 180_000, m(PadWatch.MODE, "pad_s_session"), PAD),
         Tip("pad_volume", PAD_PLACE, "tut_tip_pad_volume", 120_000, m("pad.knob", "pad_r_volume"), PAD),
         // the pad's help (PD8): once it was opened anywhere, no place shows this again
         Tip("pad_help", PAD_PLACE, "tut_tip_pad_help", 90_000, m("pad.help"), PAD),

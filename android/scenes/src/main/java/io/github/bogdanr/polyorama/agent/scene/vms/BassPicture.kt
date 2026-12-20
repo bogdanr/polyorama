@@ -74,8 +74,9 @@ class BassPicture(private val c: VmsCanvas) {
     /** The pattern whose movements the handles show: a handle that has one wears a ring. */
     private var moving: BassPattern? = null
 
-    private fun handle(p: BassParam, x: Float, y: Float, horizontal: Boolean, span: Float, focus: BassParam?, set: BassSettings, name: String, w: Float, below: Boolean = false) =
-        c.handle(VmsFocus.bass(p), x, y, horizontal, span, p == focus, name, set.text(p), w, below, moving?.let { if (!it.hasMotion(p)) 0 else if (it.motionOn(p)) 1 else 2 } ?: 0)
+    private fun handle(p: BassParam, x: Float, y: Float, horizontal: Boolean, span: Float, focus: BassParam?, set: BassSettings, name: String, w: Float, below: Boolean = false,
+                       hintAt: Int = VmsCanvas.HINT_AUTO) =
+        c.handle(VmsFocus.bass(p), x, y, horizontal, span, p == focus, name, set.text(p), w, below, moving?.let { if (!it.hasMotion(p)) 0 else if (it.motionOn(p)) 1 else 2 } ?: 0, hintAt)
 
     private fun line(xa: Float, ya: Float, xb: Float, yb: Float, width: Float, color: Int) = c.line(xa, ya, xb, yb, width, color)
 
@@ -214,8 +215,9 @@ class BassPicture(private val c: VmsCanvas) {
         val per = (span / periods).toFloat() / 2                    // one wave of the saw, in design units
         waveHandle(set, focus, x0 - m.pad * 0.55f, cy[0], cy[1], w)
         octaveHandle(set, focus, x0 + (x1 - x0) * 0.6f, cy[0] + rowH * 0.47f, (x1 - x0) * 0.2f, w)
-        handle(BassParam.SUB, x0 + per * 0.6f, cy[2] - gainR * set.subLevel.toFloat() * live, false, rowH * 1.4f, focus, set, "Sub", w)
-        handle(BassParam.GLIDE, xs + (xe - xs) * 0.5f, h - m.pad * 0.6f, true, span * 0.4f, focus, set, "Glide", w)
+        // (a pad's rings: over the sub's wave, between it and the square's; beside Glide, which stands still)
+        handle(BassParam.SUB, x0 + per * 0.6f, cy[2] - gainR * set.subLevel.toFloat() * live, false, rowH * 1.4f, focus, set, "Sub", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.GLIDE, xs + (xe - xs) * 0.5f, h - m.pad * 0.6f, true, span * 0.4f, focus, set, "Glide", w, hintAt = VmsCanvas.HINT_SIDE)
     }
 
     /** Tall: the three oscillators above, the measured sum below. They are not joined: there is no room to do it well. */
@@ -235,20 +237,30 @@ class BassPicture(private val c: VmsCanvas) {
         val per = (right - left) / periods.toFloat() / 2
         waveHandle(set, focus, left - m.pad * 0.55f, cy[0], cy[1], w)
         octaveHandle(set, focus, left + (right - left) * 0.62f, cy[0] + rowH * 0.5f, (right - left) * 0.14f, w)
-        handle(BassParam.SUB, left + per * 0.6f, cy[2] - gainR * set.subLevel.toFloat() * live, false, rowH * 1.6f, focus, set, "Sub", w)
-        handle(BassParam.GLIDE, w * 0.72f, sumCy + sumAmp + m.text * 1.3f, true, w * 0.6f, focus, set, "Glide", w)
+        handle(BassParam.SUB, left + per * 0.6f, cy[2] - gainR * set.subLevel.toFloat() * live, false, rowH * 1.6f, focus, set, "Sub", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.GLIDE, w * 0.72f, sumCy + sumAmp + m.text * 1.3f, true, w * 0.6f, focus, set, "Glide", w, hintAt = VmsCanvas.HINT_SIDE)
     }
 
-    /** Wave is the balance of saw and square, so its handle travels between their two rows: up is all saw, down all square. */
+    /**
+     * Wave is the balance of saw and square, so its handle travels between their two rows: up is all saw, down all square.
+     * A pad's ring for it stands over the top of that way: the rows' names are on its left, the waves on its right.
+     */
     private fun waveHandle(set: BassSettings, focus: BassParam?, x: Float, ySaw: Float, ySquare: Float, w: Float) {
         if (focus == BassParam.WAVE) line(x, ySaw, x, ySquare, 2.5f, Design.DIM)
-        handle(BassParam.WAVE, x, ySquare + (ySaw - ySquare) * set[BassParam.WAVE].toFloat(), false, ySquare - ySaw, focus, set, "Wave", w)
+        handle(BassParam.WAVE, x, ySquare + (ySaw - ySquare) * set[BassParam.WAVE].toFloat(), false, ySquare - ySaw, focus, set, "Wave", w, hintAt = VmsCanvas.HINT_NONE)
+        c.hint(VmsFocus.bass(BassParam.WAVE), x, ySaw - c.hintOff)
     }
 
-    /** Octave has three places on a short line, so it can be dragged either way. */
+    /**
+     * Octave has three places on a short line, so it can be dragged either way. A pad's ring for it stands past the
+     * line's end, on the side the handle's name is not: over and under the line are the saw's and the square's waves.
+     */
     private fun octaveHandle(set: BassSettings, focus: BassParam?, ox: Float, oy: Float, step: Float, w: Float) {
         if (focus == BassParam.OCTAVE) { line(ox - step, oy, ox + step, oy, 2.5f, Design.DIM); for (k in -1..1) line(ox + k * step, oy - 6f, ox + k * step, oy + 6f, 2.5f, Design.DIM) }
-        handle(BassParam.OCTAVE, ox + step * set[BassParam.OCTAVE].toFloat(), oy, true, step * 2.4f, focus, set, "Octave", w)
+        val x = ox + step * set[BassParam.OCTAVE].toFloat()
+        handle(BassParam.OCTAVE, x, oy, true, step * 2.4f, focus, set, "Octave", w, hintAt = VmsCanvas.HINT_NONE)
+        val side = if (c.nameRight(x, w)) -1f else 1f
+        c.hint(VmsFocus.bass(BassParam.OCTAVE), ox + side * (step + c.hintOff), oy, side, 0f)
     }
 
     // ---- Envelope ----------------------------------------------------------------------------
@@ -261,11 +273,14 @@ class BassPicture(private val c: VmsCanvas) {
         val want = ZOOMS.first { it >= (down + r) * 1.05 || it == ZOOMS.last() }
         window = if (window <= 0 || dtNow == 0f) want else window + (want - window) * (1 - Math.exp(-dtNow / 0.09))
         val total = window
-        val x0 = m.pad; val x1 = w - m.pad
+        // (while a pad plays, the rings of its knobs stand over the envelope's handles: the picture leaves them room over
+        // an accent's peak, and Attack's a half ring's width on the left edge it hugs)
+        val head = c.hintReach
+        val x0 = m.pad + (if (c.hints != null) c.hintR else 0f); val x1 = w - m.pad
         val foot = m.text * 3.4f
-        val cy = (h - foot) * 0.5f
+        val cy = head + (h - foot - head) * 0.5f
         // One fixed scale: an accented note fills the height, a plain one reaches as far as it is quieter.
-        val full = (h - foot) * 0.48f
+        val full = (h - foot - head) * 0.48f
         val amp = full * (now.velocity / BassVoice.ACCENT).toFloat()
         fun x(ms: Double) = (x0 + (x1 - x0) * (ms / total).coerceIn(0.0, 1.0)).toFloat()
         // the engine's own curve: each stage rushes at first and lands exactly on its target at the end
@@ -315,9 +330,10 @@ class BassPicture(private val c: VmsCanvas) {
         line(x(down), gy - 7f, x(down), gy + 7f, 2.5f, Design.TEXT)
         label("Key held", x0, gy + m.text * 1.6f)
         label("${(want / 1000).toInt()} s", x1, gy + m.text * 1.6f, Design.DIM, VmsLabel.RIGHT)
-        handle(BassParam.ATTACK, x(a), cy - amp, true, w * 0.5f, focus, set, "Attack", w)
-        handle(BassParam.DECAY, x(minOf(a + d, down)), cy - amp * level(minOf(a + d, down) - 1e-6), true, w * 0.6f, focus, set, "Decay", w)
-        handle(BassParam.SUSTAIN, x((minOf(a + d, down) + down) / 2), cy - amp * s, false, amp, focus, set, "Sustain", w)
+        // (under these three is the note's body, beside Sustain its own line: their rings stand over the guide)
+        handle(BassParam.ATTACK, x(a), cy - amp, true, w * 0.5f, focus, set, "Attack", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.DECAY, x(minOf(a + d, down)), cy - amp * level(minOf(a + d, down) - 1e-6), true, w * 0.6f, focus, set, "Decay", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.SUSTAIN, x((minOf(a + d, down) + down) / 2), cy - amp * s, false, amp, focus, set, "Sustain", w, hintAt = VmsCanvas.HINT_ABOVE)
         handle(BassParam.RELEASE, x(down + r), cy, true, w * 0.6f, focus, set, "Release", w)
     }
 
@@ -334,6 +350,9 @@ class BassPicture(private val c: VmsCanvas) {
         // before and after: the same scale for both, so what the filter takes away shows
         val waveAmp: Float; val top: Float; val base: Float
         val driveX: Float; val driveY: Float
+        // where a pad's ring for Drive stands: the handle lies in the wave after the filter, where a ring would cover the
+        // wave, so the ring stands just outside that wave (wide: at its beginning, after its name; tall: over it)
+        val ringX: Float; val ringY: Float
         val drive = set[BassParam.DRIVE].toFloat()
         if (wide) {
             waveAmp = h * 0.115f
@@ -345,9 +364,11 @@ class BassPicture(private val c: VmsCanvas) {
             label("After", x1 - half, cy + m.text * 0.35f)
             if (focus == BassParam.DRIVE) { line(x1 - half + lab, cy - waveAmp, x1, cy - waveAmp, 2.5f, Design.DIM); line(x1 - half + lab, cy + waveAmp, x1, cy + waveAmp, 2.5f, Design.DIM) }
             wave(sig.out, periods, x1 - half + lab, x1, cy, waveAmp / 0.6f, waveAmp, col, 3.5f)
-            top = cy + waveAmp + m.text * 1.2f
+            // (while a pad plays: room over the curve for the rings of the handles that ride it)
+            top = cy + waveAmp + maxOf(m.text * 1.2f, c.hintReach)
             base = h - foot
             driveX = x1 - half * 0.4f; driveY = cy - waveAmp * (0.35f + 0.65f * drive)
+            ringX = x1 - half + lab - 4f * m.stroke - c.hintR; ringY = cy
         } else {
             waveAmp = h * 0.075f
             val beforeCy = h * 0.11f
@@ -358,8 +379,10 @@ class BassPicture(private val c: VmsCanvas) {
             if (focus == BassParam.DRIVE) { line(x0, afterCy - waveAmp, x1, afterCy - waveAmp, 2.5f, Design.DIM); line(x0, afterCy + waveAmp, x1, afterCy + waveAmp, 2.5f, Design.DIM) }
             wave(sig.out, periods, x0, x1, afterCy, waveAmp / 0.6f, waveAmp, col, 3.5f)
             top = h * 0.25f
-            base = h * 0.72f
+            // (while a pad plays: a little more room between the frequencies' names and the wave, for Drive's ring)
+            base = h * 0.72f - c.hintSlot * 0.25f
             driveX = w * 0.5f; driveY = afterCy - waveAmp * (0.35f + 0.65f * drive)
+            ringX = driveX; ringY = afterCy - waveAmp - 3f * m.stroke - c.hintR
         }
         // the spectrum: 28 bands as a block meter, the filter's curve over it
         val pitch = (x1 - x0) / Bands.N
@@ -381,10 +404,21 @@ class BassPicture(private val c: VmsCanvas) {
         for ((hz, text) in MARKS) { val mx = bx(hz); line(mx, base + 5f, mx, base + 12f, 2.5f, Design.DIM); label(text, mx, base + m.text * 2f, Design.DIM, VmsLabel.CENTRE, m.text * 0.92f) }
         // handles sit on the curve: cutoff on its slope, resonance on its peak, the envelope's reach on the faint curve
         val peak = rest * sqrt(maxOf(0.05, 1 - 1 / (2 * q * q)))
-        handle(BassParam.ENV_AMOUNT, bx(slope(fcStrike, q)).coerceAtMost(x1 - 6f), y(-12.0), true, w * 0.7f, focus, set, "Env amount", w)
-        handle(BassParam.CUTOFF, bx(slope(rest, q)).coerceIn(x0, x1 - 6f), y(-12.0), true, w * 0.9f, focus, set, "Cutoff", w, below = true)
-        handle(BassParam.RESONANCE, bx(peak).coerceIn(x0, x1), y(LowPass.db(peak, rest, q)), false, (base - top) * 0.8f, focus, set, "Resonance", w)
-        handle(BassParam.DRIVE, driveX, driveY, false, h * 0.25f, focus, set, "Drive", w)
+        // (a pad's rings stand over the curves: under them are the bands)
+        handle(BassParam.ENV_AMOUNT, bx(slope(fcStrike, q)).coerceAtMost(x1 - 6f), y(-12.0), true, w * 0.7f, focus, set, "Env amount", w, hintAt = VmsCanvas.HINT_ABOVE)
+        // Cutoff under a finger (pad layout plan VP7): a held note pressed harder lifts the filter over where Cutoff is
+        // set. The curve is already where the filter stands; the handle goes there too, as far as a handle can go, and
+        // a small mark stays where the setting rests.
+        if (set.pressure > 0) {
+            val lift = rest / set.cutoffNow()                                               // what a held note's own strength adds
+            val reach = BassParam.CUTOFF.value(BassParam.CUTOFF.norm(set.cutoffNow()))      // (no further than the handle's range)
+            val rx = bx(slope(set[BassParam.CUTOFF] * lift, q)).coerceIn(x0, x1 - 6f)
+            line(rx, y(-12.0) - 9f * m.stroke, rx, y(-12.0) + 9f * m.stroke, 3f, Design.LIT)
+            handle(BassParam.CUTOFF, bx(slope(reach * lift, q)).coerceIn(x0, x1 - 6f), y(-12.0), true, w * 0.9f, focus, set, "Cutoff", w, below = true)
+        } else handle(BassParam.CUTOFF, bx(slope(rest, q)).coerceIn(x0, x1 - 6f), y(-12.0), true, w * 0.9f, focus, set, "Cutoff", w, below = true)
+        handle(BassParam.RESONANCE, bx(peak).coerceIn(x0, x1), y(LowPass.db(peak, rest, q)), false, (base - top) * 0.8f, focus, set, "Resonance", w, hintAt = VmsCanvas.HINT_ABOVE)
+        handle(BassParam.DRIVE, driveX, driveY, false, h * 0.25f, focus, set, "Drive", w, hintAt = VmsCanvas.HINT_NONE)
+        c.hint(VmsFocus.bass(BassParam.DRIVE), ringX, ringY)
     }
 
     /** The frequency at which the filter has taken 12 dB off: the middle of its slope. */
@@ -413,6 +447,8 @@ class BassPicture(private val c: VmsCanvas) {
     private val rowNotes = IntArray(40)
     private var lanesShown = -1f
     private var gutter = -1f
+    /** How much of the room for the rings of a pad's knobs is there, at the lanes' right end: 0..1. */
+    private var ringGutter = -1f
 
     /**
      * The bass's pattern, as strings: one string for every pitch across the picture, sixteen steps along it. A note is
@@ -423,7 +459,8 @@ class BassPicture(private val c: VmsCanvas) {
      *
      * Below, a lane for every handle that has a movement: the movement as a line, the handle on it where the beat is.
      * A press on the lane or the handle switches the movement off (dim, the handle hollow) and on. With Record on, a
-     * mark beside the notes and beside each lane clears it when a press is held on it.
+     * mark beside the notes and beside each lane clears it when a press is held on it. While a pad plays, the ring of
+     * the knob that turns a lane's handle stands at the lane's right end (the handle itself rides the beat).
      */
     fun pattern(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, w: Float, h: Float) {
         val u = m.stroke
@@ -435,6 +472,8 @@ class BassPicture(private val c: VmsCanvas) {
         val lanes = PARAMS.filter { p.hasMotion(it) }
         lanesShown = ease(lanesShown, lanes.size.toFloat())
         gutter = ease(gutter, if (clock.recording) 1f else 0f)
+        ringGutter = ease(ringGutter, if (lanes.any { c.hinted(VmsFocus.bass(it)) }) 1f else 0f)
+        val ringRoom = ringGutter * (2 * c.hintR + 12f * u)
 
         // the strings: the scale's notes, and whatever other pitch the pattern (or the cursor) holds; highest on top
         var n = 0
@@ -450,7 +489,7 @@ class BassPicture(private val c: VmsCanvas) {
 
         val x0 = m.pad
         val gx0 = x0 + m.text * 5.4f
-        val gx1 = w - m.pad - gutter * m.text * 2.6f
+        val gx1 = w - m.pad - gutter * m.text * 2.6f - ringRoom
         val top = m.text * 1.0f
         val foot = m.text * 1.9f
         val laneH = (h * 0.11f).coerceIn(m.text * 2.0f, m.text * 3.2f)
@@ -580,14 +619,16 @@ class BassPicture(private val c: VmsCanvas) {
                 px = x; py = y
             }
             val hs = pos.toInt().coerceIn(0, STEPS - 1)
-            c.handle(VmsFocus.bass(q), maxOf(sx(hs) + (pos - hs).toFloat() * pitch, gx0 + 14f * u), yB - set.norm(q).toFloat() * lh, false, maxOf(lh, m.text * 8f), on, "", set.text(q), w, motion = if (playing) 1 else 2)
+            c.handle(VmsFocus.bass(q), maxOf(sx(hs) + (pos - hs).toFloat() * pitch, gx0 + 14f * u), yB - set.norm(q).toFloat() * lh, false, maxOf(lh, m.text * 8f), on, "", set.text(q), w, motion = if (playing) 1 else 2,
+                hintAt = VmsCanvas.HINT_NONE)
+            if (ringGutter > 0.5f) c.hint(VmsFocus.bass(q), gxEnd + 8f * u + c.hintR, yM, 1f, 0f)
             // a press anywhere on the lane or its name switches the movement off and on
             c.pressArea(q.ordinal, (x0 + gxEnd) / 2, yM, (gxEnd - x0) / 2, laneH / 2)
         }
 
         // with Record on: what can be cleared, and what Record does right now
         if (gutter > 0.5f) {
-            val xg = gx1 + m.text * 1.5f
+            val xg = gx1 + ringRoom + m.text * 1.5f
             for (id in vms.clearTargets()) {
                 val y = if (id == VmsInstrument.NOTES) top + m.text * 0.9f else { val i = lanes.indexOfFirst { it.ordinal == id }; if (i < 0 || lanesTop + (i + 1) * laneH > h - foot + 1f) continue; lanesTop + i * laneH + laneH / 2 }
                 cross(id, xg, y, focus == VmsFocus.Lane && vms.laneTarget == id, if (vms.clearing == id) vms.clearProgress else 0f)

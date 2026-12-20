@@ -212,6 +212,38 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
         }
     }
 
+    /**
+     * The angle of a place a knob names, [where] 0..1 (VMS-1's "Where", per instrument). Around the room, 0.5 is the
+     * front's centre, 0 and 1 are behind, a quarter and three quarters the left and the right. With only a pair of
+     * speakers there is nothing behind to turn through: 0 is the left speaker, 1 the right, as a pan knob.
+     */
+    fun azOf(where: Double): Double {
+        val w = where.coerceIn(0.0, 1.0)
+        if (mainsOn.size != 2) return (w - 0.5) * 360
+        val a = Pan.wrap(mainsOn[0].second); val b = Pan.wrap(mainsOn[1].second)
+        val left = minOf(a, b); val right = maxOf(a, b)
+        // (the pair's shorter side is its front: one at -30° and one at 30° pan through 0°, not round the back)
+        return if (right - left <= 180) left + (right - left) * w else Pan.wrap(right + (left + 360 - right) * w)
+    }
+
+    /**
+     * A mono sound at [az] that is [width] wide (VMS-1's "How wide"): 0 = a point there (as [addPanned]), 1 = every
+     * full-range speaker alike (the whole room), between them each speaker's share of both, so that the sound is as
+     * loud whatever its width (the shares add in power: a speaker that has both would otherwise play them twice).
+     */
+    fun addPlaced(src: FloatArray, n: Int, az: Double, width: Double, gain: Double) {
+        if (mainsOn.isEmpty()) return
+        val w = width.coerceIn(0.0, 1.0) * PI / 2
+        val point = cos(w) * cos(w); val all = sin(w) * sin(w) / mainsOn.size
+        Pan.gains(az, mainsOn, pan)
+        for ((c, _) in mainsOn) {
+            val g = (sqrt(point * pan[c.ordinal] * pan[c.ordinal] + all) * gain).toFloat()
+            if (g < 1e-5f) continue
+            val b = bus[c.ordinal]
+            for (i in 0 until n) b[i] += src[i] * g
+        }
+    }
+
     /** Straight into one channel (speaker tests). */
     fun addDirect(ch: Ch, src: FloatArray, n: Int, gain: Double) {
         val b = bus[ch.ordinal]

@@ -24,6 +24,9 @@ import io.github.bogdanr.polyorama.agent.scene.vms.VmsHandle
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsLabel
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsMetrics
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile
+import io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles
+import io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget
 import io.github.bogdanr.polyorama.agent.scene.vms.BassPicture
 import io.github.bogdanr.polyorama.core.vms.BassPattern
 import io.github.bogdanr.polyorama.core.vms.DrumEngine
@@ -70,6 +73,20 @@ class VmsActivity : Activity() {
     private lateinit var tempo: TextView
     private lateinit var words: Map<String, Int>
     private val machines = ArrayList<TextView>()
+    /** The Mix, beside the machines: every machine's volume (pad layout plan VP6). */
+    private var mix: TextView? = null
+    /** The walls' songs by place, as last asked of them: for the Songs picture while the phone plays the walls' instrument. */
+    @Volatile private var wallSongs: Array<VmsSongTile?>? = null
+    private var songsAt = 0L
+    /** Each place's song with what it is doing now, which the phone's own copy of the walls' instrument knows. */
+    private val tiles = object : VmsSongTiles {
+        override val page: Int get() = if (vms.padMode == VmsSurfaceTarget.Mode.SONGS.ordinal) vms.padBank.coerceIn(0, 1) else (vms.songPlace / 16).coerceIn(0, 1)
+        override fun tile(place: Int): VmsSongTile? {
+            val t = wallSongs?.getOrNull(place) ?: return null
+            val state = if (place == vms.songQueued) VmsSongTile.QUEUED else if (place == vms.songPlace) VmsSongTile.PLAYING else VmsSongTile.FULL
+            return if (state == t.state) t else VmsSongTile(t.name, t.colour, t.tempo, t.locked, state)
+        }
+    }
     private val tabs = ArrayList<TextView>()
     private val chips = ArrayList<TextView>()
     /** The picture each machine was last looked at, to come back to. */
@@ -106,7 +123,10 @@ class VmsActivity : Activity() {
             "High tom" to R.string.vms_high_tom, "Clap" to R.string.vms_clap, "Perc" to R.string.vms_perc, "Accent" to R.string.vms_accent,
             BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
-            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty)
+            VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
+            "Mix" to R.string.vms_mix, "Songs" to R.string.vms_songs, "Song" to R.string.vms_song, "Volume" to R.string.vms_volume,
+            "Where" to R.string.vms_where, "How wide" to R.string.vms_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
+            "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right)
         build()
     }
 
@@ -137,6 +157,10 @@ class VmsActivity : Activity() {
             }
             machines.add(t); bar.addView(t)
         }
+        mix = TextView(this).apply {
+            text = word("Mix"); textSize = 18f; typeface = light; setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { vms.show(VmsView.MIX) }
+        }.also { bar.addView(it) }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (wide) 10 else 8), 0, dp(8), 0) }
         for (i in 0 until 4) {
             val t = TextView(this).apply { textSize = 16f; typeface = light; setPadding(dp(8), dp(8), dp(10), dp(8)) }
@@ -165,6 +189,12 @@ class VmsActivity : Activity() {
         bar.addView(play, LinearLayout.LayoutParams(dp(46), dp(40)))
         bar.addView(record, LinearLayout.LayoutParams(dp(44), dp(40)))
         bar.addView(tempo)
+        // pad layout plan VP3: the walls' songs (a list: play one, copy, name, lock, the bin)
+        bar.addView(TextView(this).apply {
+            text = "♫"; textSize = 20f; typeface = light; gravity = Gravity.CENTER; setTextColor(Design.DIM)
+            contentDescription = getString(R.string.vms_songs)
+            setOnClickListener { VmsSongsDialog(this@VmsActivity).show() }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
         // SMC-PAD plan PD8: "?" starts VMS-1's first lesson on the walls (VMS-1 opens there if it is not on); the
         // phone's own touches then move it on, since the walls' instrument is what changes (room sound on)
         bar.addView(TextView(this).apply {
@@ -219,16 +249,19 @@ class VmsActivity : Activity() {
         val recording = v.clock.recording
         if (view != shownView) {
             val machine = view.machine
-            lastView[machine.ordinal] = view
-            machines.forEachIndexed { i, t -> t.setTextColor(if (i == machine.ordinal) colorOf(machine) else Design.DIM) }
-            val views = VmsView.of(machine)
+            // (the Mix and the Songs are no machine's: no machine is lit, and there are no pictures or handle names to pick from)
+            val own = view.own
+            if (own != null) lastView[own.ordinal] = view
+            machines.forEachIndexed { i, t -> t.setTextColor(if (i == own?.ordinal) colorOf(machine) else Design.DIM) }
+            mix?.setTextColor(if (view == VmsView.MIX) Design.TEXT else Design.DIM)
+            val views = if (own == null) emptyList() else VmsView.of(machine)
             tabs.forEachIndexed { i, t ->
                 if (i < views.size) {
                     t.visibility = View.VISIBLE; t.text = word(views[i].label); t.setTextColor(if (views[i] == view) Design.TEXT else Design.DIM)
                     t.setOnClickListener { vms.show(views[i]) }
                 } else t.visibility = View.GONE
             }
-            val handles = view.handles
+            val handles = if (own == null) emptyList() else view.handles
             chips.forEachIndexed { i, c ->
                 if (i < handles.size) { c.visibility = View.VISIBLE; c.text = word(handles[i].second); c.setOnClickListener { vms.focus(handles[i].first) } }
                 else c.visibility = View.INVISIBLE
@@ -238,7 +271,8 @@ class VmsActivity : Activity() {
             if (shownView?.machine != machine) { pads.layoutParams = pads.layoutParams.apply { height = padsHeight(machine) }; pads.reset() }
             shownFocus = null
         }
-        if (focus != shownFocus) view.handles.forEachIndexed { i, (f, _) -> chips[i].setTextColor(if (f == focus) Design.TEXT else Design.DIM) }
+        // (the Mix's handles have no names in the row: they are dragged on the picture)
+        if (focus != shownFocus && view.own != null) view.handles.forEachIndexed { i, (f, _) -> chips.getOrNull(i)?.setTextColor(if (f == focus) Design.TEXT else Design.DIM) }
         if (bpm != shownBpm) tempo.text = "$bpm"
         // "Phone", or "Walls": dim while the room's instrument is still being looked for
         val place = if (!engine.room) 0 else if (engine.linked) 2 else 1
@@ -252,6 +286,30 @@ class VmsActivity : Activity() {
         slotRow.check()
         if (recording != shownRecording) record.invalidate()
         shownView = view; shownFocus = focus; shownBpm = bpm; shownPlaying = playing; shownRecording = recording
+        songs(view)
+    }
+
+    /**
+     * The Songs picture's places. Playing the walls' instrument they are the walls' songs, asked of the paired wall now
+     * and then while the picture is on show; the phone's own instrument keeps one session, which the picture shows as
+     * its one song.
+     */
+    private fun songs(view: VmsView) {
+        if (!engine.room) { wallSongs = null; picture.songs = null; return }
+        picture.songs = if (wallSongs != null) tiles else null
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (view != VmsView.SONGS || now - songsAt < SONGS_MS) return
+        songsAt = now
+        Net.get("/api/vms/songs") { o ->
+            val list = o?.optJSONArray("songs") ?: return@get
+            val all = arrayOfNulls<VmsSongTile>(io.github.bogdanr.polyorama.core.vms.VmsSongs.PLACES)
+            for (i in 0 until list.length()) {
+                val e = list.getJSONObject(i)
+                val place = e.optInt("place", -1)
+                if (place in all.indices) all[place] = VmsSongTile(e.optString("name"), e.optInt("colour"), e.optInt("tempo"), e.optBoolean("locked"), VmsSongTile.FULL)
+            }
+            wallSongs = all
+        }
     }
 
     override fun onResume() {
@@ -600,6 +658,8 @@ class VmsActivity : Activity() {
     companion object {
         /** Start with the room's walls as the instrument, the phone as their control surface. */
         const val EXTRA_ROOM = "room"
+        /** How often the walls are asked for their songs while the Songs picture is on show. */
+        const val SONGS_MS = 2000L
         /** How near a finger must land to take a handle, in dp. */
         const val REACH = 44f
         /** The same for a clearing mark, which stands close to the last step. */

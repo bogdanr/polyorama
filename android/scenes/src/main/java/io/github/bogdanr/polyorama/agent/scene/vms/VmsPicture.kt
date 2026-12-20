@@ -13,6 +13,8 @@ class VmsPicture {
     private val c = VmsCanvas()
     private val bass = BassPicture(c)
     private val drums = DrumPicture(c)
+    private val mix = MixPicture(c)
+    private val songList = SongsPicture(c)
 
     val labels: List<VmsLabel> get() = c.labels
     val handles: List<VmsHandle> get() = c.handles
@@ -29,6 +31,24 @@ class VmsPicture {
     var words: (String) -> String
         get() = c.words
         set(v) { c.words = v }
+    /**
+     * What the knobs of the pad that plays the instrument turn (pad layout plan VP4): every handle drawn that one of
+     * them turns wears the knob's ring. The host sets it each frame; null = no pad plays.
+     */
+    var hints: VmsPadHints?
+        get() = c.hints
+        set(v) { c.hints = v }
+
+    /**
+     * The room's loudspeakers, for the Mix picture (pad layout plan VP6): with two or more it draws the room from above
+     * and each machine's Where (and, past two, How wide) handle. The host sets it; null = the room cannot place a sound.
+     */
+    var room: VmsRoom? = null
+    /**
+     * The songs, for the Songs picture (pad layout plan VP3): the page on show and the song on each place. The host
+     * sets it; null = this device keeps one session only, which the picture shows as "Song 1", playing.
+     */
+    var songs: VmsSongTiles? = null
 
     fun created() = c.created()
 
@@ -43,6 +63,7 @@ class VmsPicture {
              metrics: VmsMetrics, railX: Float = 0f, railY: Float = Float.NaN, railTall: Boolean = false,
              dim: Float = 1f, overlay: ((VmsCanvas) -> Unit)? = null) {
         c.begin(wPx, hPx, frameW, frameH, ox, oy, metrics)
+        c.bounds(w, h)
         lastRailX = railX; lastRailY = railY
         // (with several walls: this wall's own picture, and the cursor only while it is in it)
         val focus = vms.cursor
@@ -51,7 +72,10 @@ class VmsPicture {
             VmsView.VOICE -> drums.voice(vms.drums, now.drums, focus, w, h)
             VmsView.PATTERN -> drums.pattern(vms.drums, vms.clock, now.step, vms.gridRow, vms.gridStep, focus, w, h)
             VmsView.LINE -> bass.pattern(vms, now, focus, w, h)
-            else -> bass.draw(BassPicture.Station.values()[view.ordinal - VmsView.SOURCE.ordinal], vms.bass.signal, vms.bass.settings, (focus as? VmsFocus.Bass)?.param, now.bass, w, h, vms.bass.pattern)
+            VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER ->
+                bass.draw(BassPicture.Station.values()[view.ordinal - VmsView.SOURCE.ordinal], vms.bass.signal, vms.bass.settings, (focus as? VmsFocus.Bass)?.param, now.bass, w, h, vms.bass.pattern)
+            VmsView.MIX -> mix.draw(vms, now, focus, room, w, h)
+            VmsView.SONGS -> songList.draw(vms, songs, w, h)
         }
         grid = when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
         gridView = view
@@ -67,17 +91,21 @@ class VmsPicture {
      * eight pattern slots under its name; the transport (Play, Record, the beat's four dots, the tempo); and on the
      * right the pictures of the machine on show, the current one white and larger. The cursor reaches the slots and
      * the transport; on a slot, one hint line at the foot says what OK does there.
+     *
+     * The Mix and the Songs are no machine's (pad layout plan VP6, VP3): the right side then names that one picture
+     * alone; under the Mix, which is every machine's, both names wear their colours, under the Songs neither does.
      */
     private fun rail(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float, tall: Boolean, w: Float, h: Float) {
         val base = y + RAIL_ICON_TO_TEXT
         val shown = vms.shown
         for ((i, mc) in VmsMachine.values().withIndex()) {
             val mx = RAIL_SAFE + i * RAIL_MACHINE
-            c.label(mc.label, mx, base, if (mc == shown.machine) colorOf(mc) else Design.DIM, VmsLabel.LEFT, c.m.text)
+            val lit = when (shown) { VmsView.MIX -> true; VmsView.SONGS -> false; else -> mc == shown.own }
+            c.label(mc.label, mx, base, if (lit) colorOf(mc) else Design.DIM, VmsLabel.LEFT, c.m.text)
             slots(vms, mc, mx, base + SLOT_DROP, focus)
         }
         transport(vms, now, focus, x, y)
-        val views = VmsView.of(shown.machine)
+        val views = shown.own?.let { VmsView.of(it) } ?: listOf(shown)
         var vx = w - RAIL_SAFE
         val line = if (tall) base + RAIL_LINE2 else base
         val slot = if (views.size > 3) RAIL_VIEW_NARROW else RAIL_VIEW
@@ -111,16 +139,7 @@ class VmsPicture {
         val left = vms.barLeft().toFloat()
         for (k in 0 until DrumEngine.SLOTS) {
             val cx = x0 + SLOT_CELL / 2 + k * SLOT_PITCH
-            when (vms.slotState(m, k)) {
-                VmsInstrument.SLOT_EMPTY -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, Design.FAINT, 3f)
-                VmsInstrument.SLOT_FULL -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, Design.DIM)
-                VmsInstrument.SLOT_PLAYING -> c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, col)
-                VmsInstrument.SLOT_QUEUED -> {
-                    c.rects.box(cx, y, SLOT_CELL, SLOT_CELL, 2f, col, 3f)
-                    val inner = (SLOT_CELL - 6f) * (1f - left)
-                    if (inner > 1f) c.rects.box(cx, y, inner, inner, 1f, col)
-                }
-            }
+            c.slot(vms.slotState(m, k), cx, y, SLOT_CELL, col, left)
             val cell = m.ordinal * DrumEngine.SLOTS + k
             if (focus == VmsFocus.Slot && vms.slotCell == cell) {
                 val clearing = vms.clearing == VmsInstrument.SLOT_MARK + cell
@@ -143,7 +162,11 @@ class VmsPicture {
         }
     }
 
-    /** Play as a triangle (bright while playing), Record as a disc (lit while on), the beat as four dots, the tempo as a number. */
+    /**
+     * Play as a triangle (bright while playing), Record as a disc (lit while on), the beat as four dots (the one the
+     * beat is on in the colour of the machine on show; white under the Mix and the Songs, which are no machine's), the
+     * tempo as a number.
+     */
     private fun transport(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float) {
         val u = c.m.stroke
         val s = 11f * u
@@ -158,7 +181,8 @@ class VmsPicture {
         if (vms.clock.recording) c.rects.disc(rx, y, s * 0.9f, Design.ALERT) else c.rects.ring(rx, y, s * 0.9f, 3f * u, if (rec) Design.LIT else Design.DIM)
         if (rec) c.rects.ring(rx, y, s * 2.1f, 3f * u, Design.BRIGHT)
         val beat = if (now.step >= 0) (now.step.toLong() / 4 % 4).toInt() else -1
-        for (b in 0..3) c.rects.disc(x + s * 7.2f + b * s * 1.5f, y, 3.2f * u, if (b == beat) Design.accent(if (vms.shown.machine == VmsMachine.DRUMS) 1 else 0) else Design.FAINT)
+        val beatColor = vms.shown.own?.let { colorOf(it) } ?: Design.TEXT
+        for (b in 0..3) c.rects.disc(x + s * 7.2f + b * s * 1.5f, y, 3.2f * u, if (b == beat) beatColor else Design.FAINT)
         c.label("${vms.clock.bpm.toInt()}", x + s * 13.2f, y + c.m.text * 0.36f, if (on || rec) Design.TEXT else Design.DIM)
     }
 

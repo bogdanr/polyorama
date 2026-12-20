@@ -232,6 +232,42 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tutorial.jso
     TUTORIAL = json.load(f)
 
 
+def fresh_songs():
+    """VMS-1's songs as a wall answers GET /api/vms/songs (pad layout plan VP3): two of a family and one more, one binned."""
+    song = lambda place, i, name, colour, tempo, state='full', locked=False: {
+        'place': place, 'id': i, 'name': name, 'colour': colour, 'tempo': tempo, 'locked': locked, 'modified': 1766260000000 + i, 'state': state}
+    return {'running': True, 'place': 0, 'id': 1, 'queued': -1, 'places': 32, 'problems': [],
+            'songs': [song(0, 1, 'Song 1', 0, 120, 'playing'), song(1, 7001, 'Song 1 b', 0, 120), song(5, 7002, 'Slow one', 1, 92, locked=True)],
+            'bin': [{'id': 7003, 'name': 'Song 2', 'colour': 2, 'at': 1766000000000}]}
+
+
+def songs_post(params):
+    """POST /api/vms/songs?do=…: what the wall does, on the pretend songs."""
+    d = Unit.songs; what = params.get('do'); at = lambda place: next((x for x in d['songs'] if x['place'] == place), None)
+    num = lambda k: int(params[k]) if params.get(k, '').lstrip('-').isdigit() else None
+    free = lambda: num('to') if num('to') is not None else next(i for i in range(32) if not at(i))
+    s = at(num('place')) if num('place') is not None else None
+    if what == 'load' and s:
+        for x in d['songs']: x['state'] = 'full'
+        s['state'] = 'playing'; d['place'] = s['place']; d['id'] = s['id']
+    elif what == 'rename' and s and params.get('name'): s['name'] = params['name']
+    elif what == 'lock' and s: s['locked'] = params.get('on') != '0'
+    elif what == 'copy' and s: d['songs'].append(dict(s, place=free(), id=8000 + len(d['songs']), name=s['name'] + ' c', state='full'))
+    elif what == 'new':
+        for x in d['songs']: x['state'] = 'full'
+        d['songs'].append({'place': free(), 'id': 9000 + len(d['songs']), 'name': 'Song 3', 'colour': 2, 'tempo': 120, 'locked': False, 'modified': 0, 'state': 'playing'})
+    elif what == 'bin' and s:
+        if s['state'] == 'playing': return {'error': 'the song that plays cannot be binned'}, 409
+        d['songs'].remove(s); d['bin'].append({'id': s['id'], 'name': s['name'], 'colour': s['colour'], 'at': 1766260000000})
+    elif what == 'restore':
+        b = next((x for x in d['bin'] if str(x['id']) == params.get('id')), None)
+        if not b: return {'error': 'the bin has no such song'}, 409
+        d['bin'].remove(b); d['songs'].append({'place': free(), 'id': b['id'], 'name': b['name'], 'colour': b['colour'], 'tempo': 120, 'locked': False, 'modified': 0, 'state': 'full'})
+    elif what == 'back': pass
+    else: return {'error': 'do=load|copy|new|back|bin|restore|rename|lock|move|import'}, 400
+    return {'ok': True}, 200
+
+
 def fresh_tutorial():
     lessons = json.loads(json.dumps(TUTORIAL['lessons']))
     for l in lessons:
@@ -424,6 +460,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
         if p == '/api/assistant': return self._json(assistant_json())
         if p == '/api/tutorial': return self._json({'enabled': True, 'showing': Unit.tutorial['showing'], 'lessons': Unit.tutorial['lessons']})
         if p == '/api/tutorial/sheets': return self._json({'profile': TUTORIAL['profile'], 'sheets': TUTORIAL['sheets']})
+        if p == '/api/vms/songs': return self._json(Unit.songs)
         if p in self.state:
             return self._json(self.state[p])
         if p == '/api/room/plan':
@@ -461,6 +498,9 @@ class Unit(http.server.BaseHTTPRequestHandler):
                 add, remove = params.get('app_add', ''), params.get('app_remove', '')
                 a['own'][unit] = [x for x in a['own'].get(unit, []) if x not in (add, remove)] + ([add] if add else [])
             return self._json({'ok': True})
+        if p == '/api/vms/songs':
+            out, code = songs_post({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()})
+            return self._json(out, code)
         if p.startswith('/api/tutorial/'):
             params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
             if p == '/api/tutorial/reset': return self._json({'ok': True})
@@ -709,6 +749,7 @@ Unit.apps = fresh_apps()
 Unit.conn = fresh_conn()
 Unit.midi = fresh_midi()
 Unit.tutorial = fresh_tutorial()
+Unit.songs = fresh_songs()
 Unit.posts = []
 Unit.post_paths = []   # as asked, with the /api/u/<unit> of a relayed call
 Unit.requests = []

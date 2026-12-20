@@ -40,7 +40,7 @@ class PadTargets(private val svc: AgentService) {
         targets.perDevice(SurfaceTargets.Front.VMS) { _ ->
             io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget({
                 io.github.bogdanr.polyorama.agent.vms.VmsHost.let { if (it.active) it.vms else null }
-            }) { System.currentTimeMillis() }
+            }, { io.github.bogdanr.polyorama.agent.vms.VmsHost.speakers() }) { System.currentTimeMillis() }
         }
     }
 

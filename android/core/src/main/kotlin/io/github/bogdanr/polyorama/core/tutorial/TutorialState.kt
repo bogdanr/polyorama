@@ -95,7 +95,7 @@ class TutorialState(val lessons: List<Lesson> = Lessons.ALL, val coach: Coach = 
 
     /**
      * Someone is in [place] with [input] (called on each change, and as often as wanted). The first time for a lesson
-     * there and that input, it is offered; [caps] = what the place has (`walls`, `fav`, `vms.playing`).
+     * there and that input, it is offered; [caps] = what the place has (`walls`, `fav`, `vms.playing`, [PadWatch.CAP_SECOND]).
      */
     fun arrive(place: String, input: Input, caps: Set<String>, now: Long) {
         if (place != this.place || input != placeInput) { this.place = place; placeInput = input; placeSince = now }

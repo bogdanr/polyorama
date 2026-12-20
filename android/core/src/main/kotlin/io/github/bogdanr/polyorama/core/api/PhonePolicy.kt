@@ -31,6 +31,8 @@ object PhonePolicy {
         "/api/entity",
         // Lessons (SMC-PAD plan PD8): the VMS-1 screen's "?" asks what there is.
         "/api/tutorial", "/api/tutorial/sheets",
+        // VMS-1's songs (pad layout plan VP3): the list on the phone's VMS-1 screen, and a song's file to keep.
+        "/api/vms/songs", "/api/vms/songs/file",
     )
 
     /**
@@ -43,7 +45,7 @@ object PhonePolicy {
     /** Writes a phone may make: content, apps, media, the lamp, the remote. Never the room. */
     val WRITES: Set<String> = setOf(
         "/api/instrument", "/api/instrument/preview", "/api/instrument/tests", "/api/remote/key", "/api/remote/target",
-        "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step", "/api/vms/join", "/api/tutorial/start",
+        "/api/catalog/start", "/api/catalog/stop", "/api/catalog/step", "/api/vms/join", "/api/vms/songs", "/api/tutorial/start",
         "/api/apps/launch", "/api/apps/close", "/api/apps/move", "/api/media",
         "/api/scene", "/api/scene/trial", "/api/light", "/api/light/shape",
         "/api/power", "/api/identify", "/api/audio", "/api/volume",
