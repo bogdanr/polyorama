@@ -434,7 +434,7 @@ class VmsPadHud {
         private const val NAME_MIN = 104f
         private const val NAME_MAX = 232f
         /** A knob's name and value stay this long after it last moved. */
-        const val KNOB_MS = 1500L
+        const val KNOB_MS = 2500L
         /** The knobs' second bank: amber, as the SMC-PAD's own KNOB BANK button lights (owner 2026-12-20: "I'd keep orange"). */
         val KNOBS_2 = Design.accent(1)
 

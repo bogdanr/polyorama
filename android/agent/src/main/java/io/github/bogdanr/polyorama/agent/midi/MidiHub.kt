@@ -740,6 +740,13 @@ class MidiHub(private val svc: AgentService) {
                     ?: return Out(409, Json.of("error" to "no config read yet"))
                 Out(200, Json.of("hex" to hex))
             }
+            // Debug: which bank of records lights the pads on show (SmcPadLights.probeAsk)
+            m == "POST" && p == "/api/midi/lights/probe" -> {
+                if (!mayInject) return Out(403, Json.of("error" to "debug builds or cluster members only"))
+                lights.probeAsk = if (q["off"] == "1") SmcPadLights.PROBE_OFF else (q["preset"]?.toIntOrNull()?.minus(1) ?: -1)
+                lights.probeTick++
+                Out(200, Json.of("ok" to true))
+            }
             m == "POST" && p == "/api/midi/send" -> {
                 if (!mayInject) return Out(403, Json.of("error" to "debug builds or cluster members only"))
                 val bytes = MidiMsg.parseHex(q["hex"].orEmpty()) ?: return Out(400, Json.of("error" to "hex: whole bytes, e.g. B0 1B 7F"))

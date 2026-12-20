@@ -181,7 +181,7 @@ class VmsSurfaceTargetTest {
         vms.voice(DrumVoice.SNARE)
         assertEquals(SurfaceView.Level.OFF, view().pads[stepPad(0)].level)
         tap(stepPad(4), bank = 1)
-        assertEquals(127, p.level(DrumVoice.SNARE, 4)); assertEquals(0, p.level(DrumVoice.KICK, 4))
+        assertEquals(100, p.level(DrumVoice.SNARE, 4)); assertEquals(0, p.level(DrumVoice.KICK, 4))
         // the walls that follow get every edit through the one door
         val other = VmsInstrument(Fake()).also { it.init() }
         for (o in ops) other.perform(o[0], o[1], o[2], 0.0)

@@ -97,7 +97,7 @@ class VmsLessonTest {
         assertEquals(2, tut.view(now)!!.step); assertEquals(8, tut.view(now)!!.steps)
         for (p in pads()) tap(p)
         // each tap wrote a step of the kick, as hard as it was tapped, and took none away
-        for (st in 0 until 16) assertEquals(if (st in listOf(1, 5, 9, 13)) 127 else before[st], vms.drums.pattern.level(kick, st), "the kick's step ${st + 1}")
+        for (st in 0 until 16) assertEquals(if (st in listOf(1, 5, 9, 13)) 100 else before[st], vms.drums.pattern.level(kick, st), "the kick's step ${st + 1}")
         assertEquals("tut_vms_bass_mode", text())
         button("next")
         assertEquals(1, s.bank, "the pads still write: the bass's steps")

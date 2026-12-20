@@ -200,7 +200,11 @@ class VmsSurfaceTarget(
         val voice = v.drums.voice
         val silent = v.drums.pattern.level(voice, s) == 0
         steps.remove(s); steps[s] = Held(voice.ordinal, silent)
-        if (silent) v.step(voice, s, velocity)
+        if (silent) {
+            v.step(voice, s, velocity)
+            // which of the three it was written as, said in words (a light's brightness alone is hard to tell)
+            say(when (v.drums.tier(voice, s)) { 1 -> "pad_v_step_soft"; 3 -> "pad_v_step_hard"; else -> "pad_v_step_plain" })
+        }
     }
 
     /**
@@ -652,7 +656,7 @@ class VmsSurfaceTarget(
         const val TRUST_MS = 1500L
         /** The mode's picture comes back this long after a knob last moved. */
         const val HOME_MS = 3000L
-        const val FLASH_MS = 2000L
+        const val FLASH_MS = 3500L
         /** A voice's on/off pad flashes this long on each of its hits. */
         const val FLASH_HIT_MS = 110L
         /** Rec held this long clears the picked voice or the bass line. */

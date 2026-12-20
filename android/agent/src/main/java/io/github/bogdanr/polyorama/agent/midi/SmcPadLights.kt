@@ -58,6 +58,14 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
     /** The last config a session read (for the probe's dump), and which session holds it. */
     @Volatile private var lastConfig: SmcPadProtocol.Config? = null
 
+    /**
+     * A look at which of the pad's eight banks of records a bank on show is lit from (debug, `POST
+     * /api/midi/lights/probe`): [PROBE_COLOURS], one a bank, are written over every pad record of preset [probeAsk]
+     * (0-7; -1 = the preset the pad is on) and the usual painting waits; [PROBE_OFF] = back to the usual painting.
+     */
+    @Volatile var probeAsk = PROBE_OFF
+    @Volatile var probeTick = 0
+
     /** [n] bytes of the pad's config from [from] as last read, hex; null when none was read. */
     fun configHex(from: Int, n: Int): String? {
         val c = lastConfig ?: return null
@@ -481,13 +489,16 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
             // record's place in its bank is the pad's (pad 1 first)
             for (e in p.pads) {
                 if (e.slot >= 16) continue
-                // PAD BANK's B is the sixteen records after A's: the factory pair is 2 and 3, and a pad moved by OCTAVE
-                // (A on 5, owner's pad 2026-12-20) showed its own white on B while ours went to bank 3's records
-                for ((bank, idx) in listOf(0 to bankA, 1 to SmcPadProtocol.bankB(bankA))) {
+                // PAD BANK's B is lit from another bank's records than the one whose notes it sends when the pad was
+                // moved by OCTAVE (SmcPadProtocol.bankBLights: seen on the owner's pad with every bank in a colour of its own)
+                for ((bank, idx) in listOf(0 to bankA, 1 to SmcPadProtocol.bankBLights(bankA))) {
                     val slot = bank * 16 + e.slot
                     address[slot] = SmcPadProtocol.bankPadAddress(idx, e.slot, preset)
                     originals[slot] = config.colourAt(address[slot]) ?: -1
                 }
+                // (magenta or violet, said as one word: the last bank takes B's colours too while that is not settled)
+                val also = SmcPadProtocol.bankBLightsToo(bankA)
+                addressToo[e.slot] = if (also < 0) -1 else SmcPadProtocol.bankPadAddress(also, e.slot, preset)
             }
         }
 
@@ -551,6 +562,12 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         }
 
         private var lastWant = 0L
+        private var probeSeen = 0
+        private var probeOn = false
+        private val probing = ArrayList<IntArray>()
+        /** Where B's sixteen colours go as well ([SmcPadProtocol.bankBLightsToo]; -1 = nowhere), and what is still to be sent there. */
+        private val addressToo = IntArray(16) { -1 }
+        private val too = ArrayList<IntArray>()
 
         /**
          * The preset, and the bank (0-7) bank A's lights are painted on. The pad lights a pad from the record of the preset
@@ -632,12 +649,34 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
             if (phase == Phase.RUNNING) followShown()
             if (link.busy()) return
             if (buttons(now, d)) return
+            if (probeSeen != probeTick) {
+                probeSeen = probeTick; probing.clear()
+                if (probeAsk == PROBE_OFF) { painter.forget(); onPad.clear(); probeOn = false }
+                else {
+                    probeOn = true
+                    val pr = if (probeAsk in 0..7) probeAsk else preset
+                    for (bank in 0..7) for (slot in 0..15) probing.add(intArrayOf(SmcPadProtocol.bankPadAddress(bank, slot, pr), PROBE_COLOURS[bank]))
+                    AgentLog.add("pad lights: $key probe: every bank of preset ${pr + 1} in its own colour")
+                }
+            }
+            if (probeOn) {
+                val p = probing.firstOrNull() ?: return
+                if (send(SmcPadProtocol.colour(p[0], p[1] shr 16 and 0xFF, p[1] shr 8 and 0xFF, p[1] and 0xFF))) { probing.removeAt(0); writes++; if (probing.isEmpty()) AgentLog.add("pad lights: $key probe written") }
+                return
+            }
             for (s in painter.take(now, shownBank(d))) {
                 val a = address[s]
                 val rgb = painter.wanted(s)
                 if (a < 0 || rgb < 0) { painter.sent(s, rgb); continue }
                 if (!send(SmcPadProtocol.colour(a, rgb shr 16 and 0xFF, rgb shr 8 and 0xFF, rgb and 0xFF))) break
                 painter.sent(s, rgb); onPad[a] = rgb; writes++
+                if (s >= 16 && addressToo[s - 16] >= 0) { too.removeAll { it[0] == addressToo[s - 16] }; too.add(intArrayOf(addressToo[s - 16], rgb)) }
+            }
+            // B's colours once more, on the other bank it may be lit from: when the link has room
+            while (too.isNotEmpty() && !link.busy()) {
+                val t = too[0]
+                if (!send(SmcPadProtocol.colour(t[0], t[1] shr 16 and 0xFF, t[1] shr 8 and 0xFF, t[1] and 0xFF))) break
+                too.removeAt(0); writes++
             }
             if (paintFrom > 0 && painter.pending() == 0) {
                 AgentLog.add("pad lights: $key painted ${writes - paintWrites} in ${now - paintFrom} ms")
@@ -838,6 +877,9 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** The look past the status block: how often, and how many bytes after its twelve. */
         const val BEYOND_MS = 2000L
         const val BEYOND_LEN = 20
+        const val PROBE_OFF = -2
+        /** Bank 1 to 8: red, green, blue, yellow, magenta, cyan, orange, violet. */
+        val PROBE_COLOURS = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0xFF3000, 0x6000FF)
         /** Nothing from the pad this long while lit: connect again. */
         const val LOST_MS = 10_000L
         const val OPEN_MS = 15_000L

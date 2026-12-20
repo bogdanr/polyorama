@@ -3346,6 +3346,9 @@
     <string name="pad_v_bank_b">bank B</string>
     <string name="pad_v_bass">Bass</string>
     <string name="pad_v_songs">Songs</string>
+    <string name="pad_v_step_soft">Step written: soft</string>
+    <string name="pad_v_step_plain">Step written: normal</string>
+    <string name="pad_v_step_hard">Step written: hard</string>
     <string name="vms_song">Song</string>
     <string name="vms_mix">Mix</string>
     <string name="vms_mix_full">full</string>

@@ -69,8 +69,14 @@ object SmcPadProtocol {
     /** The factory PAD BANK pair: A = notes 36-51 (bank 2), B = 52-67 (bank 3). */
     const val BANK_A = 2
     const val BANK_B = 3
-    /** Where PAD BANK's B records are when A's are on bank [a] (0-7): the next sixteen; the last bank has none after it. */
-    fun bankB(a: Int): Int = if (a in 0..6) a + 1 else BANK_B
+    /**
+     * The bank whose records light the pads while PAD BANK shows B, when A's are on bank [a] (0-7). On the factory pair
+     * it is B's own (3). On the owner's pad moved up by OCTAVE (A on bank 6 of 8, 2026-12-20), with every bank painted
+     * a colour of its own, B showed the fifth bank's ("mov": magenta) while it still sent bank 3's notes: the bank
+     * under A's. [bankBLightsToo]: the last bank (violet) was the other colour that word could mean.
+     */
+    fun bankBLights(a: Int): Int = if (a == BANK_A || a !in 1..7) BANK_B else a - 1
+    fun bankBLightsToo(a: Int): Int = if (a == BANK_A || a !in 1..6 || bankBLights(a) == 7) -1 else 7
 
     const val SERVICE = "0000ae40-0000-1000-8000-00805f9b34fb"
     const val WRITE_CHAR = "0000ae41-0000-1000-8000-00805f9b34fb"

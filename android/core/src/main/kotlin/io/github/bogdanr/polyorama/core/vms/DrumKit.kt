@@ -183,9 +183,13 @@ class DrumPattern {
         fun written(velocity: Int): Int = if (velocity <= 0) HIT_LEVEL else levelOf(tier(velocity, pad = true))
         /** A soft step: half a plain hit. With [HIT_LEVEL] and [ACCENT_LEVEL], the three a pad writes (owner 2026-12-20: "3 loudness levels depending on how hard someone presses"). */
         const val SOFT_LEVEL = 50
-        /** A pad struck softer than this writes a soft step; from [PAD_HARD] on a hard one. (The owner's ordinary taps measured 71 to 102.) */
-        const val PAD_SOFT = 68
-        const val PAD_HARD = 98
+        /**
+         * A pad struck softer than this writes a soft step; from [PAD_HARD] on a hard one. The SMC-PAD's lightest touch
+         * already says about 70 (owner 2026-12-20: "when I press as softly as I can it says at least 70"), and his
+         * ordinary taps measured 71 to 102: the three share what is left above that.
+         */
+        const val PAD_SOFT = 84
+        const val PAD_HARD = 106
         /**
          * Which of the three a velocity is: 0 = silent, 1 = soft, 2 = a plain hit, 3 = hard. [pad]: as a pad's strike is
          * judged when it writes a step; else as a step's stored level reads (anything from
