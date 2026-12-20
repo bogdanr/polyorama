@@ -254,17 +254,47 @@ class TypingProgressTest {
             'j' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(53, 8, 1400, 50),
             'd' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 700, 49),
             'k' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 1250, 49)), 1000)
+        // Since 2026-12-20 1.3 s is fast enough for single letters (bar: 2 × the goal, 1.3 × his median): only J's
+        // accuracy holds him back.
         val pr = st.progress().associateBy { it.key }
-        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.FASTER, pr.getValue('f').need)
+        assertEquals(1657.5, st.barMs(), 1e-9)
+        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.NONE, pr.getValue('f').need)
         assertEquals(1f, pr.getValue('d').frac)                              // owned
         assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.NONE, pr.getValue('d').need)
-        assertTrue(pr.getValue('j').frac < 1f)
-        assertTrue(pr.values.filter { it.key != 'd' }.all { it.frac in 0.5f..0.97f }, pr.toString())
+        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.CAREFUL, pr.getValue('j').need)
+        assertTrue(pr.getValue('j').frac in 0.5f..0.97f, pr.toString())
         // Closed games and the keys they open at.
         assertEquals(listOf(Game.METEOR, Game.HACK, Game.FREE, Game.STORY, Game.RACE), Ladder.closed(4))
         assertEquals(listOf(Game.STORY, Game.RACE), Ladder.closed(8))
         assertEquals(emptyList(), Ladder.closed(Ladder.STORY_AT))
         assertEquals(8, Ladder.opensAt(Game.METEOR))
         ks.hashCode()
+    }
+
+    private fun k(hits: Int, misses: Int, ms: Long) = io.github.bogdanr.polyorama.core.learn.typing.KeySum(hits, misses, ms, hits - 1)
+
+    @Test fun theChildrenMoveOnWhenAccurateNotWhenAsFastAsText() {
+        // A child after 750 presses of f j d k: 92-96 % right, 1.1-1.9 s a key, goal 1.0 s. Now: S opens.
+        val older = TypingState()
+        run(older, mapOf('f' to k(176, 7, 1502), 'j' to k(193, 16, 1509), 'd' to k(210, 18, 1907), 'k' to k(173, 11, 1127)), 1000)
+        assertEquals(Ladder.START, older.known)
+        run(older, mapOf('f' to k(20, 1, 1500), 'j' to k(20, 1, 1500), 'd' to k(20, 1, 1900), 'k' to k(20, 1, 1100)), 2000)
+        assertEquals(Ladder.START + 1, older.known, older.progress().toString())
+        // a child (goal 1.5 s): D right only 76 %, K 82 %: accuracy first, he stays on the home keys.
+        val younger = TypingState()
+        val rk = mapOf('f' to k(86, 13, 1564), 'j' to k(116, 7, 1929), 'd' to k(123, 40, 1404), 'k' to k(107, 24, 1414))
+        run(younger, rk, 1000, 1500); run(younger, rk, 2000, 1500)
+        assertEquals(Ladder.START, younger.known)
+        assertEquals(io.github.bogdanr.polyorama.core.learn.typing.Need.CAREFUL, younger.progress().first { it.key == 'd' }.need)
+        // A key far behind the others is held back even under the age's bar (no lagging key).
+        val lag = TypingState()
+        val lk = mapOf('f' to k(30, 0, 800), 'j' to k(30, 0, 800), 'd' to k(30, 0, 800), 'k' to k(30, 0, 1900))
+        run(lag, lk, 1000); run(lag, lk, 2000)
+        assertEquals(Ladder.START, lag.known)
+        // Practice is enough too: 150 right presses, 85 % right, whatever the speed.
+        val slow = TypingState()
+        val sk = mapOf('f' to k(160, 20, 3500), 'j' to k(160, 20, 3500), 'd' to k(160, 20, 3500), 'k' to k(160, 20, 3500))
+        run(slow, sk, 1000); run(slow, sk, 2000)
+        assertEquals(Ladder.START + 1, slow.known)
     }
 }

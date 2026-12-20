@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-20
+- en: Typing: a new key opens once the others are typed accurately, at a child's own pace (no longer at a text speed in the letters game)
+  ro: Tastez: o tastă nouă se deschide când celelalte sunt scrise corect, în ritmul copilului (nu mai e cerută viteza de text în jocul cu litere)
+
 ## 2026-12-19
 - en: During a film, the other projectors stay dark after an update or a restart, and the remote's volume no longer turns them on
   ro: În timpul unui film, celelalte proiectoare rămân stinse după o actualizare sau o repornire, iar volumul de pe telecomandă nu le mai aprinde

@@ -81,10 +81,21 @@ object Ladder {
     const val START = 4
     /** Presses before a key's numbers mean anything. */
     const val SEEN_MIN = 12
-    /** Recent accuracy a confident key needs. */
-    const val ACC_MIN = 0.93
-    /** The moving averages weigh the last ~15 presses. */
-    const val ALPHA = 1.0 / 15
+    /** Recent accuracy a confident key needs (accuracy first, owner 2026-12-20: 0.93 held both children on f j d k). */
+    const val ACC_MIN = 0.90
+    /** The moving averages weigh the last ~30 presses (steadier than 15: one slip moved a key across the line). */
+    const val ALPHA = 1.0 / 30
+    /**
+     * Speed for a new key (owner 2026-12-20, after 750 presses of f j d k): the goal per key is a text speed, and single
+     * letters are typed much slower than words (Salthouse 1986), so a key is fast enough at [SLOW_FACTOR] × the goal
+     * (clasa 3-4: 2 s, 0-2: 3 s) if it is not lagging behind the person's other keys ([PEER_FACTOR] × their median).
+     * The goal stays the aim of the word games.
+     */
+    const val SLOW_FACTOR = 2.0
+    const val PEER_FACTOR = 1.3
+    /** Practice is enough too: this many right presses at [PRACTICE_ACC] own a key whatever its speed (speed comes with words). */
+    const val PRACTICE_HITS = 150
+    const val PRACTICE_ACC = 0.85
     const val METEOR_AT = 8
     const val STORY_AT = 20
 
@@ -175,25 +186,29 @@ class KeyStat {
         }
     }
 
-    /** Owned: pressed enough, right, and fast enough for [targetMs]. */
-    fun confident(targetMs: Long): Boolean = hits >= Ladder.SEEN_MIN && acc >= Ladder.ACC_MIN && !ms.isNaN() && ms <= targetMs
+    /**
+     * Owned: pressed enough, right, and fast enough for [barMs] ([TypingState.barMs]); or practised enough
+     * ([Ladder.PRACTICE_HITS]) and mostly right.
+     */
+    fun confident(barMs: Double): Boolean = hits >= Ladder.SEEN_MIN && !acc.isNaN() &&
+        ((acc >= Ladder.ACC_MIN && !ms.isNaN() && ms <= barMs) || (hits >= Ladder.PRACTICE_HITS && acc >= Ladder.PRACTICE_ACC))
 
     /** How far towards owned, and what holds it back ([KeyProgress]). */
-    fun progress(c: Char, targetMs: Long): KeyProgress {
-        if (confident(targetMs)) return KeyProgress(c, 1f, Need.NONE)
+    fun progress(c: Char, barMs: Double): KeyProgress {
+        if (confident(barMs)) return KeyProgress(c, 1f, Need.NONE)
         val p = (hits.toFloat() / Ladder.SEEN_MIN).coerceIn(0f, 1f)
         val a = if (acc.isNaN()) 0f else ((acc - 0.5) / (Ladder.ACC_MIN - 0.5)).toFloat().coerceIn(0f, 1f)
-        val s = if (ms.isNaN()) 0f else (targetMs / ms).toFloat().coerceIn(0f, 1f)
+        val s = if (ms.isNaN()) 0f else (barMs / ms).toFloat().coerceIn(0f, 1f)
         val (f, need) = listOf(p to Need.PRACTICE, a to Need.CAREFUL, s to Need.FASTER).minByOrNull { it.first }!!
         // Not owned is never shown full (a rounding of 0.999 would look done).
         return KeyProgress(c, f.coerceAtMost(0.97f), need)
     }
 
     /** How much this key needs practice, 0 (owned) .. ~3 (slow and wrong): the texts lean towards the weak ones. */
-    fun need(targetMs: Long): Double {
+    fun need(barMs: Double): Double {
         if (hits < Ladder.SEEN_MIN) return 2.0
         val a = if (acc.isNaN()) 1.0 else (1 - acc) * 10
-        val t = if (ms.isNaN()) 1.0 else (ms / targetMs - 1).coerceAtLeast(0.0)
+        val t = if (ms.isNaN()) 1.0 else (ms / barMs - 1).coerceAtLeast(0.0)
         return (a + t).coerceAtMost(3.0)
     }
 }
@@ -267,12 +282,27 @@ class TypingState {
         if (!k.isLetter()) return if (k in ",.-" && open >= Ladder.STORY_AT) "learning" else "new"
         val i = Ladder.ORDER.indexOf(k)
         if (i < 0 || i >= open) return "new"
-        return if (keys[k]?.confident(targetMs) == true) "owned" else "learning"
+        return if (keys[k]?.confident(barMs()) == true) "owned" else "learning"
     }
+
+    /**
+     * The speed a key must reach to be owned, ms: [Ladder.SLOW_FACTOR] × the goal, and no slower than
+     * [Ladder.PEER_FACTOR] × the median of the open keys' times (no key lagging behind the others).
+     */
+    fun barMs(): Double {
+        val slow = targetMs * Ladder.SLOW_FACTOR
+        val times = Ladder.ORDER.take(known.coerceAtLeast(Ladder.START)).mapNotNull { keys[it]?.ms?.takeIf { m -> !m.isNaN() } }.sorted()
+        if (times.isEmpty()) return slow
+        val med = if (times.size % 2 == 1) times[times.size / 2] else (times[times.size / 2 - 1] + times[times.size / 2]) / 2
+        return minOf(slow, med * Ladder.PEER_FACTOR)
+    }
+
+    /** How much key [c] needs practice ([KeyStat.need]). */
+    fun need(c: Char): Double = key(c).need(barMs())
 
     /** The open keys and how far each is (the home's keyboard fills them; all full opens [nextKey]). */
     fun progress(): List<KeyProgress> =
-        Ladder.ORDER.take(known.coerceAtLeast(Ladder.START)).map { c -> (keys[c] ?: KeyStat()).progress(c, targetMs) }
+        Ladder.ORDER.take(known.coerceAtLeast(Ladder.START)).map { c -> (keys[c] ?: KeyStat()).progress(c, barMs()) }
 
     /** The key that opens next (null once every key is open). */
     val nextKey: Char? get() = Ladder.ORDER.getOrNull(known.coerceAtLeast(Ladder.START))
@@ -319,7 +349,7 @@ class TypingState {
             else -> Unit
         }
         // One new key a run at most, so each gets its hands.
-        if (known < Ladder.ORDER.length && (0 until known).all { keys[Ladder.ORDER[it]]?.confident(t.targetMs) == true }) open(known + 1, t.tMs)
+        if (known < Ladder.ORDER.length && barMs().let { bar -> (0 until known).all { keys[Ladder.ORDER[it]]?.confident(bar) == true } }) open(known + 1, t.tMs)
     }
 
     private fun open(n: Int, tMs: Long) {

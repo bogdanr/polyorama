@@ -101,7 +101,7 @@ object TypeTexts {
     /** [n] letters for Licurici, the keys most in need first: weighted by need, never three alike in a row. */
     fun letters(st: TypingState, n: Int, rng: Rng): String {
         val open = Ladder.letters(st.known.coerceAtLeast(Ladder.START)).toList()
-        val w = open.map { c -> 1.0 + st.key(c).need(st.targetMs) + if (c == st.newKey) 2.0 else 0.0 }
+        val w = open.map { c -> 1.0 + st.need(c) + if (c == st.newKey) 2.0 else 0.0 }
         val out = StringBuilder()
         while (out.length < n) {
             val c = pick(open, w, rng)
@@ -120,7 +120,7 @@ object TypeTexts {
         val bank = (WORDS + if (young) RoWords.ALL.map { it.word } else emptyList()).distinct().filter { typable(it, open) }
         // No vowel open yet (a test profile starting Meteori early): the letters themselves.
         val pool = (if (bank.size >= MIN_BANK) bank else bank + syllables(open)).ifEmpty { open.map { it.toString() } }
-        val w = pool.map { word -> 1.0 + word.toSet().sumOf { c -> st.key(c).need(st.targetMs) + if (c == st.newKey) 1.5 else 0.0 } / word.length * 2 }
+        val w = pool.map { word -> 1.0 + word.toSet().sumOf { c -> st.need(c) + if (c == st.newKey) 1.5 else 0.0 } / word.length * 2 }
         val out = ArrayList<String>()
         while (out.size < n) {
             val word = pick(pool, w, rng)
