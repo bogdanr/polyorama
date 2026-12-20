@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-20
+- en: Typing: a guest who already types well is placed by the whole first minute (one slow key no longer keeps them on four keys), and no letter is held back for speed under 1.2 s
+  ro: Tastez: un musafir care tastează deja bine e așezat după tot primul minut (o tastă lentă nu-l mai ține la patru taste), iar nicio literă nu mai e oprită pentru viteză sub 1,2 s
 - en: Typing: a new key opens once the others are typed accurately, at a child's own pace (no longer at a text speed in the letters game)
   ro: Tastez: o tastă nouă se deschide când celelalte sunt scrise corect, în ritmul copilului (nu mai e cerută viteza de text în jocul cu litere)
 - en: Room › Sound is new: the room from above, a tap makes a speaker say its name, Match finds which output drives which speaker, levels are set by ear, and every change applies at once

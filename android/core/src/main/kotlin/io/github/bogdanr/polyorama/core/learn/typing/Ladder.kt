@@ -93,6 +93,12 @@ object Ladder {
      */
     const val SLOW_FACTOR = 2.0
     const val PEER_FACTOR = 1.3
+    /**
+     * A key is never held back for speed under this: single letters appearing at random are a choice reaction, about
+     * 0.5-0.8 s even for a practised typist (Hick 1952; Salthouse 1986). Owner 2026-12-20: an adult who touch-types
+     * stayed on f j d k at 0.6-0.95 s against a 0.8 s bar.
+     */
+    const val LETTER_FLOOR_MS = 1200.0
     /** Practice is enough too: this many right presses at [PRACTICE_ACC] own a key whatever its speed (speed comes with words). */
     const val PRACTICE_HITS = 150
     const val PRACTICE_ACC = 0.85
@@ -134,20 +140,32 @@ object Ladder {
     fun shiftOn(known: Int): Boolean = known >= ORDER.length
 
     /**
-     * A guest's first minute ([Game.PLACE]): the longest start of [ORDER] whose keys were each typed, 85 % right
-     * and at most 1.5 times the goal; never less than [START]. (The placement text has every letter, the rare
-     * ones once.)
+     * A guest's first minute ([Game.PLACE]). The whole minute decides, not one press: the letters' typical time (the
+     * median over the keys) at most 1.5 times the goal and [PLACE_ACC] right overall; then the longest start of [ORDER]
+     * whose keys were each typed, more than [PLACE_KEY_ACC] of the time right, none clearly slow ([PLACE_SLOW] × the goal,
+     * over two timed presses or more). The text has every letter, the rare ones once, so one pause or slip on a key
+     * typed once must not stop it (owner 2026-12-20: placed at 4 keys by a single 1.6 s F). Never less than [START].
      */
     fun placed(keys: Map<Char, KeySum>, targetMs: Long): Int {
+        val hits = keys.values.sumOf { it.hits }
+        val misses = keys.values.sumOf { it.misses }
+        val times = keys.values.filter { it.timed > 0 && it.ms > 0 }.map { it.ms }.sorted()
+        if (hits == 0 || times.isEmpty()) return START
+        val med = times[times.size / 2]
+        if (hits.toDouble() / (hits + misses) < PLACE_ACC || med > targetMs * 3 / 2) return START
         var n = 0
         for (c in ORDER) {
             val s = keys[c] ?: break
             val acc = s.hits.toDouble() / max(1, s.hits + s.misses)
-            if (s.hits < 1 || acc < 0.85 || (s.timed > 0 && s.ms > targetMs * 3 / 2)) break
+            if (s.hits < 1 || acc <= PLACE_KEY_ACC || (s.timed >= 2 && s.ms > targetMs * PLACE_SLOW)) break
             n++
         }
         return max(START, n)
     }
+
+    const val PLACE_ACC = 0.9
+    const val PLACE_KEY_ACC = 0.5
+    const val PLACE_SLOW = 3
 }
 
 /** What still holds a key back from being owned (the weakest of the three), [NONE] once owned. */
@@ -287,14 +305,17 @@ class TypingState {
 
     /**
      * The speed a key must reach to be owned, ms: [Ladder.SLOW_FACTOR] × the goal, and no slower than
-     * [Ladder.PEER_FACTOR] × the median of the open keys' times (no key lagging behind the others).
+     * [Ladder.PEER_FACTOR] × the median of the open keys' times (no key lagging behind the others); never under
+     * [Ladder.LETTER_FLOOR_MS].
      */
     fun barMs(): Double {
         val slow = targetMs * Ladder.SLOW_FACTOR
         val times = Ladder.ORDER.take(known.coerceAtLeast(Ladder.START)).mapNotNull { keys[it]?.ms?.takeIf { m -> !m.isNaN() } }.sorted()
-        if (times.isEmpty()) return slow
-        val med = if (times.size % 2 == 1) times[times.size / 2] else (times[times.size / 2 - 1] + times[times.size / 2]) / 2
-        return minOf(slow, med * Ladder.PEER_FACTOR)
+        val bar = if (times.isEmpty()) slow else {
+            val med = if (times.size % 2 == 1) times[times.size / 2] else (times[times.size / 2 - 1] + times[times.size / 2]) / 2
+            minOf(slow, med * Ladder.PEER_FACTOR)
+        }
+        return maxOf(Ladder.LETTER_FLOOR_MS, bar)
     }
 
     /** How much key [c] needs practice ([KeyStat.need]). */

@@ -297,4 +297,21 @@ class TypingProgressTest {
         run(slow, sk, 1000); run(slow, sk, 2000)
         assertEquals(Ladder.START + 1, slow.known)
     }
+
+    @Test fun anAdultWhoTouchTypesIsPlacedByTheMinuteAndNotHeldBackInLetters() {
+        // Bogdan 2026-12-12 (goal 400 ms): most letters 150-400 ms, F once at 1.6 s, L 4 right 3 slips; overall 92 %.
+        val keys = Ladder.ORDER.associateWith { io.github.bogdanr.polyorama.core.learn.typing.KeySum(3, 0, 300, 2) } +
+            mapOf('f' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(1, 0, 1643, 1),
+                'l' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(4, 3, 1093, 3))
+        assertEquals(Ladder.ORDER.length, Ladder.placed(keys, 400))
+        // A slow minute or a sloppy one still starts at the home row.
+        assertEquals(Ladder.START, Ladder.placed(Ladder.ORDER.associateWith { io.github.bogdanr.polyorama.core.learn.typing.KeySum(3, 0, 900, 2) }, 400))
+        assertEquals(Ladder.START, Ladder.placed(Ladder.ORDER.associateWith { io.github.bogdanr.polyorama.core.learn.typing.KeySum(3, 1, 300, 2) }, 400))
+        // Licurici today: 0.6-0.95 s a letter at a 400 ms goal: S opens.
+        val st = TypingState()
+        val lk = mapOf('f' to k(30, 0, 1130), 'j' to k(30, 0, 800), 'd' to k(30, 0, 600), 'k' to k(30, 1, 950))
+        run(st, lk, 1000, 400); run(st, lk, 2000, 400)
+        assertEquals(Ladder.LETTER_FLOOR_MS, st.barMs())
+        assertEquals(Ladder.START + 1, st.known)
+    }
 }
