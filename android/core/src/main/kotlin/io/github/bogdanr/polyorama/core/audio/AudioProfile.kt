@@ -16,6 +16,12 @@ package io.github.bogdanr.polyorama.core.audio
  * wish has held for [SETTLE_MS], and the last change is [GAP_MS] old. A film that starts first
  * keeps the profile it found; the priorities ([AudioCare]) cover it.
  *
+ * Both profiles are about the projector's own speaker and jack. Sound that goes to a USB sound card has
+ * that card's own mixer (5 ms, the same under both), so with one plugged in there is nothing to gain and no
+ * change is made ([Input.usbOut]): each change is a restart of the audio services, and one made while
+ * another app holds a player leaves that player's sound behind its picture (p3, 2026-12-20: VMS-1 opened
+ * and closed over a paused Plex film; [AudioCare.otherPlayers] is the agent's guard for the other walls).
+ *
  * Pure: the agent's `LowLatencyAudio` feeds it every 2 s and does the change.
  */
 object AudioProfile {
@@ -37,11 +43,13 @@ object AudioProfile {
         val oursFront: Boolean,
         /** Any media sound plays on this wall, ours included. */
         val sound: Boolean,
+        /** Media sound goes to a USB sound card: neither profile changes anything there. */
+        val usbOut: Boolean = false,
     )
 
     /** The next state and the profile to change to now, or null. */
     fun step(s: State, i: Input): Pair<State, Kind?> {
-        val wish = when { i.videoFront -> Kind.FILM; i.oursFront -> Kind.LOW; else -> null }
+        val wish = when { i.usbOut -> null; i.videoFront -> Kind.FILM; i.oursFront -> Kind.LOW; else -> null }
         val wishSince = if (wish == s.wish) s.wishSinceMs else i.nowMs
         val quietSince = if (i.sound) -1 else if (s.quietSinceMs < 0) i.nowMs else s.quietSinceMs
         val next = s.copy(wish = wish, wishSinceMs = wishSince, quietSinceMs = quietSince)

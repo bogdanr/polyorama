@@ -75,10 +75,13 @@ object LowLatencyAudio {
     /** A change is under way (the audio services are restarting): [RoomReceiver] waits for it with its own. */
     internal val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /** The app whose player a change last waited for (said once). */
+    @Volatile private var waitsFor: String? = null
+
     /** The library of one profile and the periods of the other: a change that stopped midway. */
     @Volatile private var mixed = false
 
-    fun json() = Json.obj("state" to state, "profile" to profile?.word)
+    fun json() = Json.obj("state" to state, "profile" to profile?.word, "waits_for" to waitsFor)
 
     /** Once per agent start, off the main thread (a few su calls, no audio restart: [step] does the changes). */
     fun start(ctx: Context) {
@@ -89,16 +92,28 @@ object LowLatencyAudio {
     }
 
     /** Every 2 s from the lamp's loop: changes the profile when [AudioProfile] says so. */
-    fun step(ctx: Context, videoFront: Boolean, oursFront: Boolean, sound: Boolean) {
+    fun step(ctx: Context, videoFront: Boolean, oursFront: Boolean, sound: Boolean, usbOut: Boolean = false) {
         val root = su ?: return
         if (busy.get()) return
         // Half of each (a change that stopped midway): whatever is wished for is a change.
         val current = profile ?: if (!mixed) null else if (videoFront) AudioProfile.Kind.LOW else if (oursFront) AudioProfile.Kind.FILM else null
-        val (next, go) = AudioProfile.step(policy, AudioProfile.Input(android.os.SystemClock.elapsedRealtime(), current, videoFront, oursFront, sound))
+        val (next, go) = AudioProfile.step(policy, AudioProfile.Input(android.os.SystemClock.elapsedRealtime(), current, videoFront, oursFront, sound, usbOut))
         policy = next
         if (go == null || !busy.compareAndSet(false, true)) return
         thread(name = "audio-profile", isDaemon = true) {
-            try { change(root, go) } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" } finally { busy.set(false) }
+            try {
+                // Silence is not enough: a paused film, or one still loading, holds its player, and a restart under
+                // it leaves its sound behind its picture. The policy asks again in [AudioProfile.GAP_MS].
+                val held = OtherPlayers.now()
+                if (!held.isNullOrEmpty()) {
+                    val who = OtherPlayers.name(ctx, held.first())
+                    if (who != waitsFor) AgentLog.add("audio: profile ${profile?.word} -> ${go.word} waits: $who holds a player, and a restart of the sound would put it out of step")
+                    waitsFor = who
+                    return@thread
+                }
+                waitsFor = null
+                change(root, go)
+            } catch (e: Exception) { state = "failed: ${e.javaClass.simpleName}: ${e.message}" } finally { busy.set(false) }
         }
     }
 

@@ -180,7 +180,8 @@ class RoomReceiver(private val svc: AgentService) {
             }
             return
         }
-        val quiet = quietSince >= 0 && now - quietSince >= QUIET_MS && !svc.roomAudio.open && !LowLatencyAudio.busy.get()
+        // Quiet, and not just looked at: another app's player (a paused film) makes a restart wait ([free]).
+        val quiet = quietSince >= 0 && now - quietSince >= QUIET_MS && !svc.roomAudio.open && !LowLatencyAudio.busy.get() && now >= heldUntil
         if (plan == null) {
             if (noPlanSince < 0) noPlanSince = now
             control?.let { c -> runCatching { set(c, ReceiverPlan.PARAM_PLAN, ByteArray(4)) }; drop() }
@@ -190,7 +191,7 @@ class RoomReceiver(private val svc: AgentService) {
             state = "off"
             if (restarts >= MAX_RESTARTS || (!devNow && (now - startedAt < SETTLE_MS || now - noPlanSince < SETTLE_MS / 2))) return
             state = "waiting for silence"
-            if (quiet) work("room-receiver-remove") { remove() }
+            if (quiet) work("room-receiver-remove") { if (free()) remove() }
             return
         }
         noPlanSince = -1
@@ -206,9 +207,22 @@ class RoomReceiver(private val svc: AgentService) {
         when {
             !prepared -> work("room-receiver-prepare") { prepare() }
             pending && restarts >= MAX_RESTARTS -> state = "failed: the audio service did not take the effect"
-            pending -> { state = "waiting for silence"; if (quiet) work("room-receiver-load") { activate() } }
+            pending -> { state = "waiting for silence"; if (quiet) work("room-receiver-load") { if (free()) activate() } }
         }
     }
+
+    /**
+     * No other app holds a player ([AudioCare.otherPlayers]: a restart under a paused film leaves its sound behind
+     * its picture). Else the restart waits, and is asked about again in a quarter of a minute.
+     */
+    private fun free(): Boolean {
+        val held = OtherPlayers.now()
+        if (held.isNullOrEmpty()) return true
+        heldUntil = SystemClock.elapsedRealtime() + HELD_AGAIN_MS
+        state = "waiting for ${OtherPlayers.name(svc, held.first())} to close its player"
+        return false
+    }
+    @Volatile private var heldUntil = 0L
 
     /** A setup was saved on this wall: the effect has it before the next step. */
     fun setupChanged() {
@@ -551,6 +565,7 @@ class RoomReceiver(private val svc: AgentService) {
         private const val XML = "/vendor/etc/audio_effects.xml"
         private const val LIBS = "/vendor/lib/soundfx"
         const val QUIET_MS = 4_000L
+        const val HELD_AGAIN_MS = 15_000L
         /** A USB interface's name in sysfs, as `3-1.3.1:1.3`. */
         private val INTERFACE = Regex("[0-9]+-[0-9.]+:[0-9]+\\.[0-9]+")
         /** Android gives the effect's settings to the agent's next run (see [Calls]). */

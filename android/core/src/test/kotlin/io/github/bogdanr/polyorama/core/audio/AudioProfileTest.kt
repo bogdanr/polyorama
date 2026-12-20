@@ -26,6 +26,23 @@ class AudioProfileTest {
     }
 
     @Test
+    fun withAUsbSoundCardNothingIsEverChanged() {
+        var s = State()
+        val asked = (0 until 40).map { n ->
+            // Plex's menu, then our launcher, in silence throughout: every reason there is for a change.
+            val (next, go) = AudioProfile.step(s, Input(100_000L + n * 2000L, Kind.LOW, videoFront = n < 20, oursFront = n >= 20, sound = false, usbOut = true))
+            s = next; go
+        }
+        assertEquals(List(40) { null }, asked)
+        // The card unplugged: the wish counts again, after its own settle time.
+        val later = (40 until 46).map { n ->
+            val (next, go) = AudioProfile.step(s, Input(100_000L + n * 2000L, Kind.FILM, videoFront = false, oursFront = true, sound = false))
+            s = next; go
+        }
+        assertEquals(listOf(null, null, Kind.LOW, null, null, null), later)
+    }
+
+    @Test
     fun aFilmThatAlreadyPlaysIsNeverInterrupted() {
         assertEquals(List(8) { null }, run(Kind.LOW, *Array(8) { film }))
     }

@@ -669,8 +669,15 @@ class Lamp(private val svc: AgentService) {
         if (ll.profile == null) return
         val ours = io.github.bogdanr.polyorama.agent.gamepad.PadKeys.oursInFront() || HomeActivity.current != null
         val video = !ours && io.github.bogdanr.polyorama.agent.apps.FrontApp.now(svc) in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS
-        val sound = playing || svc.getSystemService(android.media.AudioManager::class.java)?.isMusicActive != false
-        ll.step(svc, video, ours, sound)
+        val am = svc.getSystemService(android.media.AudioManager::class.java)
+        val sound = playing || am?.isMusicActive != false
+        // A USB sound card has its own mixer, which neither profile changes: no restart for nothing.
+        val usb = runCatching {
+            am?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)?.any {
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+        }.getOrNull() == true
+        ll.step(svc, video, ours, sound, usb)
     }
 
     /** The video app ([io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS]) in front while media audio plays, or null. */

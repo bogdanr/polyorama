@@ -8,6 +8,32 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AudioCareTest {
+    /** As p3 printed it under a Plex film (2026-12-20), with one of ours and two that do not count added. */
+    private val players = """
+  players:
+(not logged)  AudioPlaybackConfiguration piid:79 deviceId:0 type:android.media.SoundPool u/pid:1000/456 state:idle attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION flags=0x800 tags= bundle=null sessionId:0 mutedState:none
+  AudioPlaybackConfiguration piid:10255 deviceId:14 type:android.media.AudioTrack u/pid:10092/2198 state:STATE attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0xA00 tags= bundle=null sessionId:681 mutedState:none  FormatInfo{isSpatialized=false}
+  AudioPlaybackConfiguration piid:10263 deviceId:14 type:android.media.AudioTrack u/pid:10089/14548 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null sessionId:689 mutedState:none
+  AudioPlaybackConfiguration piid:10270 deviceId:0 type:android.media.SoundPool u/pid:10092/2198 state:idle attr:AudioAttributes: usage=USAGE_MEDIA
+  AudioPlaybackConfiguration piid:10271 deviceId:0 type:android.media.MediaPlayer u/pid:10101/900 state:released attr:AudioAttributes: usage=USAGE_MEDIA
+  ducked players piids:
+"""
+
+    @Test
+    fun aPlayerOfAnotherAppCountsWhateverItDoes() {
+        // Started, paused, and created but not started yet (a film still loading): all hold a track.
+        for (state in listOf("started", "paused", "idle", "stopped")) {
+            assertEquals(listOf(AudioCare.Player(10092, 2198, "AudioTrack", state)), AudioCare.otherPlayers(players.replace("STATE", state), ownUid = 10089), state)
+        }
+    }
+
+    @Test
+    fun oursTheSystemsShortSoundsAndReleasedPlayersDoNotCount() {
+        assertEquals(emptyList(), AudioCare.otherPlayers(players.replace("STATE", "released"), ownUid = 10089))
+        assertEquals(emptyList(), AudioCare.otherPlayers("", ownUid = 10089))
+        assertEquals(2, AudioCare.otherPlayers(players.replace("STATE", "paused"), ownUid = 1).size, "seen from another app, ours counts")
+    }
+
     private val plex = "com.plexapp.android"
 
     /** Runs (time, playing, video) in order; what was due each time. */

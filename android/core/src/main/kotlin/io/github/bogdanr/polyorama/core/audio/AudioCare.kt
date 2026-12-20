@@ -61,6 +61,28 @@ object AudioCare {
         ) to Due(system, video.takeIf { feed })
     }
 
+    /** A player another app holds: [uid], its process, what it is (`AudioTrack`, `MediaPlayer`) and its state. */
+    data class Player(val uid: Int, val pid: Int, val type: String, val state: String)
+
+    /**
+     * The players other apps hold now, read from `dumpsys audio` (its `players:` list; Java only, it does not
+     * touch the audio HAL). A restart of the audio services under one of them is mended by Android out of the
+     * app's sight (`restoreTrack_l`), and a video player then keeps a wrong count of what was heard: its sound
+     * stays behind its picture until the film is started again. So a restart that can wait, waits while any is
+     * there, started or not: a paused film and one that is still loading hold their player too, in silence.
+     * Not counted: our own ([ownUid]), the system's (uid under 10000: key clicks), a `SoundPool` (short
+     * sounds, no clock), a player that was released.
+     */
+    fun otherPlayers(dump: String, ownUid: Int): List<Player> =
+        PLAYER.findAll(dump).mapNotNull { m ->
+            val (type, uid, pid, state) = m.destructured
+            val u = uid.toIntOrNull() ?: return@mapNotNull null
+            if (u < 10_000 || u == ownUid || type.endsWith("SoundPool") || state == "released" || state == "unknown") null
+            else Player(u, pid.toIntOrNull() ?: 0, type.substringAfterLast('.'), state)
+        }.toList()
+
+    private val PLAYER = Regex("""AudioPlaybackConfiguration piid:\d+ .*?type:(\S+) u/pid:(\d+)/(\d+) state:(\w+)""")
+
     /** Package names only: the script runs as root. */
     fun safePackage(p: String) = p.isNotEmpty() && p.all { it.isLetterOrDigit() || it == '.' || it == '_' }
 

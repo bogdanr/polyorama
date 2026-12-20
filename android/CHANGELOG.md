@@ -27,6 +27,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Un film nu mai rămâne blocat când placa de sunet USB dispare o clipă de pe port: peretele își repornește singur sunetul, iar butoanele de volum ale plăcii nu o mai pot scoate din funcțiune
 - en: The switch between low-latency sound and film sound no longer gets stuck halfway after a few changes
   ro: Trecerea între sunetul cu latență mică și cel pentru filme nu mai rămâne blocată la jumătate după câteva schimbări
+- en: A film's sound no longer falls behind its picture after another app (VMS-1, the menu) was opened over it while paused
+  ro: Sunetul unui film nu mai rămâne în urma imaginii după ce o altă aplicație (VMS-1, meniul) a fost deschisă peste el cât era pe pauză
 
 ## 2026-12-19
 - en: During a film, the other projectors stay dark after an update or a restart, and the remote's volume no longer turns them on
