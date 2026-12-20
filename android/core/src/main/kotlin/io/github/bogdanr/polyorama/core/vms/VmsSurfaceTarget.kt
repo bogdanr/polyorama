@@ -20,9 +20,10 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * | Session    | top rows: drum slots, bottom rows: bass slots; a tap plays it   | the same; held 1 s, the slot is emptied        |
  * |            | from the next bar (an empty one gets a copy of the one playing) |                                               |
  *
- * Knobs, per machine: the drums' K1-K4 are the picked voice's Tune, Decay, Tone, Level, K5 tempo, K6 swing, K7 the voice,
- * K8 the bass's Cutoff; the bass's bank A Cutoff, Resonance, Env amount, Drive, Decay, Glide, Sub, Wave, bank B Attack,
- * Decay, Sustain, Release, Octave, tempo, swing, Cutoff; Session tempo, swing and the bass's filter and decay. A knob
+ * Knobs, per machine, by the knobs' own bank (the SMC-PAD's KNOB BANK; never the pads' bank): the drums' K1-K4 are the
+ * picked voice's Tune, Decay, Tone, Level, K5 tempo, K6 swing, K7 the voice, K8 the bass's Cutoff, on both knob banks; the
+ * bass's knob bank 1 Cutoff, Resonance, Env amount, Drive, Decay, Glide, Sub, Wave, knob bank 2 Attack, Decay, Sustain,
+ * Release, Octave, tempo, swing, Cutoff; Session tempo, swing and the bass's filter and decay. A knob
  * puts the wall's cursor on its handle, so the picture shows what it changes, and with Record on while the beat runs a
  * bass handle's movement is kept (as any handle moved then). A few seconds after the knob rests, the picture of the
  * mode comes back.
@@ -168,10 +169,11 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
 
     // ---- knobs -------------------------------------------------------------------------------------
 
-    private fun page(m: Mode, bank: Int): List<K> = when (m) {
+    /** The eight knobs of [m] in knob bank [page]. A bass step held gives K1 its pitch, on either knob bank. */
+    private fun page(m: Mode, page: Int): List<K> = when (m) {
         Mode.DRUMS, Mode.DRUM_STEPS -> DRUM_PAGE
-        Mode.BASS_KEYS -> if (bank == 0) BASS_A else BASS_B
-        Mode.BASS_STEPS -> if (bank == 0 && stepHeld >= 0) listOf<K>(K.Pitch) + BASS_A.drop(1) else if (bank == 0) BASS_A else BASS_B
+        Mode.BASS_KEYS -> if (page == 0) BASS_A else BASS_B
+        Mode.BASS_STEPS -> (if (page == 0) BASS_A else BASS_B).let { if (stepHeld >= 0) listOf<K>(K.Pitch) + it.drop(1) else it }
         Mode.SESSION -> SESSION_PAGE
     }
 
@@ -183,10 +185,10 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         return v.norm(f)
     }
 
-    override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {
+    override fun knob(mode: Int, page: Int, i: Int, delta: Double) {
         this.mode = mode
         val v = instrument() ?: return
-        val k = page(mode(mode), bank).getOrNull(i) ?: return
+        val k = page(mode(mode), page).getOrNull(i) ?: return
         when (k) {
             K.Pitch -> {
                 val s = stepHeld.takeIf { it >= 0 } ?: return
@@ -217,9 +219,9 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         homeAt = clock() + HOME_MS
     }
 
-    override fun knobValue(mode: Int, bank: Int, i: Int): Double {
+    override fun knobValue(mode: Int, page: Int, i: Int): Double {
         val v = instrument() ?: return Double.NaN
-        return when (val k = page(mode(mode), bank).getOrNull(i)) {
+        return when (val k = page(mode(mode), page).getOrNull(i)) {
             is K.Handle -> valueOf(v, k.f)
             K.Voice -> v.drums.voice.ordinal / (VOICES.size - 1.0)
             K.Pitch -> 0.5
@@ -227,15 +229,15 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
         }
     }
 
-    override fun knobSteps(mode: Int, bank: Int, i: Int): Int = when (val k = page(mode(mode), bank).getOrNull(i)) {
+    override fun knobSteps(mode: Int, page: Int, i: Int): Int = when (val k = page(mode(mode), page).getOrNull(i)) {
         is K.Handle -> k.steps
         K.Voice -> VOICES.size
         K.Pitch -> 2 * BassPattern.SCALE.size
         null -> 0
     }
 
-    override fun knobStepUnits(mode: Int, bank: Int, i: Int): Int =
-        if (page(mode(mode), bank).getOrNull(i) == K.Pitch) PITCH_UNITS else Surface.STEP_UNITS
+    override fun knobStepUnits(mode: Int, page: Int, i: Int): Int =
+        if (page(mode(mode), page).getOrNull(i) == K.Pitch) PITCH_UNITS else Surface.STEP_UNITS
 
     // ---- the mode's own picture ----------------------------------------------------------------------
 
@@ -303,12 +305,12 @@ class VmsSurfaceTarget(private val instrument: () -> VmsInstrument?, private val
 
     // ---- what it shows -----------------------------------------------------------------------------
 
-    override fun view(mode: Int, bank: Int): SurfaceView {
+    override fun view(mode: Int, bank: Int, page: Int): SurfaceView {
         val m = mode(mode)
         val v = instrument()
         val names = MODES
         val knobs = List(8) { i ->
-            val k = page(m, bank).getOrNull(i)
+            val k = page(m, page).getOrNull(i)
             if (v == null || k == null) SurfaceView.Knob(k?.label ?: "") else knobView(v, k)
         }
         val pads = if (v == null) List(16) { SurfaceView.Pad() } else when (m) {

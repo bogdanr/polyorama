@@ -10,7 +10,8 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  *
  * - **The strip**, a line the picture leaves free at its foot ([STRIP]) while a pad plays: on the left a small mirror of
  *   the 16 pads as they are lit (the playhead, a queued slot blinking: the pad's own lights may be dark), the mode's
- *   name and where it sits among the modes; on the right, for a moment, what just happened: a line that says what a
+ *   name and where it sits among the modes, the pads' bank B, and in amber (the pad's own KNOB BANK button lights
+ *   orange) the knobs' second bank while they are on it; on the right, for a moment, what just happened: a line that says what a
  *   press did (undone, emptied, copied), a ring filling while a press is held (redo, clear, empty), and a knob's name,
  *   value and ring while it turns when its handle is in another wall's picture (here the handle says it itself).
  * - **The cheat sheet**, when the mode or the bank's layer changes: the mode's name, its 8 knob names as they lie, its
@@ -32,6 +33,8 @@ class VmsPadHud {
     private var lastModeAt = 0L
     private var layer = ""
     private val knobs = DoubleArray(8) { Double.NaN }
+    /** The knobs' bank of the last view: a new page's values are not a knob turning. */
+    private var knobBank = -1
     private var knobAt = Long.MIN_VALUE / 2
     private var knobI = -1
     private var now = 0L
@@ -40,12 +43,13 @@ class VmsPadHud {
     fun update(v: SurfaceView?, nowMs: Long) {
         now = nowMs
         if (v == null) { shown = false; return }
-        if (!shown) { shown = true; shownAt = nowMs; layer = ""; lastModeAt = v.modeAt }
+        if (!shown) { shown = true; shownAt = nowMs; layer = ""; lastModeAt = v.modeAt; knobBank = -1 }
         val sig = "${v.modeIndex}|${v.bank}"
         if (v.modeAt != lastModeAt && v.modeAt > 0) { if (nowMs - v.modeAt < Surface.BANNER_MS) sheetAt = v.modeAt }
         else if (sig != layer && layer.startsWith("${v.modeIndex}|") && v.modeAt > 0) sheetAt = nowMs     // the other bank's layer
-        val same = sig == layer
-        if (!same) layer = sig
+        val same = sig == layer && v.knobBank == knobBank
+        if (sig != layer) layer = sig
+        knobBank = v.knobBank
         lastModeAt = v.modeAt
         for (i in 0 until 8) {
             val k = v.knobs.getOrNull(i)?.value ?: Double.NaN
@@ -93,7 +97,17 @@ class VmsPadHud {
         c.text(name, x, cy + Design.BODY * 0.36f, c.scale(Design.TEXT, a), VmsLabel.LEFT, Design.BODY.toFloat())
         x += width(name, Design.BODY.toFloat()) + 20f
         x = dots(c, v, x, cy, a)
-        if (v.bank == 1) c.text(strings("pad_v_bank_b"), x + 10f, cy + Design.BODY * 0.36f, c.scale(Design.DIM, a), VmsLabel.LEFT, Design.BODY.toFloat())
+        x += 10f
+        if (v.bank == 1) {
+            val b = strings("pad_v_bank_b")
+            c.text(b, x, cy + Design.BODY * 0.36f, c.scale(Design.DIM, a), VmsLabel.LEFT, Design.BODY.toFloat())
+            x += width(b, Design.BODY.toFloat()) + 24f
+        }
+        if (v.knobBank == 1) {
+            val k = strings("pad_knob_bank_2")
+            c.text(k, x, cy + Design.BODY * 0.36f, c.scale(KNOBS_2, a), VmsLabel.LEFT, Design.BODY.toFloat())
+            x += width(k, Design.BODY.toFloat()) + 24f
+        }
         // what just happened, right-aligned
         val right = w - c.m.pad
         val hold = v.hold
@@ -184,7 +198,7 @@ class VmsPadHud {
         for (i in 0 until 8) {
             val k = v.knobs.getOrNull(i) ?: continue
             val kx = x0 + (i % 4) * cw; val ky = top + 116f + (i / 4) * 40f
-            c.text("K${i + 1}", kx, ky, c.scale(Design.DIM, a), VmsLabel.LEFT, Design.BODY.toFloat())
+            c.text("K${i + 1}", kx, ky, c.scale(if (v.knobBank == 1) KNOBS_2 else Design.DIM, a), VmsLabel.LEFT, Design.BODY.toFloat())
             val label = strings(k.label)
             c.text(fit(label, cw - 60f, Design.BODY.toFloat()), kx + 46f, ky, c.scale(if (k.label.isEmpty()) Design.FAINT else Design.TEXT, a), VmsLabel.LEFT, Design.BODY.toFloat())
         }
@@ -226,6 +240,8 @@ class VmsPadHud {
         const val PAD_H = 56f
         /** A knob's name and value stay this long after it last moved. */
         const val KNOB_MS = 1500L
+        /** The knobs' second bank: amber, as the SMC-PAD's own KNOB BANK button lights (owner 2026-12-20: "I'd keep orange"). */
+        val KNOBS_2 = Design.accent(1)
 
         /** About how wide [t] is at [size] px in `sans-serif-light` (the words are measured where they are drawn, after the shapes). */
         fun width(t: String, size: Float): Float = t.length * size * 0.5f

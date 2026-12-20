@@ -3342,6 +3342,7 @@
     <string name="pad_v_session">Session</string>
     <string name="pad_v_pitch">Pitch</string>
     <string name="pad_v_bank_b">bank B</string>
+    <string name="pad_knob_bank_2">knobs: bank 2</string>
     <string name="pad_v_copied">Copied into the empty pattern</string>
     <string name="pad_v_hold_empty">Hold a pattern to empty it</string>
     <string name="pad_v_holding_empty">Keep holding to empty it</string>
@@ -3354,8 +3355,8 @@
     <string name="pad_v_hint_drums">Hit harder, play louder · top rows: voices on and off</string>
     <string name="pad_v_hint_drums_b">Bottom: pick a voice · top: the drum patterns</string>
     <string name="pad_v_hint_drum_steps">Tap a step: hit, accent, off · &lt; and &gt; change the mode</string>
-    <string name="pad_v_hint_bass_keys">Hold two pads to slide · bank B: octave and patterns</string>
-    <string name="pad_v_hint_bass_keys_b">Bottom left: octave · top: the bass patterns</string>
+    <string name="pad_v_hint_bass_keys">Hold two pads to slide · KNOB BANK: the envelope (A D S R)</string>
+    <string name="pad_v_hint_bass_keys_b">Bottom left: octave · top: the bass patterns · KNOB BANK: A D S R</string>
     <string name="pad_v_hint_bass_steps">Tap a step: note, accent, slide, off · hold it, turn K1</string>
     <string name="pad_v_hint_bass_steps_b">Bottom: the note new steps get · top: the bass patterns</string>
     <string name="pad_v_hint_session">Top: drum patterns · bottom: bass · they start on the bar</string>

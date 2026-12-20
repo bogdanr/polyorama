@@ -134,7 +134,7 @@ class RemoteSurfaceTargetTest {
         sink.favs = listOf("jungle")
         tap(3, 3)
         assertEquals(listOf("chip pad_r_fav_none"), take())
-        val v = target.view(0, 0)
+        val v = target.view(0, 0, 0)
         assertEquals(SurfaceView.Level.LIT, v.pads[RemoteSurfaceTarget.PADS.indexOf(RemoteSurfaceTarget.Act.FAV1)].level)
         assertEquals(SurfaceView.Level.OFF, v.pads[RemoteSurfaceTarget.PADS.indexOf(RemoteSurfaceTarget.Act.FAV2)].level)
     }
@@ -224,9 +224,9 @@ class RemoteSurfaceTargetTest {
         override val label = id
         override fun modes() = listOf("m")
         override fun pad(mode: Int, bank: Int, i: Int, velocity: Int, down: Boolean) {}
-        override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {}
+        override fun knob(mode: Int, page: Int, i: Int, delta: Double) {}
         override fun button(id: String, down: Boolean, long: Boolean) {}
-        override fun view(mode: Int, bank: Int) = SurfaceView()
+        override fun view(mode: Int, bank: Int, page: Int) = SurfaceView()
     }
 
     @Test

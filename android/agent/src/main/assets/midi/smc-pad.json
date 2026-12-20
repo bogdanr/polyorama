@@ -24,6 +24,8 @@
  "vms_drums": "chromatic",
  "surface": true,
  "aftertouch": "channel",
+ "sysex": "smc-daw",
+ "_sysex_note": "On the pad's DAW preset (SHIFT + pad 2) the five buttons and the knobs come as SysEx (F0 35 59 10 <Mackie key> <7F|00> F7 and F0 35 59 6k 00 <value> F7; the pads keep their notes): smc-daw plays them as the elements below (owner's pad, 2026-12-20).",
  "_layout_note": "Laid out from the shop photos of the black unit (2026-12-04, units = 0.3155 of a photo pixel, body 491 x 317 px): the 8 knobs on the left in 2 columns x 4 rows, numbered from the BOTTOM as printed (1 2 / 3 4 / 5 6 / 7 8: k1 = CC 30 bottom-left, k7 top-left, k8 top-right), RATE SWING TEMPO LATCH printed under knobs 1-4; the 4x4 pads in the middle, PAD1 bottom-left, each with its two printed SHIFT lines; one column of 10 small buttons on the RIGHT of the pads (BT, PAD BANK, KNOB BANK, <, >, Play, Stop (printed as two bars), Rec, SHIFT, NOTE REPEAT from the top; the top one is read as BT, not certain). Fix with POST /api/midi/profile.",
  "elements": [
   {"id": "k1", "kind": "knob", "type": "cc", "ch": 1, "num": [30, 38], "mode": "absolute", "x": 6, "y": 78.2, "w": 12, "h": 12, "label": "1", "caption": "RATE"},

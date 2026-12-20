@@ -176,6 +176,10 @@ class ExpSynthSurfaceTargetTest {
         assertTrue(c[1].split(" ")[3].toDouble() < c[0].split(" ")[3].toDouble(), "it counts from its own value, not the room's late one")
         hit(3, 0, bank = 1); lift(3, 0, bank = 1)   // bank B
         assertEquals(listOf("pad_s_oct_down"), listOf(view().pads[0].label))
+        assertEquals(0, view().knobBank, "the pads' bank B leaves the knobs on their first page")
+        assertTrue(view().knobs[0].label != "instrument_decay")
+        cc(38, 64)                                  // KNOB BANK: the knobs' second page
+        assertEquals(1, view().knobBank)
         assertEquals("instrument_decay", view().knobs[0].label)
         assertEquals("instrument_level", view().knobs[7].label)
         assertEquals("6 ms", ExpSynthSurfaceTarget.valueText(Parameter.ATTACK, Parameter.ATTACK.initial))

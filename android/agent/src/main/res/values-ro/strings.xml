@@ -3328,6 +3328,7 @@
     <string name="pad_v_session">Sesiune</string>
     <string name="pad_v_pitch">Înălțime</string>
     <string name="pad_v_bank_b">banca B</string>
+    <string name="pad_knob_bank_2">knob-uri: banca 2</string>
     <string name="pad_v_copied">Copiat în ritmul gol</string>
     <string name="pad_v_hold_empty">Ține un ritm apăsat ca să-l golești</string>
     <string name="pad_v_holding_empty">Ține apăsat ca să-l golești</string>
@@ -3340,8 +3341,8 @@
     <string name="pad_v_hint_drums">Lovește mai tare, sună mai tare · sus: vocile pornite sau oprite</string>
     <string name="pad_v_hint_drums_b">Jos: alege o voce · sus: ritmurile de tobe</string>
     <string name="pad_v_hint_drum_steps">Atinge un pas: lovitură, accent, nimic · &lt; și &gt; schimbă modul</string>
-    <string name="pad_v_hint_bass_keys">Ține două pad-uri ca să aluneci · banca B: octava și ritmurile</string>
-    <string name="pad_v_hint_bass_keys_b">Stânga jos: octava · sus: ritmurile de bas</string>
+    <string name="pad_v_hint_bass_keys">Două pad-uri ținute alunecă · KNOB BANK: anvelopa (A D S R)</string>
+    <string name="pad_v_hint_bass_keys_b">Stânga jos: octava · sus: ritmurile de bas · KNOB BANK: A D S R</string>
     <string name="pad_v_hint_bass_steps">Atinge un pas: notă, accent, legato, nimic · ține-l, rotește K1</string>
     <string name="pad_v_hint_bass_steps_b">Jos: nota pașilor noi · sus: ritmurile de bas</string>
     <string name="pad_v_hint_session">Sus: ritmuri de tobe · jos: bas · pornesc la măsura următoare</string>

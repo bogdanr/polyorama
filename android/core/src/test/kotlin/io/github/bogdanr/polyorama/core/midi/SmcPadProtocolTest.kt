@@ -225,12 +225,35 @@ class SmcPadProtocolTest {
         // the owner's pad, 2026-12-04: factory bank A (notes 36-51) is bank 2; OCTAVE down shows bank 0; SHIFT + pad 4 preset 3
         val g = ByteArray(SmcPadProtocol.GLOBAL_LEN)
         g[SmcPadProtocol.GLOBAL_BANK] = 2
-        assertEquals(SmcPadProtocol.Shown(preset = 0, bank = SmcPadProtocol.BANK_A), SmcPadProtocol.shown(g))
+        assertEquals(SmcPadProtocol.Shown(preset = 0, bank = SmcPadProtocol.BANK_A, padBank = 0), SmcPadProtocol.shown(g))
         g[SmcPadProtocol.GLOBAL_BANK] = 0; g[SmcPadProtocol.GLOBAL_PRESET] = 3
-        assertEquals(SmcPadProtocol.Shown(preset = 3, bank = 0), SmcPadProtocol.shown(g))
+        assertEquals(SmcPadProtocol.Shown(preset = 3, bank = 0, padBank = 0), SmcPadProtocol.shown(g))
         g[SmcPadProtocol.GLOBAL_PRESET] = 8
         assertNull(SmcPadProtocol.shown(g), "no such preset")
         assertNull(SmcPadProtocol.shown(ByteArray(8)), "too short")
+    }
+
+    /**
+     * PAD BANK is the block's last byte (the owner's pad, 2026-12-20, three octaves up: these are its blocks as the wall
+     * logged them, bank A's notes 84-99 and bank B's 52-67 between them); where bank A stands does not move with it.
+     */
+    @Test
+    fun theGlobalBlockSaysWhichPadBankThePadIsOn() {
+        fun block(hex: String) = hex.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        val a = SmcPadProtocol.shown(block("78 00 41 03 00 00 05 00 02 01 06 00"))!!
+        val b = SmcPadProtocol.shown(block("78 00 41 03 00 00 05 00 02 01 06 01"))!!
+        assertEquals(SmcPadProtocol.Shown(preset = 6, bank = 5, padBank = 0), a)
+        assertEquals(SmcPadProtocol.Shown(preset = 6, bank = 5, padBank = 1), b)
+        assertTrue(!a.onB); assertTrue(b.onB)
+        assertEquals(5, a.bankA(was = 2)); assertEquals(5, b.bankA(was = 2), "bank A's lights stay on the records of bank 5 while B shows")
+        // a flag that is neither: the block does not say, and standing on bank B's own records means B, as before
+        val odd = SmcPadProtocol.shown(block("78 00 41 03 00 00 03 00 02 01 00 09"))!!
+        assertEquals(-1, odd.padBank); assertTrue(odd.onB); assertEquals(2, odd.bankA(was = 2))
+        // bank A moved one octave up stands on the same records as B: the flag tells them apart
+        val up = SmcPadProtocol.shown(block("78 00 41 03 00 00 03 00 02 01 00 00"))!!
+        assertTrue(!up.onB); assertEquals(3, up.bankA(was = 2))
+        val upB = SmcPadProtocol.shown(block("78 00 41 03 00 00 03 00 02 01 00 01"))!!
+        assertTrue(upB.onB); assertEquals(2, upB.bankA(was = 2), "on B it cannot tell where A is: where it was")
     }
 
     @Test

@@ -11,6 +11,12 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-20
+- en: The SMC-PAD plays the same on its DAW preset (SHIFT + pad 2): Play, Stop, Rec, < > and the knobs used to do nothing there, so VMS-1 took the pads only
+  ro: SMC-PAD cântă la fel și pe presetul lui DAW (SHIFT + pad 2): Play, Stop, Rec, < > și knob-urile nu făceau nimic acolo, așa că VMS-1 primea doar padurile
+- en: The SMC-PAD's KNOB BANK works in VMS-1 and the Experimental synth: it turns the knobs to their second page, whatever bank the pads are in (in VMS-1's bass: Attack, Decay, Sustain and Release on knobs 1-4), and the wall says "knobs: bank 2" in orange. PAD BANK no longer moves the knobs
+  ro: KNOB BANK de pe SMC-PAD merge în VMS-1 și în sintetizatorul experimental: trece knob-urile pe a doua pagină, indiferent de banca padurilor (la basul din VMS-1: Attack, Decay, Sustain și Release pe knob-urile 1-4), iar peretele scrie „knob-uri: banca 2” cu portocaliu. PAD BANK nu mai mută knob-urile
+- en: The wall shows the SMC-PAD's PAD BANK half a second after the button is pressed, before a pad is played, and a pad moved by OCTAVE gets its bank B lights too
+  ro: Peretele arată PAD BANK de pe SMC-PAD la jumătate de secundă după apăsare, înainte să fie lovit un pad, iar un pad mutat cu OCTAVE primește și luminile băncii B
 - en: Typing: a guest who already types well is placed by the whole first minute (one slow key no longer keeps them on four keys), and no letter is held back for speed under 1.2 s
   ro: Tastez: un musafir care tastează deja bine e așezat după tot primul minut (o tastă lentă nu-l mai ține la patru taste), iar nicio literă nu mai e oprită pentru viteză sub 1,2 s
 - en: Typing: a new key opens once the others are typed accurately, at a child's own pace (no longer at a text speed in the letters game)

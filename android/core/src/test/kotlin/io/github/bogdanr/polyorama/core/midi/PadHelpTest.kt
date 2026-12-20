@@ -19,9 +19,9 @@ class PadHelpTest {
         val modes = ArrayList<Int>()
         override fun modes() = List(modeCount) { "mode_$it" }
         override fun pad(mode: Int, bank: Int, i: Int, velocity: Int, down: Boolean) { calls += "pad $i ${if (down) "down" else "up"}" }
-        override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {}
+        override fun knob(mode: Int, page: Int, i: Int, delta: Double) {}
         override fun button(id: String, down: Boolean, long: Boolean) { calls += "button $id ${if (down) "down" else "up"}" }
-        override fun view(mode: Int, bank: Int) = SurfaceView()
+        override fun view(mode: Int, bank: Int, page: Int) = SurfaceView()
         override fun holdMs(mode: Int, bank: Int, control: String) = 0L
         override fun modeChanged(mode: Int) { modes += mode }
         override fun closesHelp(mode: Int, bank: Int, i: Int) = i == 4

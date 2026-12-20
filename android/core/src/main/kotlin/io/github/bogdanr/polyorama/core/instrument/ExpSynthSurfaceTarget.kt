@@ -19,9 +19,9 @@ import kotlin.math.roundToInt
  * |         | switches at the next bar, an empty pattern gets a copy first |                                            |
  * | Mix     | bottom row select a part, then mute, solo; pad 13 clear solos | the same                                   |
  *
- * Knobs act on the part the pads play (Drums: part 1; else the selected part), bank A: Cutoff, Resonance, Attack,
- * Release, Motion depth (LFO), Drive, Delay, Reverb; bank B: Decay, Sustain, Motion speed, Chorus, Feedback, Low EQ,
- * High EQ, Level. Transport: Play = play/stop, Rec = record, Stop = stop; pressed while stopped = undo, held = redo.
+ * Knobs act on the part the pads play (Drums: part 1; else the selected part), by the knobs' own bank (the SMC-PAD's
+ * KNOB BANK, never the pads' bank): knob bank 1 Cutoff, Resonance, Attack, Release, Motion depth (LFO), Drive, Delay,
+ * Reverb; knob bank 2 Decay, Sustain, Motion speed, Chorus, Feedback, Low EQ, High EQ, Level. Transport: Play = play/stop, Rec = record, Stop = stop; pressed while stopped = undo, held = redo.
  *
  * Everything goes through the [Sink], which the agent implements with `InstrumentHub`'s own actions, so a pad on any
  * wall reaches the room's instrument host. Not thread-safe: the hub calls it under its device's lock.
@@ -152,7 +152,7 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
 
     // ---- knobs -------------------------------------------------------------------------------------
 
-    private fun paramOf(bank: Int, i: Int): Parameter? = KNOBS.getOrNull(bank.coerceIn(0, 1))?.getOrNull(i)
+    private fun paramOf(page: Int, i: Int): Parameter? = KNOBS.getOrNull(page.coerceIn(0, 1))?.getOrNull(i)
 
     private fun valueOf(part: Int, p: Parameter, st: State): Double {
         val key = part * 64 + p.ordinal
@@ -161,8 +161,8 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
         return st.session.parts[part].value(p)
     }
 
-    override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {
-        val p = paramOf(bank, i) ?: return
+    override fun knob(mode: Int, page: Int, i: Int, delta: Double) {
+        val p = paramOf(page, i) ?: return
         val st = sink.state()
         val part = partOf(mode(mode), st)
         val v = (valueOf(part, p, st) + delta).coerceIn(0.0, 1.0)
@@ -170,13 +170,13 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
         sink.parameter(part, p, v)
     }
 
-    override fun knobValue(mode: Int, bank: Int, i: Int): Double {
-        val p = paramOf(bank, i) ?: return Double.NaN
+    override fun knobValue(mode: Int, page: Int, i: Int): Double {
+        val p = paramOf(page, i) ?: return Double.NaN
         val st = sink.state()
         return valueOf(partOf(mode(mode), st), p, st)
     }
 
-    override fun knobSteps(mode: Int, bank: Int, i: Int) = 0
+    override fun knobSteps(mode: Int, page: Int, i: Int) = 0
 
     /** Learned profiles (`controllers.json`) still win for the controls they cover (plan PD5). */
     override fun yields(source: String, m: MidiMsg): Boolean = sink.yields(m)
@@ -207,7 +207,7 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
 
     // ---- what it shows -----------------------------------------------------------------------------
 
-    override fun view(mode: Int, bank: Int): SurfaceView {
+    override fun view(mode: Int, bank: Int, page: Int): SurfaceView {
         val st = sink.state()
         val m = mode(mode)
         val part = partOf(m, st)
@@ -218,7 +218,7 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
             Mode.MIX -> mixView(st, part)
         }
         val knobs = List(8) { i ->
-            val p = paramOf(bank, i)!!
+            val p = paramOf(page, i)!!
             val v = valueOf(part, p, st)
             SurfaceView.Knob(KNOB_LABELS.getValue(p), v, valueText(p, v))
         }

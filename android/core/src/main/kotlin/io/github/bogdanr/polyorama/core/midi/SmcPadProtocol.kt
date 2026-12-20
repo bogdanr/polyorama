@@ -59,6 +59,13 @@ object SmcPadProtocol {
      */
     const val GLOBAL_BANK = 6
     const val GLOBAL_PRESET = 10
+    /**
+     * In the global block: PAD BANK, 0 = A, 1 = B. Measured 2026-12-20 on the owner's pad, moved three octaves up
+     * ([GLOBAL_BANK] 5, bank A's notes 84-99): this byte went 0, 1, 0 … with each of 24 presses of PAD BANK, 1 exactly
+     * while the pads sent bank B's notes (52-67), and [GLOBAL_BANK] stayed 5 throughout. So [GLOBAL_BANK] is where
+     * bank A stands, and this byte says which of the two the pad shows. (KNOB BANK moves nothing in the block.)
+     */
+    const val GLOBAL_PAD_BANK = 11
     /** The factory PAD BANK pair: A = notes 36-51 (bank 2), B = 52-67 (bank 3). */
     const val BANK_A = 2
     const val BANK_B = 3
@@ -185,14 +192,23 @@ object SmcPadProtocol {
         return padAddress(FIRST_NOTE + bank * 16 + slot, profile)
     }
 
-    /** The preset (0-7) and the bank (0-7) the pad shows, from its global block ([GLOBAL_PRESET], [GLOBAL_BANK]). */
-    data class Shown(val preset: Int, val bank: Int)
+    /**
+     * The preset (0-7) and the bank (0-7) the pad shows, from its global block ([GLOBAL_PRESET], [GLOBAL_BANK]), and
+     * which PAD BANK it is on ([GLOBAL_PAD_BANK]: 0 = A, 1 = B; -1 = the block does not say).
+     */
+    data class Shown(val preset: Int, val bank: Int, val padBank: Int = -1) {
+        /** True when the pad shows PAD BANK's B: its own flag; a block without one says it by standing on [BANK_B]. */
+        val onB: Boolean get() = if (padBank >= 0) padBank == 1 else bank == BANK_B
+        /** Where bank A's sixteen records are (0-7), [was] when the block cannot tell (it stands on B and has no flag). */
+        fun bankA(was: Int): Int = if (bank == BANK_B && padBank != 0) was else bank
+    }
 
     /** [global] (a read of region [REGION_GLOBAL]) as [Shown]; null when it is short or a byte is out of range. */
     fun shown(global: ByteArray): Shown? {
         val preset = (global.getOrNull(GLOBAL_PRESET) ?: return null).toInt() and 0xFF
         val bank = (global.getOrNull(GLOBAL_BANK) ?: return null).toInt() and 0xFF
-        return if (preset in 0..7 && bank in 0..7) Shown(preset, bank) else null
+        val flag = global.getOrNull(GLOBAL_PAD_BANK)?.let { it.toInt() and 0xFF }
+        return if (preset in 0..7 && bank in 0..7) Shown(preset, bank, if (flag == 0 || flag == 1) flag else -1) else null
     }
 
     // ---- USB: 7-bit SysEx ------------------------------------------------------------------------------

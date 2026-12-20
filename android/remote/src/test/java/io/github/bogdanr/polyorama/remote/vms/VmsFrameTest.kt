@@ -272,6 +272,14 @@ class VmsFrameTest {
         // Bass keys on an upright wall, with the strip
         cc("prev", 127); cc("prev", 0); tap(2); look(3000)
         frame(v, "wall-pad-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, hud, s.view())
+        // Bass keys with the knobs on their second bank (KNOB BANK: CC 38-45): K1 is Attack, and the strip says the bank in amber
+        s.input(MidiMsg(0xB0, 38, 40)); look(30)
+        assertTrue(s.view()!!.knobBank == 1, "the first touch already shows the knobs' bank")
+        for (x in 41..70) s.input(MidiMsg(0xB0, 38, x))
+        look(30)
+        assertTrue(v.focus === io.github.bogdanr.polyorama.core.vms.VmsFocus.bass(io.github.bogdanr.polyorama.core.vms.BassParam.ATTACK), "the cursor is on Attack")
+        assertTrue(hud.sheet == 0f, "KNOB BANK opens no sheet over the picture being played")
+        frame(v, "wall-pad-knob-bank-2", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
     }
 
     /**

@@ -8,7 +8,12 @@ package io.github.bogdanr.polyorama.core.midi
  *   target with one mode gets them as buttons instead. The surface remembers each target's mode.
  * - **Banks:** read from the pad's note range (the SMC-PAD's PAD BANK sends no message of its own):
  *   bank A = the play layer, bank B = the function layer of the same mode. A pad is released in the bank
- *   it was pressed in.
+ *   it was pressed in. A pad that says which bank it shows without being played (the SMC-PAD's status block,
+ *   read for its lights) is believed at once ([bankSeen]).
+ * - **Knob banks:** the knobs have their own ([knobBank]), read from the controller number a knob sends (the
+ *   SMC-PAD's KNOB BANK sends nothing: CC 30-37, then 38-45). The target's knob page is that bank, whatever
+ *   bank the pads are in (owner 2026-12-20: "if I press to use bank 2, bank 1 is still selected": the page
+ *   followed the pads' bank, so KNOB BANK did nothing and PAD BANK moved the knobs).
  * - **Knobs (absolute):** Ableton's value scaling. A turn always moves the parameter the way the knob
  *   turned, so it never jumps, and the step is scaled so that the knob reaching 0 or 127 brings the
  *   parameter to its own end ([scale]). A stepped parameter moves one step per [STEP_UNITS] knob units.
@@ -45,6 +50,11 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     var mode = 0
         private set
     var bank = 0
+        private set
+    /** The knob bank last turned in (0, or 1 = KNOB BANK 2), and when it last changed. */
+    var knobBank = 0
+        private set
+    var knobBankAt = 0L
         private set
     /** When [mode] last changed. */
     var modeAt = 0L
@@ -131,36 +141,50 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         return true
     }
 
-    /** [kb]: the knob bank its number belongs to (the SMC-PAD's KNOB BANK sends CC 38-45 for the same knobs). */
+    /**
+     * [kb]: the knob bank its number belongs to (the SMC-PAD's KNOB BANK sends CC 38-45 for the same knobs). It is the
+     * page of the target's knobs from this message on, the one that only says where the knob stands included.
+     */
     private fun knob(t: SurfaceTarget, e: ControllerProfile.Element, v: Int, kb: Int = 0) {
         val i = e.slot
-        val stepped = t.knobSteps(mode, bank, i) > 1
+        if (kb != knobBank) { knobBank = kb; knobBankAt = clock() }
+        val key = if (kb == 0) e.id else "${e.id}@$kb"
+        val stepped = t.knobSteps(mode, kb, i) > 1
         val units: Int = if (e.mode == ControllerProfile.KnobMode.RELATIVE) {
             if (v in 1..63) v else if (v in 65..127) v - 128 else 0
         } else {
             // its first message only tells where it is; each knob bank has its own last value (no jump on KNOB BANK)
-            val last = raw.put(if (kb == 0) e.id else "${e.id}@$kb", v) ?: return
+            val last = raw.put(key, v) ?: return
             // an endless knob that stops counting at its end and still says so: one more unit that way, for a
             // stepped parameter (a scroll must not die at 127); a continuous one is at its own end already
             if (v == last && stepped) (if (v >= 127) 1 else if (v <= 0) -1 else 0) else v - last
         }
         if (units == 0) return
         if (stepped) {
-            val per = t.knobStepUnits(mode, bank, i).coerceAtLeast(1)
-            var acc = steps[e.id] ?: 0
+            val per = t.knobStepUnits(mode, kb, i).coerceAtLeast(1)
+            var acc = steps[key] ?: 0
             if (acc != 0 && (acc > 0) != (units > 0)) acc = 0    // turned back: start counting again
             acc += units
             var n = 0
             while (acc >= per) { acc -= per; n++ }
             while (acc <= -per) { acc += per; n-- }
-            steps[e.id] = acc
-            if (n != 0) t.knob(mode, bank, i, n.toDouble())
+            steps[key] = acc
+            if (n != 0) t.knob(mode, kb, i, n.toDouble())
             return
         }
-        val p = t.knobValue(mode, bank, i)
+        val p = t.knobValue(mode, kb, i)
         val delta = if (e.mode == ControllerProfile.KnobMode.RELATIVE || p.isNaN()) units / 127.0
             else scale(p, v - units, v) - p
-        if (delta != 0.0) t.knob(mode, bank, i, delta)
+        if (delta != 0.0) t.knob(mode, kb, i, delta)
+    }
+
+    /**
+     * The device says which bank its pads show ([b]: 0 = A, 1 = B) without a pad being played: the view is that bank's
+     * from now on. Pads still held stay in the bank they were pressed in; a pad played later says its own bank, as ever.
+     */
+    fun bankSeen(b: Int) {
+        if (b != 0 && b != 1) return
+        bank = b
     }
 
     private fun button(t: SurfaceTarget, id: String, down: Boolean) {
@@ -344,8 +368,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         val t = target ?: return null
         val now = clock()
         val hold = holds.values.filter { !it.fired && now - it.since >= HOLD_SHOW_MS }.maxByOrNull { now - it.since }
-        return t.view(mode, bank).copy(
-            target = t.label, modes = t.modes(), mode = t.modes().getOrElse(mode) { "" }, modeIndex = mode, bank = bank,
+        return t.view(mode, bank, knobBank).copy(
+            target = t.label, modes = t.modes(), mode = t.modes().getOrElse(mode) { "" }, modeIndex = mode, bank = bank, knobBank = knobBank,
             hold = hold?.let { SurfaceView.Hold(it.control, ((now - it.since).toDouble() / it.ms).coerceIn(0.0, 1.0)) },
             modeAt = modeAt,
         )
@@ -363,7 +387,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     fun preview(t: SurfaceTarget, bank: Int = this.bank, cued: Boolean = false): SurfaceView {
         if (t === target && bank == this.bank) return if (cued) view()!! else rawView()!!
         val m = if (t === target) mode else (modeOf[t.id] ?: 0).coerceIn(0, maxOf(0, t.modes().size - 1))
-        return t.view(m, bank).copy(target = t.label, modes = t.modes(), mode = t.modes().getOrElse(m) { "" }, modeIndex = m, bank = bank,
+        return t.view(m, bank, knobBank).copy(target = t.label, modes = t.modes(), mode = t.modes().getOrElse(m) { "" }, modeIndex = m, bank = bank, knobBank = knobBank,
             modeAt = if (t === target) modeAt else 0)
     }
 

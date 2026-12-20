@@ -48,6 +48,7 @@ class SynthPadHud(ctx: Context) : View(ctx) {
     private var knobs = DoubleArray(8) { Double.NaN }
     private var knobAt = Long.MIN_VALUE / 2
     private var knobI = -1
+    private var knobBank = 0
     private var shownAt = Long.MIN_VALUE / 2
 
     private val poll = object : Runnable {
@@ -72,8 +73,9 @@ class SynthPadHud(ctx: Context) : View(ctx) {
         val s = v.mode + "|" + v.pads.joinToString(",") { it.label } + if (v.mode == "pad_s_session") "|${v.bank}" else ""
         if (v.modeAt != lastModeAt && v.modeAt > 0 && now - v.modeAt < Surface.BANNER_MS) sheetAt = v.modeAt
         else if (s != sig && sig.isNotEmpty() && v.modeAt > 0) sheetAt = now   // the other bank's layer
-        val layerChanged = s != sig
-        lastModeAt = v.modeAt; sig = s
+        // (the knobs' other bank is another page of values, not a knob turning)
+        val layerChanged = s != sig || v.knobBank != knobBank
+        lastModeAt = v.modeAt; sig = s; knobBank = v.knobBank
         if (v.hint != hint) { if (!layerChanged && hint.isNotEmpty()) hintAt = now; hint = v.hint }
         for (i in 0 until 8) {
             val k = v.knobs.getOrNull(i)?.value ?: Double.NaN
@@ -155,7 +157,7 @@ class SynthPadHud(ctx: Context) : View(ctx) {
             hold != null -> { say = word("pad_s_hold_redo"); ring = hold.progress.toFloat() }
             knob != null -> { say = word(knob.label) + "  " + knob.text; ring = knob.value.toFloat() }
             now - hintAt < HINT_MS && hint.isNotEmpty() -> say = word(hint)
-            else -> say = modeName(v)
+            else -> say = modeName(v) + if (v.knobBank == 1) " · " + word("pad_knob_bank_2") else ""
         }
         val shown = fit(say, 640f)
         val right = Design.W - Design.SAFE
@@ -200,7 +202,7 @@ class SynthPadHud(ctx: Context) : View(ctx) {
         for (i in 0 until 8) {
             val k = v.knobs.getOrNull(i) ?: continue
             val kx = x0 + (i % 4) * cw; val ky = top + 124f + (i / 4) * 40f
-            text.color = alpha(Design.DIM, a); c.drawText("K${i + 1}", kx, ky, text)
+            text.color = alpha(if (v.knobBank == 1) Design.accent(1) else Design.DIM, a); c.drawText("K${i + 1}", kx, ky, text)
             // as VMS-1's sheet (PD8, one look for both): a knob with nothing on it is faint, not white
             text.color = alpha(if (k.label.isEmpty()) Design.FAINT else Design.TEXT, a); c.drawText(fit(word(k.label), cw - 62f), kx + 48f, ky, text)
         }

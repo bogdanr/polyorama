@@ -359,6 +359,8 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         /** The pad's global block as last polled (hex), and what it says the pad shows (null before the first read). */
         var global = ""
         private var shownNow: SmcPadProtocol.Shown? = null
+        /** The PAD BANK the hub was last told (0 = A, 1 = B; -1 = nothing yet): told again only when the pad's answer changes. */
+        private var toldBank = -1
 
         private fun onReply(r: SmcPadProtocol.Reply, now: Long) {
             val w = waiting
@@ -366,6 +368,9 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 val g = r.payload.joinToString(" ") { "%02X".format(it) }
                 if (g != global) { if (global.isNotEmpty()) AgentLog.add("pad lights: $key global $global -> $g"); global = g }
                 shownNow = SmcPadProtocol.shown(r.payload)
+                // PAD BANK sends no MIDI: this poll is how the wall learns of it before a pad is played
+                val b = shownNow?.padBank ?: -1
+                if (b >= 0 && b != toldBank) { toldBank = b; device?.let { hub.padBankSeen(it, b) } }
             }
             if (phase == Phase.HANDSHAKE && w != null && r.answers(w)) {
                 if (r.region == SmcPadProtocol.REGION_CONFIG) { config.put(r); lastConfig = config }
@@ -535,7 +540,7 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
         private fun followShown(first: Boolean = false) {
             val s = shownNow ?: run { if (first) locate(); return }
             val pr = s.preset
-            val a = if (s.bank == SmcPadProtocol.BANK_B) bankA else s.bank
+            val a = s.bankA(bankA)
             if (pr == preset && a == bankA && !first) return
             val moved = pr != preset || a != bankA
             preset = pr; bankA = a
@@ -615,9 +620,13 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
             }
         }
 
-        /** The bank the pad shows (its global block: 1 = PAD BANK's B), else the one it last played in. */
+        /**
+         * The bank the pad shows (its global block: 1 = PAD BANK's B), else the one it last played in. The block's own
+         * PAD BANK byte says it ([SmcPadProtocol.GLOBAL_PAD_BANK]); before 2026-12-20 only "it stands on bank B's
+         * records" was read, which a pad moved by OCTAVE never does: its bank B was then never painted.
+         */
         private fun shownBank(d: MidiHub.Device) =
-            shownNow?.let { if (it.bank == SmcPadProtocol.BANK_B) 1 else 0 } ?: d.bank
+            shownNow?.let { if (it.onB) 1 else 0 } ?: d.bank
 
         /**
          * Only the 16 pads the pad shows are painted; the other bank's 16 wait until PAD BANK shows them (the poll sees

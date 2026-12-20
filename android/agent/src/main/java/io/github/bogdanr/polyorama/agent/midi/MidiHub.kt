@@ -332,7 +332,7 @@ class MidiHub(private val svc: AgentService) {
         PadHelpHost.show(svc) {
             // closes by itself when the pad's wall stops asking (it asks every 5 s while the pad is used)
             if (!remoteHelpOn || System.currentTimeMillis() - remoteHelpAt > Surface.HELP_IDLE_MS) { remoteHelpOn = false; null }
-            else io.github.bogdanr.polyorama.core.midi.PadHelp.sheet(t.id, t.view(0, 0).copy(target = t.label, modes = t.modes(), mode = t.modes()[0]))
+            else io.github.bogdanr.polyorama.core.midi.PadHelp.sheet(t.id, t.view(0, 0, 0).copy(target = t.label, modes = t.modes(), mode = t.modes()[0]))
         }
     }
 
@@ -497,6 +497,20 @@ class MidiHub(private val svc: AgentService) {
         }
     }
 
+    /**
+     * The pad says which PAD BANK it shows ([bank]: 0 = A, 1 = B; the SMC-PAD's status block, read by its lights, since
+     * the button sends no MIDI): the surface's view, the wall's HUD and the pad's lights follow before a pad is played.
+     * Done on the hub's worker, so the lights' thread never waits behind the input.
+     */
+    fun padBankSeen(d: Device, bank: Int) {
+        try {
+            worker.execute {
+                synchronized(d) { d.surface?.bankSeen(bank); if (bank == 0 || bank == 1) d.bank = bank }
+                d.viewsStale = true
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
     /** Runs [f] under device [addr]'s lock (its surface is not thread-safe); nothing when there is no such device. */
     fun onDevice(addr: String?, f: () -> Unit) {
         val d = addr?.let { devices[it] } ?: return
@@ -541,6 +555,12 @@ class MidiHub(private val svc: AgentService) {
     private fun sysex(d: Device, bytes: ByteArray) {
         // PD7: the pad's answers to its lights (the poll's twice a second) stay out of the log and Pad Live
         if (lights.sysex(d, bytes)) return
+        // the SMC-PAD on its DAW preset says its buttons and knobs in SysEx: the same controls, played as the profile's own
+        // messages (owner 2026-12-20: on that preset VMS-1 took the pads only: no Play, no `<` `>`, no knob)
+        if (d.profile.sysex == io.github.bogdanr.polyorama.core.midi.SmcPadDaw.ID) {
+            val said = io.github.bogdanr.polyorama.core.midi.SmcPadDaw.translate(bytes, d.profile)
+            if (said != null) { said.msg?.let { message(d, it) }; return }
+        }
         log(d, Line(System.currentTimeMillis(), null, bytes, null, 0))
         for (w in watchers) runCatching { w(d, null, null) }
     }

@@ -157,7 +157,7 @@ class RemoteSurfaceTarget(private val sink: Sink, private val clock: () -> Long)
         return true
     }
 
-    override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {
+    override fun knob(mode: Int, page: Int, i: Int, delta: Double) {
         when (i) {
             0 -> {
                 val lv = sink.volume()
@@ -174,7 +174,7 @@ class RemoteSurfaceTarget(private val sink: Sink, private val clock: () -> Long)
     private fun volBase(lv: Int): Double =
         if (clock() - volAt < VOL_TRUST_MS || abs(volExact * 100 - lv) < 1.0) volExact else lv / 100.0
 
-    override fun knobValue(mode: Int, bank: Int, i: Int): Double = when (i) {
+    override fun knobValue(mode: Int, page: Int, i: Int): Double = when (i) {
         0 -> sink.volume().let { if (it < 0) Double.NaN else volBase(it) }
         else -> Double.NaN
     }
@@ -192,7 +192,7 @@ class RemoteSurfaceTarget(private val sink: Sink, private val clock: () -> Long)
         }
     }
 
-    override fun view(mode: Int, bank: Int): SurfaceView {
+    override fun view(mode: Int, bank: Int, page: Int): SurfaceView {
         val lv = sink.volume()
         val favs = sink.favourites().filter { it != Scenes.VMS.id && it != Catalog.INSTRUMENT }.distinct()
         return SurfaceView(

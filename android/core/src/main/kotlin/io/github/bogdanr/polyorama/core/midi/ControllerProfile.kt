@@ -40,6 +40,11 @@ data class ControllerProfile(
      * "unknown", drawn on the pads held (owner 2026-12-04: the SMC-PAD's pressure filled Pad Live's unknowns).
      */
     val aftertouch: Boolean = false,
+    /**
+     * How the device's SysEx is read, "" = not at all: [SmcPadDaw.ID] (`"sysex": "smc-daw"`) plays the SMC-PAD's DAW
+     * preset, whose buttons and knobs come as SysEx, as these elements' own messages.
+     */
+    val sysex: String = "",
 ) {
     /**
      * The device's case seen from above: the whole [width] × [height] box with rounded corners of [radius] (profile units),
@@ -130,6 +135,7 @@ data class ControllerProfile(
         "banks" to banks, "size" to listOf(width, height), "vms_drums" to vmsDrums, "surface" to surface,
         "generic" to generic, "aftertouch" to if (aftertouch) "channel" else null,
     ).also { o ->
+        if (sysex.isNotEmpty()) o["sysex"] = sysex
         body?.let { b -> o["body"] = linkedMapOf("radius" to b.radius, "label" to b.label) }
         o["elements"] = elements.map { e ->
             linkedMapOf<String, Any?>("id" to e.id, "kind" to e.kind.name.lowercase(), "type" to e.msg.name.lowercase(),
@@ -211,7 +217,8 @@ data class ControllerProfile(
             return ControllerProfile(id, (o["name"] as? String) ?: id, names, strings(match?.get("usb_ports")), banks,
                 size?.getOrNull(0) ?: 100.0, size?.getOrNull(1) ?: 100.0, elements,
                 (o["vms_drums"] as? String)?.takeIf { it == "chromatic" } ?: "white", o["surface"] == true, body = body,
-                aftertouch = o["aftertouch"] == "channel")
+                aftertouch = o["aftertouch"] == "channel",
+                sysex = (o["sysex"] as? String).orEmpty().also { if (it.isNotEmpty() && it != SmcPadDaw.ID) fail("$id: sysex must be \"${SmcPadDaw.ID}\" or left out") })
         }
 
         private fun num(v: Any?, d: Double = 0.0) = (v as? Number)?.toDouble() ?: d

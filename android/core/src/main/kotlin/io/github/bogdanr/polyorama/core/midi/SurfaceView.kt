@@ -19,6 +19,11 @@ data class SurfaceView(
     val modeIndex: Int = 0,
     /** The bank the pads were last played in (0 = A, the play layer; 1 = B, the function layer). */
     val bank: Int = 0,
+    /**
+     * The bank the knobs were last turned in (0 = the first, 1 = the SMC-PAD's KNOB BANK 2): [knobs] is that page. It is
+     * the knobs' own, whatever [bank] the pads are in (owner 2026-12-20: KNOB BANK did nothing, PAD BANK moved the knobs).
+     */
+    val knobBank: Int = 0,
     /** 16 pads in profile order: pad 1 (bottom-left) first, MPC order. */
     val pads: List<Pad> = List(16) { Pad() },
     /** 8 knobs, K1 first. */
@@ -61,6 +66,7 @@ data class SurfaceView(
 
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "target" to target, "mode" to mode, "modes" to modes, "mode_index" to modeIndex, "bank" to bank,
+        "knob_bank" to knobBank,
         "pads" to pads.map { linkedMapOf("label" to it.label, "text" to it.text, "color" to "#%06X".format(it.color and 0xFFFFFF),
             "level" to it.level.name.lowercase(), "playhead" to it.playhead) },
         "knobs" to knobs.map { linkedMapOf("label" to it.label, "value" to it.value.takeIf { v -> !v.isNaN() }, "text" to it.text, "steps" to it.steps) },
@@ -94,7 +100,8 @@ data class SurfaceView(
  * (`core/instrument`, PD5), the Polyorama remote (PD2). The [Surface] turns the device's raw messages
  * into these calls; a target never sees MIDI.
  *
- * Modes and banks are indexes: [mode] into [modes], bank 0 = A (play), 1 = B (function).
+ * Modes and banks are indexes: [mode] into [modes], bank 0 = A (play), 1 = B (function). The knobs have banks of their
+ * own (`page`: 0, or 1 after the SMC-PAD's KNOB BANK): what a knob is never depends on the pads' bank.
  */
 interface SurfaceTarget {
     /** Stable id ("vms", "synth", "remote"): the surface remembers each target's last mode by it. */
@@ -109,11 +116,11 @@ interface SurfaceTarget {
     fun pad(mode: Int, bank: Int, i: Int, velocity: Int, down: Boolean)
 
     /**
-     * Knob [i] (0-7) turned, already value-scaled by the [Surface]: for a continuous knob [delta] is a share of
-     * the parameter's range (new = old + delta, landing inside 0..1); for a stepped one ([SurfaceView.Knob.steps] > 1)
-     * it is whole steps (±1).
+     * Knob [i] (0-7) of knob bank [page] turned, already value-scaled by the [Surface]: for a continuous knob [delta] is
+     * a share of the parameter's range (new = old + delta, landing inside 0..1); for a stepped one
+     * ([SurfaceView.Knob.steps] > 1) it is whole steps (±1).
      */
-    fun knob(mode: Int, bank: Int, i: Int, delta: Double)
+    fun knob(mode: Int, page: Int, i: Int, delta: Double)
 
     /**
      * A transport or other button, by role (play, stop, record; prev/next with one mode). Calls come as:
@@ -122,17 +129,17 @@ interface SurfaceTarget {
      */
     fun button(id: String, down: Boolean, long: Boolean)
 
-    /** What the surface shows now in [mode] and [bank]. */
-    fun view(mode: Int, bank: Int): SurfaceView
+    /** What the surface shows now in [mode]: the pads of [bank], the knobs of knob bank [page]. */
+    fun view(mode: Int, bank: Int, page: Int): SurfaceView
 
-    /** Knob [i]'s value now, 0..1 (NaN = unknown), for value scaling. Override when [view] is costly. */
-    fun knobValue(mode: Int, bank: Int, i: Int): Double = view(mode, bank).knobs.getOrNull(i)?.value ?: Double.NaN
+    /** Knob [i]'s value now in knob bank [page], 0..1 (NaN = unknown), for value scaling. Override when [view] is costly. */
+    fun knobValue(mode: Int, page: Int, i: Int): Double = view(mode, 0, page).knobs.getOrNull(i)?.value ?: Double.NaN
 
     /** Knob [i]'s steps (> 1 = stepped). */
-    fun knobSteps(mode: Int, bank: Int, i: Int): Int = view(mode, bank).knobs.getOrNull(i)?.steps ?: 0
+    fun knobSteps(mode: Int, page: Int, i: Int): Int = view(mode, 0, page).knobs.getOrNull(i)?.steps ?: 0
 
     /** Knob units per step of a stepped knob [i] ([Surface.STEP_UNITS] unless the target wants it finer). */
-    fun knobStepUnits(mode: Int, bank: Int, i: Int): Int = Surface.STEP_UNITS
+    fun knobStepUnits(mode: Int, page: Int, i: Int): Int = Surface.STEP_UNITS
 
     /**
      * The target's own timers (a held key repeating), run by the [Surface] on each message and every ~50 ms while

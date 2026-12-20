@@ -49,12 +49,13 @@ class VmsSurfaceTargetTest {
     private fun release(role: String) = cc(profile.role(role)!!.num(0), 0)
     private fun button(role: String) { press(role); release(role) }
     private fun to(mode: VmsSurfaceTarget.Mode) { while (s.mode != mode.ordinal) button("next") }
-    private fun knob(k: Int, value: Int) = cc(30 + k, value)
+    /** Knob [k] (0-7) of knob bank [bank]: the pad's KNOB BANK 2 sends CC 38-45 for the same knobs. */
+    private fun knob(k: Int, value: Int, bank: Int = 0) = cc(30 + 8 * bank + k, value)
     /** Turns knob [k] from [from] to [until] one unit at a time, as a hand does. */
-    private fun turn(k: Int, from: Int, until: Int) { knob(k, from); var v = from; while (v != until) { v += if (until > v) 1 else -1; knob(k, v) } }
+    private fun turn(k: Int, from: Int, until: Int, bank: Int = 0) { knob(k, from, bank); var v = from; while (v != until) { v += if (until > v) 1 else -1; knob(k, v, bank) } }
     private fun view() = s.view()!!
     /** The view of the mode the surface is in, in [bank] whatever the last pad's. */
-    private fun viewIn(bank: Int) = target.view(s.mode, bank)
+    private fun viewIn(bank: Int) = target.view(s.mode, bank, s.knobBank)
     private fun later(ms: Long) { now += ms; s.tick() }
     /** The beat runs for [ms], pumped every 15 ms as the wall's thread does. */
     private fun run(ms: Long) { val until = port.clock + ms; while (port.clock < until) { port.clock += 15; vms.pump() } }
@@ -68,7 +69,7 @@ class VmsSurfaceTargetTest {
         for (m in VmsSurfaceTarget.Mode.values()) {
             to(m)
             assertEquals(m.label, view().mode)
-            hints += target.view(m.ordinal, 0).hint; hints += target.view(m.ordinal, 1).hint
+            hints += target.view(m.ordinal, 0, 0).hint; hints += target.view(m.ordinal, 1, 0).hint
         }
         assertTrue(hints.size >= 9, "one hint line per mode and layer: $hints")
         // the steps read from the top-left pad, and back
@@ -259,12 +260,44 @@ class VmsSurfaceTargetTest {
         assertEquals(VmsView.PATTERN, vms.view)
         later(VmsSurfaceTarget.HOME_MS + 10)
         assertEquals(VmsView.VOICE, vms.view, "Drums is played on the voice's picture")
-        // octave, a stepped handle on bass bank B
+        // octave, a stepped handle on the bass's second knob bank
         to(VmsSurfaceTarget.Mode.BASS_KEYS)
-        tap(15, bank = 1)
+        knob(4, 60, bank = 1)
         assertEquals(3, view().knobs[4].steps)
-        turn(4, 60, 60 - Surface.STEP_UNITS)
+        turn(4, 60, 60 - Surface.STEP_UNITS, bank = 1)
         assertEquals(-1.0, vms.bass.settings[BassParam.OCTAVE])
+    }
+
+    /**
+     * The bass's envelope (owner 2026-12-20: "I don't have all four ADSR knobs"): KNOB BANK puts Attack, Decay, Sustain
+     * and Release on K1-K4, whatever bank the pads are in; the pads' bank B leaves the knobs where they are.
+     */
+    @Test fun knobBankTwoIsTheBasssEnvelopeWhateverThePadsBank() {
+        to(VmsSurfaceTarget.Mode.BASS_KEYS)
+        tap(0, bank = 1)                                       // the pads' bank B (octave down)
+        assertEquals(1, view().bank); assertEquals(0, view().knobBank)
+        assertEquals(listOf("vms_cutoff", "vms_resonance", "vms_env_amount", "vms_drive"), view().knobs.take(4).map { it.label }, "PAD BANK does not move the knobs")
+        tap(0)                                                 // back on bank A, playing notes
+        knob(0, 20, bank = 1)                                  // KNOB BANK: the first touch already shows the page
+        assertEquals(0, view().bank); assertEquals(1, view().knobBank)
+        assertEquals(listOf("vms_attack", "vms_decay", "vms_sustain", "vms_release"), view().knobs.take(4).map { it.label })
+        val before = BassParam.values().associateWith { vms.bass.settings[it] }
+        turn(0, 20, 60, bank = 1); turn(1, 60, 90, bank = 1); turn(2, 60, 30, bank = 1); turn(3, 20, 80, bank = 1)
+        assertTrue(vms.bass.settings[BassParam.ATTACK] > before.getValue(BassParam.ATTACK))
+        assertTrue(vms.bass.settings[BassParam.DECAY] > before.getValue(BassParam.DECAY))
+        assertTrue(vms.bass.settings[BassParam.SUSTAIN] < before.getValue(BassParam.SUSTAIN))
+        assertTrue(vms.bass.settings[BassParam.RELEASE] > before.getValue(BassParam.RELEASE))
+        assertEquals(before.getValue(BassParam.CUTOFF), vms.bass.settings[BassParam.CUTOFF], "the first knob bank's handles were not touched")
+        assertEquals(VmsFocus.bass(BassParam.RELEASE), vms.focus, "the cursor is on the handle last turned")
+        // the drums have one page: the same on both knob banks
+        to(VmsSurfaceTarget.Mode.DRUMS)
+        assertEquals("vms_tune", view().knobs[0].label); assertEquals(1, view().knobBank)
+        // a bass step held gives K1 its pitch on either knob bank
+        to(VmsSurfaceTarget.Mode.BASS_STEPS)
+        hit(12)
+        assertEquals("pad_v_pitch", view().knobs[0].label); assertEquals("vms_decay", view().knobs[1].label)
+        lift(12)
+        assertEquals("vms_attack", view().knobs[0].label)
     }
 
     @Test fun aKnobTurnedWhileRecordingKeepsTheMovement() {

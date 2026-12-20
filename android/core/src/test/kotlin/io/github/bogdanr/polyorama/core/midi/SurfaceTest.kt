@@ -12,22 +12,32 @@ class SurfaceTest {
     private val profile = ControllerProfile.parse(File("../agent/src/main/assets/midi/smc-pad.json").readText())
     private var now = 1000L
 
-    /** A target that writes down what it is told and keeps eight 0..1 parameters (K8 stepped, 4 steps). */
+    /**
+     * A target that writes down what it is told and keeps eight 0..1 parameters for each knob bank ([params] the first,
+     * [params2] the second; K8 stepped, 4 steps, [stepped] and [stepped2]).
+     */
     private class Fake(override val id: String = "fake", private val modeCount: Int = 3) : SurfaceTarget {
         override val label = "fake_title"
         val calls = ArrayList<String>()
         val params = DoubleArray(8) { 0.5 }
+        val params2 = DoubleArray(8) { 0.5 }
         var stepped = 0
+        var stepped2 = 0
         override fun modes() = List(modeCount) { "mode_$it" }
         override fun pad(mode: Int, bank: Int, i: Int, velocity: Int, down: Boolean) { calls += "pad m$mode b$bank $i $velocity ${if (down) "down" else "up"}" }
-        override fun knob(mode: Int, bank: Int, i: Int, delta: Double) {
-            if (i == 7) { stepped = (stepped + delta.toInt()).coerceIn(0, 3); calls += "step $stepped" }
-            else params[i] = (params[i] + delta).coerceIn(0.0, 1.0)
+        override fun knob(mode: Int, page: Int, i: Int, delta: Double) {
+            if (i == 7) {
+                if (page == 0) { stepped = (stepped + delta.toInt()).coerceIn(0, 3); calls += "step $stepped" }
+                else { stepped2 = (stepped2 + delta.toInt()).coerceIn(0, 3); calls += "step2 $stepped2" }
+            } else (if (page == 0) params else params2).let { it[i] = (it[i] + delta).coerceIn(0.0, 1.0) }
         }
         override fun button(id: String, down: Boolean, long: Boolean) { calls += "button $id ${if (down) "down" else "up"}${if (long) " long" else ""}" }
-        override fun view(mode: Int, bank: Int) = SurfaceView(
-            pads = List(16) { SurfaceView.Pad(text = "${it + 1}") },
-            knobs = List(8) { if (it == 7) SurfaceView.Knob("wave", stepped / 3.0, steps = 4) else SurfaceView.Knob("p$it", params[it]) },
+        override fun view(mode: Int, bank: Int, page: Int) = SurfaceView(
+            pads = List(16) { SurfaceView.Pad(text = "${it + 1}", label = "bank$bank") },
+            knobs = List(8) {
+                if (it == 7) SurfaceView.Knob("wave", (if (page == 0) stepped else stepped2) / 3.0, steps = 4)
+                else SurfaceView.Knob(if (page == 0) "p$it" else "q$it", (if (page == 0) params else params2)[it])
+            },
             hint = "hint_m$mode",
         )
         override fun holdMs(mode: Int, bank: Int, control: String) = if (control == "pad:12") 1000L else super.holdMs(mode, bank, control)
@@ -37,16 +47,73 @@ class SurfaceTest {
     private fun surface(t: SurfaceTarget? = Fake()) = Surface(profile) { now }.also { it.target = t }
     private fun Surface.send(st: Int, d1: Int, d2: Int = 0) = input(MidiMsg(st, d1, d2))
 
-    /** KNOB BANK sends CC 38-45 for the same knobs: each bank keeps its own last value, so switching never jumps. */
+    /**
+     * KNOB BANK sends CC 38-45 for the same knobs: they are the target's second page of knobs, and each bank keeps its own
+     * last value, so switching never jumps (the owner's pad, 2026-12-20: knob 7 sent CC 36 = 53, CC 44 = 55, CC 36 = 52,
+     * CC 44 = 74).
+     */
     @Test
-    fun theSecondKnobBankTurnsTheSameKnobWithoutAJump() {
+    fun theSecondKnobBankIsTheTargetsSecondPageWithoutAJump() {
         val f = Fake(); val s = surface(f)
-        s.send(0xB0, 30, 100); s.send(0xB0, 30, 101)          // bank 1 at 101
+        s.send(0xB0, 30, 100); s.send(0xB0, 30, 101)          // knob bank 1 at 101
         val p = f.params[0]
-        s.send(0xB0, 38, 5)                                   // KNOB BANK: the first message only says where it is
-        assertEquals(p, f.params[0])
+        assertTrue(p > 0.5); assertEquals(0, s.knobBank); assertEquals("p0", s.view()!!.knobs[0].label)
+        now += 500
+        s.send(0xB0, 38, 5)                                   // KNOB BANK: the first message only says where the knob is …
+        assertEquals(p, f.params[0]); assertEquals(0.5, f.params2[0])
+        // … but it already says which page the knobs are on
+        assertEquals(1, s.knobBank); assertEquals(1500L, s.knobBankAt)
+        assertEquals(1, s.view()!!.knobBank); assertEquals("q0", s.view()!!.knobs[0].label)
         s.send(0xB0, 38, 6)
-        assertTrue(f.params[0] > p, "a turn up in bank 2 moves the same knob up")
+        assertTrue(f.params2[0] > 0.5, "a turn up in knob bank 2 moves the second page's parameter up")
+        assertEquals(p, f.params[0], "and leaves the first page's alone")
+        s.send(0xB0, 30, 100)                                 // back on knob bank 1: counted from its own 101, no jump
+        assertEquals(0, s.knobBank)
+        assertTrue(f.params[0] < p && f.params[0] > p - 0.03, "one unit down from where bank 1 was left: ${f.params[0]}")
+    }
+
+    /** The knobs' page is the knobs' own bank: the pads' bank never moves it, and KNOB BANK never moves the pads. */
+    @Test
+    fun theKnobsBankAndThePadsBankAreApart() {
+        val f = Fake(); val s = surface(f)
+        s.send(0x99, 52, 100); s.send(0x89, 52, 0)            // a pad of bank B
+        assertEquals(1, s.bank); assertEquals(0, s.knobBank)
+        s.send(0xB0, 31, 60); s.send(0xB0, 31, 70)
+        assertTrue(f.params[1] > 0.5, "pads on B, knobs still on their first page")
+        assertEquals(0.5, f.params2[1])
+        s.send(0xB0, 39, 60); s.send(0xB0, 39, 50)            // KNOB BANK 2
+        assertTrue(f.params2[1] < 0.5)
+        s.send(0x99, 36, 100); s.send(0x89, 36, 0)            // a pad of bank A
+        val v = s.view()!!
+        assertEquals(0, v.bank); assertEquals("bank0", v.pads[0].label)
+        assertEquals(1, v.knobBank); assertEquals("q1", v.knobs[1].label, "the pads went back to A, the knobs stay on their second page")
+        assertEquals(1, v.toJson()["knob_bank"])
+    }
+
+    /** A stepped knob counts its units per knob bank: half a step left in one bank is not finished by the other. */
+    @Test
+    fun steppedKnobsCountPerKnobBank() {
+        val f = Fake(); val s = surface(f)
+        s.send(0xB0, 37, 40); for (v in 41..46) s.send(0xB0, 37, v)       // six units of eight on bank 1
+        s.send(0xB0, 45, 40); for (v in 41..46) s.send(0xB0, 45, v)       // six on bank 2
+        assertEquals(0, f.stepped); assertEquals(0, f.stepped2)
+        s.send(0xB0, 45, 47); s.send(0xB0, 45, 48)
+        assertEquals(1, f.stepped2); assertEquals(0, f.stepped)
+    }
+
+    /** A pad that says which bank it shows without being played (the SMC-PAD's status block): the view follows at once. */
+    @Test
+    fun aBankThePadReportsIsShownBeforeAPadIsPlayed() {
+        val f = Fake(); val s = surface(f)
+        assertEquals("bank0", s.view()!!.pads[0].label)
+        s.bankSeen(1)
+        assertEquals(1, s.bank); assertEquals("bank1", s.view()!!.pads[0].label)
+        s.bankSeen(7); assertEquals(1, s.bank, "only A or B")
+        s.send(0x99, 36, 100)                                  // a pad says its own bank, as ever
+        assertEquals(0, s.bank)
+        s.bankSeen(1)                                          // … and one held stays in the bank it was pressed in
+        s.send(0x89, 36, 0)
+        assertEquals("pad m0 b0 0 0 up", f.calls.last())
     }
 
     @Test
