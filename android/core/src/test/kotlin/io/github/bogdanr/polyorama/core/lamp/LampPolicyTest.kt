@@ -318,4 +318,13 @@ class LampPolicyTest {
         // A person's manual hold wins.
         assertFalse(LampPolicy.surfaceDarkOff(10 * min, 0, 0, 11 * min))
     }
+
+    /** A video's or a lesson's hold re-darkens a wall the agent lit by itself, never one a person lit (2026-12-19). */
+    @Test fun byPersonTellsAPersonFromTheAgent() {
+        for (why in listOf("power key", "remote key", "key on wall 7", "power key on wall 2", "api 192.0.2.4", "by ha", "cast",
+            "action film_night by phone", "auto focus by web"))
+            assertTrue(LampPolicy.byPerson(why), why)
+        for (why in listOf("hot", "presence", "surface content", "fan-error guard", "video on wall 3 ended", "lesson on wall 3 ended"))
+            assertFalse(LampPolicy.byPerson(why), why)
+    }
 }

@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-19
+- en: During a film, the other projectors stay dark after an update or a restart, and the remote's volume no longer turns them on
+  ro: În timpul unui film, celelalte proiectoare rămân stinse după o actualizare sau o repornire, iar volumul de pe telecomandă nu le mai aprinde
 - en: After an update a projector goes back to its own screen, instead of showing an old app (such as Settings) left open behind it
   ro: După o actualizare, proiectorul revine la ecranul lui, în loc să arate o aplicație veche (de exemplu Setări) rămasă deschisă în spate
 - en: A film on one projector now also turns off the ceiling and floor projectors, not only the walls

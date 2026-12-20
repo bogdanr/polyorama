@@ -98,10 +98,12 @@ class Lamp(private val svc: AgentService) {
     /** Why it is dark: "video" or "lesson" (a child's lesson on [videoDarkFrom], learn/LessonRoom). */
     @Volatile private var videoDarkCause = "video"
     /**
-     * A person lit this wall during a lesson's dark (Power, phone, web): the lesson's hold leaves it lit until the next
-     * lesson. Not kept across a restart, so a wall restarted mid-lesson goes dark again at the next hold (2026-12-11).
+     * A person lit this wall since the last darken (Power, a key, phone, web): the hold of a video or a lesson leaves it
+     * lit. Not kept across a restart, so a wall restarted while dark for a film or a lesson goes dark again and takes
+     * the lease at the next hold (lessons 2026-12-11; films 2026-12-19: an update restarted five dark walls mid-film,
+     * they forgot why they were dark and a volume press for the film lit the room).
      */
-    @Volatile private var lessonLitByPerson = false
+    @Volatile private var litByPerson = false
     val videoDark: Boolean get() = SystemClock.elapsedRealtime() < videoDarkUntilMs
     /** The wall whose video keeps this one dark, or -1. */
     val videoDarkWall: Int get() = if (videoDark) videoDarkFrom else -1
@@ -161,7 +163,7 @@ class Lamp(private val svc: AgentService) {
         return when (what) {
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.DARKEN -> {
                 videoDarkUntilMs = now + lease; videoDarkFrom = fromWall; videoDarkCause = cause
-                if (cause == "lesson") lessonLitByPerson = false
+                litByPerson = false
                 if (lit) off("$cause on wall ${fromWall + 1}", manual = false) else "already dark"
             }
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.HOLD -> when {
@@ -169,15 +171,17 @@ class Lamp(private val svc: AgentService) {
                 // (not a wall that heat relit).
                 videoDark -> {
                     videoDarkUntilMs = now + lease
-                    if (lit && !lessonLitByPerson && reason != "on: hot") off("$cause on wall ${fromWall + 1}", manual = false) else "held"
+                    if (lit && !litByPerson && reason != "on: hot") off("$cause on wall ${fromWall + 1}", manual = false) else "held"
                 }
-                // A lesson keeps the room dark even for a wall that came back lit (an install or a crash restarted it,
-                // 2026-12-11: five walls lit through a child's lesson); a person who lit it keeps it lit.
-                cause == "lesson" && !lessonLitByPerson -> {
+                // Not dark for it, and no person lit this wall since: it restarted (an install, a crash) or its lease ran
+                // out while the video's wall was out of reach. Dark again, keys ignored again (lessons 2026-12-11,
+                // films 2026-12-19). Heat that relit it keeps it lit.
+                !litByPerson -> {
                     videoDarkUntilMs = now + lease; videoDarkFrom = fromWall; videoDarkCause = cause
-                    if (lit) off("lesson on wall ${fromWall + 1}", manual = false) else "already dark"
+                    AgentLog.add("lamp: dark again for the $cause on wall ${fromWall + 1} (its hold, this wall had forgotten it)")
+                    if (lit && reason != "on: hot") off("$cause on wall ${fromWall + 1}", manual = false) else if (lit) "lit by heat" else "already dark"
                 }
-                else -> "not dark for a video"
+                else -> "lit by a person"
             }
             io.github.bogdanr.polyorama.core.lamp.VideoDark.Step.WAKE -> if (videoDark) {
                 videoDarkUntilMs = 0
@@ -256,7 +260,7 @@ class Lamp(private val svc: AgentService) {
             AgentLog.add("lamp: wake $why ignored, dark for the lesson on wall ${videoDarkFrom + 1}")
             return "dark for the lesson on wall ${videoDarkFrom + 1}"
         }
-        if (videoDark && videoDarkCause == "lesson" && why != "hot") lessonLitByPerson = true
+        if (LampPolicy.byPerson(why)) litByPerson = true
         if (why != "hot") videoDarkUntilMs = 0
         // Presence and heat light the lamp by themselves: only the idle clock, not a person's input.
         if (why == "presence" || why == "hot") touchQuiet(why) else touch(why)

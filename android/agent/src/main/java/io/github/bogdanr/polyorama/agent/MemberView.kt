@@ -86,6 +86,10 @@ class MemberView(private val svc: AgentService) {
         }
     }
 
+    /** The `lamp` object of a member's `status` event (the same JSON as its `lamp` event), or null. */
+    private fun statusLamp(status: String): String? =
+        runCatching { org.json.JSONObject(status).optJSONObject("lamp")?.toString() }.getOrNull()
+
     private fun stream(l: Link, addr: String) {
         val target = "/api/events"
         val host = if (addr.contains(':')) addr else "$addr:${AgentService.PORT}"
@@ -115,6 +119,10 @@ class MemberView(private val svc: AgentService) {
                         if (data.isNotEmpty() && type != "ready") {
                             val d = data.toString()
                             if (type in KEPT) l.last[type] = d
+                            // The full status a connect starts with carries the lamp; a `lamp` event comes only
+                            // when it changes. Without this a wall that restarted never knew a peer was lit
+                            // ([Lamp.othersLit]: a volume press for a film lit the room, 2026-12-19).
+                            if (type == "status") statusLamp(d)?.let { l.last["lamp"] = it }
                             if (type == "kinect_presence") presence(l.unit, d)
                             if (type == "room_light") svc.roomLight.heard(l.unit, d)
                             Events.publishCluster(l.unit, type, d)

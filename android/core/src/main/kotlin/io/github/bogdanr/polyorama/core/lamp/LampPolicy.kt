@@ -35,6 +35,16 @@ object LampPolicy {
     /** A report older than this no longer counts: an unplugged or offline Kinect is "unknown". */
     const val FRESH_MS = 10_000L
 
+    /** Lamp-on reasons the agent gives by itself (not a person's): heat, someone seen, a scene with a picture here. */
+    private val AUTO_ON = setOf("hot", "presence", "surface content", "fan-error guard")
+
+    /**
+     * The lamp came on for a person ([why] as given to the agent's `Lamp.on`): Power, a key, phone, web, Home Assistant,
+     * a cast. A video's or a lesson's hold leaves such a wall lit; a wall lit by itself (or by the end of a video's
+     * dark, "… ended") goes dark again at the next hold.
+     */
+    fun byPerson(why: String): Boolean = why !in AUTO_ON && !why.endsWith(" ended")
+
     /** After a lamp-off by a person, presence can't turn it back on for this long. */
     const val MANUAL_HOLD_MS = 120_000L
 
