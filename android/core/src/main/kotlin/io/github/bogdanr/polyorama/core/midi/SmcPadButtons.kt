@@ -13,9 +13,16 @@ package io.github.bogdanr.polyorama.core.midi
  *   own (`<` `>` white, Play green, Pause and Rec red), on or off, one brightness.
  * - The record keeps sending its CC: only the light changes hands.
  *
+ * - On the DAW preset (SHIFT + pad 2; measured 2026-12-20) the five records hold Mackie's numbers ([DAW]: 2E, 2F, 5E,
+ *   5D, 5F) and Play, Pause and Rec leave the factory already lit by the host (their last byte is their own number).
+ *   The lights had only been looked for under the first preset's numbers, so on this preset none was ours and Play,
+ *   Pause and Rec stayed dark whatever played (owner 2026-12-20: "those are very important").
+ *
  * So each button is either the pad's own ([want] null: the factory look) or ours, on or off. In the room (the remote)
- * and in Pad Live the pad keeps its own; with an instrument in front Play shows playing, Rec recording, `<` `>` are on
- * (they step modes), and a held button is on. A lesson or tip that points at a button blinks it, anywhere.
+ * and in Pad Live the pad keeps its own. With an instrument in front they read as a hardware transport does: Play is
+ * lit while it plays, Pause (the instrument's Stop) while it stands still, Rec is lit while it records and blinks
+ * while Record is armed and the beat stands still; `<` `>` are on (they step modes), and a held button is on. A
+ * lesson or tip that points at a button blinks it, anywhere.
  */
 object SmcPadButtons {
     /** The five records in the pad's config, in order (CC 25 to 29 on the factory map). */
@@ -26,6 +33,22 @@ object SmcPadButtons {
     /** Byte 2 of a button record: the number the button sends (and is lit by). */
     const val NUMBER_AT = 2
     const val FACTORY = 0xFF
+    /** The numbers the five buttons have on the DAW preset, in [ROLES]' order (Mackie Control's own). */
+    val DAW = intArrayOf(0x2E, 0x2F, 0x5E, 0x5D, 0x5F)
+
+    /**
+     * Whether a button record that sends [number] is role [role]'s (an index into [ROLES]) for a profile whose element
+     * of that role sends [profileNumber]: the first preset's own number, or the DAW preset's.
+     */
+    fun ours(role: Int, number: Int, profileNumber: Int): Boolean = number == profileNumber || number == DAW.getOrNull(role)
+
+    /**
+     * What a record's light byte was before us, given what it holds now ([tail]) and the [number] it sends. A byte that
+     * is the number itself is ours from before the agent restarted, except where the factory has it so (the DAW
+     * preset's Play, Pause and Rec): there it is the pad's own.
+     */
+    fun original(role: Int, number: Int, tail: Int): Int =
+        if (tail != number) tail else if (number == DAW.getOrNull(role) && role >= 2) number else FACTORY
 
     const val BLINK_MS = 400L
 
@@ -47,7 +70,9 @@ object SmcPadButtons {
                 r in cued -> blinkOn
                 !ours -> null
                 r == "prev" || r == "next" -> true
-                r == "stop" -> false
+                // a transport's three lights: playing, standing still, recording (armed and waiting: it blinks)
+                r == "stop" -> view?.buttons?.get("play")?.lit != true
+                r == "record" -> view?.buttons?.get(r)?.lit == true && (view.buttons["play"]?.lit == true || blinkOn)
                 else -> view?.buttons?.get(r)?.lit == true
             }
         }

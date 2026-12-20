@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-20
+- en: The SMC-PAD's Play, Pause and Rec light up again with an instrument, on the DAW preset too, as on a hardware transport: Play while it plays, Pause while it stands still, Rec while it records (blinking while armed and stopped)
+  ro: Play, Pause și Rec de pe SMC-PAD se aprind din nou cu un instrument, și pe presetul DAW, ca la un transport hardware: Play cât cântă, Pause cât stă, Rec cât înregistrează (clipește cât e armat și oprit)
 - en: VMS-1 on the SMC-PAD is laid out anew: < and > choose what the pads are (Drums, Bass, Session, Songs), PAD BANK switches between playing and writing the 16 steps, KNOB BANK turns the knobs to their second page. One press writes a step, as hard as it is struck; held, K1 and K2 change that step
   ro: VMS-1 pe SMC-PAD are o așezare nouă: < și > aleg ce sunt padurile (Tobe, Bas, Sesiune, Melodii), PAD BANK schimbă între cântat și scrisul celor 16 pași, KNOB BANK trece knob-urile pe a doua pagină. O apăsare scrie un pas, cât de tare e lovit; ținut apăsat, K1 și K2 schimbă acel pas
 - en: VMS-1 keeps songs: 32 places in the pad's Songs mode (a tap plays a song from the next bar at its own tempo, an empty pad takes a copy, Rec with an empty pad a new empty song), and a list on the web (Library › VMS-1 › Songs) and on the phone (♫) to name, lock, download or bin them

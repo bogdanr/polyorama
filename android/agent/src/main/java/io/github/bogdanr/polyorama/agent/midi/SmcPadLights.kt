@@ -469,12 +469,13 @@ class SmcPadLights(private val svc: AgentService, private val hub: MidiHub) {
                 if (!config.has(at, SmcPadProtocol.BUTTON_BYTES)) continue
                 val num = config.bytes[at + SmcPadButtons.NUMBER_AT].toInt() and 0xFF
                 val e = p.elements.firstOrNull { it.role == role } ?: continue
-                if (e.num(0) != num) continue
+                // (the first preset's number, or the DAW preset's: SmcPadDaw plays that preset's buttons as the profile's)
+                if (!SmcPadButtons.ours(i, num, e.num(0))) continue
                 val tail = config.bytes[at + SmcPadButtons.FEEDBACK_AT].toInt() and 0xFF
                 btnNumber[i] = num
                 btnNow[i] = tail
                 // ours left from before (the agent restarted with the pad on): the pad's own is the factory value
-                btnOriginal[i] = if (tail == num) SmcPadButtons.FACTORY else tail
+                btnOriginal[i] = SmcPadButtons.original(i, num, tail)
             }
             // the pads: the records of the bank the pad shows (A) and of PAD BANK's other one (B), in that preset; a
             // record's place in its bank is the pad's (pad 1 first)
