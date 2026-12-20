@@ -42,6 +42,9 @@ object SynthNative {
     /** Offline mode only: render [frames] interleaved stereo frames into [out]. */
     @JvmStatic external fun render(out: ShortArray, frames: Int): Int
     @JvmStatic external fun outputMute(enabled:Boolean)
+    @JvmStatic external fun roomRedirect(enabled: Boolean)
+    @JvmStatic external fun roomRedirected(): Boolean
+    @JvmStatic external fun roomRead(left: FloatArray, right: FloatArray, frames: Int, cushion: Int, cursor: LongArray): Int
     @JvmStatic external fun outputMuted():Boolean
     @JvmStatic external fun clockMs(): Long
     @JvmStatic external fun msForMonotonicNs(ns: Long): Long

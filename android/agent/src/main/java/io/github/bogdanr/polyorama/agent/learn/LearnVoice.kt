@@ -150,7 +150,22 @@ class LearnVoice(private val svc: AgentService) {
         return null
     }
 
+    @Volatile private var said: io.github.bogdanr.polyorama.agent.audio.RoomAudio.Said? = null
+
     private fun play(c: Clip, my: Long) {
+        // Through the room's speakers when this projector drives them (room sound v2, RS4): the voice from the centre.
+        val room = runCatching { svc.roomAudio.say(c.pcm, c.rate, gain) }.getOrNull()
+        if (room != null) {
+            said = room
+            busyUntil = SystemClock.elapsedRealtime() + (room.atMs - svc.showMs()).coerceAtLeast(0) + c.ms + TAIL_MS
+            spoken++
+            try {
+                while (ticket.get() == my && svc.roomAudio.heardMs(room) < room.ms) Thread.sleep(25)
+            } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
+            if (ticket.get() != my) svc.roomAudio.hush(room)
+            if (said === room) said = null
+            return
+        }
         val t = try {
             AudioTrack.Builder().setAudioAttributes(attrs)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(c.rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
@@ -179,6 +194,7 @@ class LearnVoice(private val svc: AgentService) {
     }
 
     private fun stopTrack() {
+        said?.let { runCatching { svc.roomAudio.hush(it) } }
         track?.let { runCatching { it.pause(); it.flush() } }
     }
 

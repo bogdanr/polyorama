@@ -40,6 +40,25 @@ class EntityVoice(ctx: Context) {
         val rate = pcm.rate
         val block = rate / 50   // 20 ms
         val env = envelope(pcm.samples, block)
+        // The room's speakers, when the agent offers them: the mouth follows what they have played.
+        val out = runCatching { roomOut?.invoke(pcm.samples, rate) }.getOrNull()
+        if (out != null) {
+            var shown = -1
+            while (!stopped) {
+                val heard = out.heardMs()
+                val i = (heard * rate / 1000 / block).toInt().coerceAtMost(env.size - 1)
+                if (i > shown) {
+                    for (k in (shown + 1)..i) if (onset(env, k)) EntityStage.syllable()
+                    shown = i
+                    EntityStage.voice(env[i].toDouble())
+                }
+                if (heard >= out.ms) break
+                Thread.sleep(16)
+            }
+            if (stopped) out.stop()
+            EntityStage.voice(0.0)
+            return
+        }
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder().setAudioAttributes(attrs)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
@@ -71,7 +90,19 @@ class EntityVoice(ctx: Context) {
         }
     }
 
+    /** Another way out for the voice than the projector's own output. */
+    interface Out {
+        /** Its length. */
+        val ms: Long
+        /** How much of it has been heard. */
+        fun heardMs(): Long
+        fun stop()
+    }
+
     companion object {
+        /** Set by the agent: plays the samples (mono, at the rate) through the room's speakers, or null when there are none. */
+        @Volatile var roomOut: ((ShortArray, Int) -> Out?)? = null
+
         /** 0..1 loudness per [block] (−50 dBFS → 0, −10 → 1). */
         fun envelope(s: ShortArray, block: Int): FloatArray = FloatArray((s.size + block - 1) / block) { b ->
             var sum = 0.0; val from = b * block; val to = minOf(s.size, from + block)

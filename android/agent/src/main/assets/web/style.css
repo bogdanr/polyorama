@@ -908,16 +908,82 @@ details.card summary { cursor: pointer; }
   .artitem-line .t { flex: 1 1 100%; } .artitem-line .a { flex: 1 1 50%; }
 }
 /* Room › Sound: one card per speaker. */
-.spk { background: #070707; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
-.spk.off { opacity: .6; }
-.spkhead { display: flex; align-items: center; gap: 10px; }
-.spkhead b { flex: 1; min-width: 0; }
-.spkhead .muted { font-size: 12px; }
-.spkbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px 10px; margin-top: 10px; }
-.spkbody label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); min-width: 0; }
-.spkbody select, .spkbody input[type=number] { width: 100%; min-width: 0; }
-.spkbody label.spkinv { flex-direction: row; align-items: center; gap: 6px; }
+.snd { max-width: 1120px; }
+.sndgrid { display: grid; gap: 16px; }
+.sndwork { min-width: 0; }
+@media (min-width: 1100px) {
+  .sndgrid { grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); align-items: start; }
+  .sndpic { position: sticky; top: calc(var(--top) + 12px); }
+  .sndgrid .sndsteps { margin-top: 0; }
+}
+.snd h3 { font-size: 15px; font-weight: 600; margin: 18px 0 8px; }
+.snd h3:first-child { margin-top: 0; }
 .sndhint { font-size: 14px; margin: 8px 0 0; }
+.sndhint.center { text-align: center; }
+.sndwarn { color: var(--warn); font-size: 14px; }
+.sndbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.sndvol { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; font-size: 14px; color: var(--dim); }
+.sndvol input { flex: 1; min-width: 0; }
+.sndvol b { color: var(--text); font-weight: 400; font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+/* The room from above: the front wall on top, the seat, a button per speaker. */
+.sndroom { position: relative; width: 100%; max-width: 560px; aspect-ratio: 4 / 3; margin: 0 auto; border: 1px solid var(--line); border-radius: var(--radius); background: #050505; }
+.sndwall { position: absolute; left: 24%; right: 24%; top: 0; height: 5px; background: var(--text); border-radius: 0 0 4px 4px; }
+.sndwall span { position: absolute; right: calc(100% + 8px); top: 5px; white-space: nowrap; font-size: 11px; color: var(--dim); }
+.sndseat { position: absolute; left: 50%; top: 60%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--dim); pointer-events: none; }
+.sndseat i { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); }
+.sndsp { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 60px; padding: 4px; border: 0; background: none; color: var(--text); cursor: pointer; }
+.sndsp .dot { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid var(--text); border-radius: 50%; font-size: 17px; font-variant-numeric: tabular-nums; transition: background 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out; }
+.sndsp.sub .dot { border-radius: 11px; }
+.sndsp .nm { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.sndsp:hover:not(:disabled) .dot, .sndroom.pick .sndsp:not(.off) .dot { border-color: var(--accent); }
+.sndsp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.sndsp.unset .dot { border-style: dashed; border-color: var(--warn); color: var(--warn); }
+.sndsp.off { opacity: .28; cursor: default; }
+.sndsp.off .dot { border-style: dashed; }
+.sndsp.live .dot { background: var(--accent); border-color: var(--accent); color: #000; transform: scale(1.12); }
+.sndsp.live .nm { color: var(--text); }
+/* The five steps */
+/* Five in a row on a phone too: the number above the word. */
+.sndsteps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 16px 0 10px; }
+.sndsteps button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px; min-width: 0; padding: 6px 2px; font-size: 13px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--dim); cursor: pointer; }
+.sndsteps button i { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid currentColor; border-radius: 50%; font-size: 12px; font-style: normal; }
+.sndsteps button.done i { color: var(--a3); }
+.sndsteps button.on { color: #fff; background: #ffffff2e; border-color: #ffffff52; }
+.sndsteps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sndpanel p { margin: 0 0 12px; }
+.sndnext { margin-top: 16px; }
+.sndchoices { display: grid; gap: 8px; }
+.sndchoice { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--text); text-align: left; }
+button.sndchoice { cursor: pointer; }
+button.sndchoice:hover { border-color: var(--accent); }
+.sndchoice.on { border-color: var(--accent); }
+.sndchoice b { font-weight: 600; }
+.sndchoice > span { font-size: 13px; color: var(--dim); }
+.sndrows { display: grid; gap: 6px; }
+.sndrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 48px; padding: 4px 10px; border: 1px solid transparent; border-radius: 12px; }
+.sndrow b { flex: 1 1 120px; font-weight: 400; }
+.sndrow.live { border-color: var(--accent); }
+.sndrow .sndref { font-size: 13px; }
+.sndfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.sndfields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
+.sndfields label span { color: var(--text); font-size: 16px; }
+.sndfields input { width: 84px; }
+.sndtool { margin: 10px 0; min-height: 44px; }
+.btn.sndstop { border-color: var(--warn); color: var(--warn); }
+.btn.sndstop:hover { border-color: var(--warn); color: #fff; }
+.sndhz { font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; min-width: 96px; }
+.sndfound { font-size: 14px; }
+.sndcut b { flex: 0 0 72px; font-variant-numeric: tabular-nums; }
+.snddetails { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.snddetails summary { cursor: pointer; color: var(--dim); min-height: 36px; }
+.sndtable { display: grid; gap: 6px; margin: 10px 0; overflow-x: auto; }
+.sndtr { display: grid; grid-template-columns: minmax(96px, 1.4fr) minmax(96px, 1.4fr) repeat(3, minmax(64px, 1fr)) 48px; gap: 8px; align-items: center; min-width: 520px; }
+.sndtr.head { font-size: 12px; color: var(--dim); }
+.sndtr b { font-weight: 400; }
+.sndtr select, .sndtr input[type=number] { width: 100%; min-width: 0; }
+.sndunit { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.sndunit b { font-size: 15px; font-weight: 400; }
+@media (prefers-reduced-motion: reduce) { .sndsp .dot { transition: none; } .sndsp.live .dot { transform: none; } }
 
 /* ---- 18+ lock (adult lock plan v3) ------------------------------------------------------------- */
 .r18 { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; letter-spacing: .02em;

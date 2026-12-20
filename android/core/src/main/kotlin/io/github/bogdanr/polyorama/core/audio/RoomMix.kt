@@ -13,6 +13,9 @@ class Biquad(private val b0: Double, private val b1: Double, private val b2: Dou
     private var z1 = 0.0
     private var z2 = 0.0
 
+    /** b0 b1 b2 a1 a2: for a filter that runs elsewhere (the receiver effect, [ReceiverPlan]). */
+    fun coef() = doubleArrayOf(b0, b1, b2, a1, a2)
+
     fun process(x: Double): Double {
         val y = b0 * x + z1
         z1 = b1 * x - a1 * y + z2
@@ -37,6 +40,13 @@ class Biquad(private val b0: Double, private val b1: Double, private val b2: Dou
         fun notch(fc: Double, rate: Int, q: Double = 8.0): Biquad {
             val w = 2 * PI * fc / rate; val al = sin(w) / (2 * q); val c = cos(w); val a0 = 1 + al
             return Biquad(1 / a0, -2 * c / a0, 1 / a0, -2 * c / a0, (1 - al) / a0)
+        }
+
+        /** A bell of [db] at [fc], [q] = fc / width: a cut for a note the room or a cabinet makes too much of. */
+        fun peaking(fc: Double, rate: Int, db: Double, q: Double): Biquad {
+            val a = Math.pow(10.0, db / 40)
+            val w = 2 * PI * fc / rate; val al = sin(w) / (2 * q); val c = cos(w); val a0 = 1 + al / a
+            return Biquad((1 + al * a) / a0, -2 * c / a0, (1 - al * a) / a0, -2 * c / a0, (1 - al / a) / a0)
         }
 
         /** Constant 0 dB peak gain band-pass. */
@@ -100,6 +110,21 @@ object Pan {
  */
 class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
     val bus = Array(Ch.entries.size) { FloatArray(maxBlock) }
+    /** Sound that skips bass management (a sweep to hear what one speaker can do alone): [addRaw]. */
+    private val raw = Array(Ch.entries.size) { FloatArray(maxBlock) }
+    private var rawUsed = false
+    /**
+     * Stereo's share for the other speakers ([addStereo]), apart from the bus because none of it is the sub's: the
+     * rears' share comes [REAR_DELAY_MS] late, and added to the sub it cancelled the bass around 42 Hz.
+     */
+    private val spread = Array(Ch.entries.size) { FloatArray(maxBlock) }
+    private var spreadUsed = false
+    // What [finish] needs per sample, worked out once per setup.
+    private var isOn = BooleanArray(Ch.entries.size)
+    private var mainsOn2 = IntArray(0)
+    /** Blocks of silence each channel has had; above [QUIET_BLOCKS] it is left out of the mix. */
+    private val quiet = IntArray(Ch.entries.size) { QUIET_BLOCKS + 1 }
+    private val awake = IntArray(Ch.entries.size)
     val out = Array(Ch.entries.size) { FloatArray(maxBlock) }
 
     var setup: SoundSetup = SoundSetup()
@@ -108,6 +133,10 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
     private var lp = arrayOf<Lr4>()
     private var hp = arrayOf<Lr4>()
     private var lfeLp = Lr4(120.0, rate, false)
+    private var builtFc = -1.0
+    /** The sub's own filters: a cut per bad note, and nothing below its lowest note. */
+    private var subEq = arrayOf<Biquad>()
+    private var builtSub: Pair<List<Cut>, Double>? = null
     private var gains = DoubleArray(Ch.entries.size)
     private var delay = IntArray(Ch.entries.size)
     private val lines = Array(Ch.entries.size) { FloatArray(ceilPow2((SoundSetup.MAX_DELAY_MS * rate / 1000).toInt() + 1)) }
@@ -129,17 +158,40 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
     init { rebuild() }
 
     private fun rebuild() {
+        // A level or a distance changed under a playing sound: the filters keep their state (no click).
         val fc = setup.crossoverHz
-        lp = Array(Ch.entries.size) { Lr4(fc, rate, false) }
-        hp = Array(Ch.entries.size) { Lr4(fc, rate, true) }
-        lfeLp = Lr4(fc, rate, false)
+        if (fc != builtFc) {
+            builtFc = fc
+            lp = Array(Ch.entries.size) { Lr4(fc, rate, false) }
+            hp = Array(Ch.entries.size) { Lr4(fc, rate, true) }
+            lfeLp = Lr4(fc, rate, false)
+        }
+        val sub = setup.subCuts to setup.subLowHz
+        if (sub != builtSub) {
+            builtSub = sub
+            subEq = (setup.subCuts.map { Biquad.peaking(it.hz, rate, it.db, it.q) } +
+                if (setup.subLowHz > 0) List(2) { Biquad.highpass(setup.subLowHz, rate) } else emptyList()).toTypedArray()
+        }
         gains = setup.gains()
         val d = setup.delaysMs()
         delay = IntArray(Ch.entries.size) { (d[it] * rate / 1000).roundToInt().coerceIn(0, lines[it].size - 1) }
         mainsOn = Ch.MAINS.filter { setup.on(it) }.map { it to setup.speaker(it).az }
+        isOn = BooleanArray(Ch.entries.size) { setup.on(Ch.entries[it]) }
+        mainsOn2 = Ch.MAINS.filter { setup.on(it) }.map { it.ordinal }.toIntArray()
     }
 
-    fun clear(n: Int) { for (c in bus) c.fill(0f, 0, n) }
+    fun clear(n: Int) {
+        for (c in bus) c.fill(0f, 0, n)
+        if (rawUsed) { for (c in raw) c.fill(0f, 0, n); rawUsed = false }
+        if (spreadUsed) { for (c in spread) c.fill(0f, 0, n); spreadUsed = false }
+    }
+
+    /** Straight to one speaker, past the crossover: the sub's cuts, the levels, delays and limiter still apply. */
+    fun addRaw(ch: Ch, src: FloatArray, n: Int, gain: Double) {
+        val b = raw[ch.ordinal]
+        for (i in 0 until n) b[i] += (src[i] * gain).toFloat()
+        rawUsed = true
+    }
 
     /** Speakers a positioned sound can use: the full-range ones that are on, with their angles. */
     fun panSpeakers(): List<Pair<Ch, Double>> = mainsOn
@@ -168,28 +220,34 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
 
     /** Stereo music, spread as [SoundSetup.music] says. */
     fun addStereo(l: FloatArray, r: FloatArray, n: Int, gain: Double) {
-        val fl = bus[Ch.FL.ordinal]; val fr = bus[Ch.FR.ordinal]; val c = bus[Ch.C.ordinal]
-        val rl = bus[Ch.RL.ordinal]; val rr = bus[Ch.RR.ordinal]
+        val fl = bus[Ch.FL.ordinal]; val fr = bus[Ch.FR.ordinal]
+        val xfl = spread[Ch.FL.ordinal]; val xfr = spread[Ch.FR.ordinal]; val xc = spread[Ch.C.ordinal]
+        val xrl = spread[Ch.RL.ordinal]; val xrr = spread[Ch.RR.ordinal]
         val g = gain.toFloat()
         val mode = setup.music
         val m = rearLine[0].size - 1
+        // Only onto speakers that exist: a share for a missing rear would fold into the front, late (a comb).
+        val cOn = isOn[Ch.C.ordinal]
+        val rlG = if (isOn[Ch.RL.ordinal]) REAR_GAIN else 0f
+        val rrG = if (isOn[Ch.RR.ordinal]) REAR_GAIN else 0f
+        if (mode != MusicMode.STEREO) spreadUsed = true
         for (i in 0 until n) {
             val a = l[i] * g; val b = r[i] * g
+            fl[i] += a; fr[i] += b
             when (mode) {
-                MusicMode.STEREO -> { fl[i] += a; fr[i] += b }
+                MusicMode.STEREO -> {}
                 MusicMode.WIDE -> {
-                    fl[i] += a; fr[i] += b
                     rearLine[0][rearAt] = a; rearLine[1][rearAt] = b
                     val k = (rearAt - rearDelay) and m
-                    rl[i] += rearLine[0][k] * REAR_GAIN; rr[i] += rearLine[1][k] * REAR_GAIN
+                    xrl[i] += rearLine[0][k] * rlG; xrr[i] += rearLine[1][k] * rrG
                     rearAt = (rearAt + 1) and m
                 }
                 MusicMode.MATRIX -> {
                     val mid = (a + b) * 0.5f; val side = (a - b) * 0.5f
-                    fl[i] += a - mid * 0.3f; fr[i] += b - mid * 0.3f; c[i] += mid * 0.7071f
+                    if (cOn) { xfl[i] -= mid * 0.3f; xfr[i] -= mid * 0.3f; xc[i] += mid * 0.7071f }
                     rearLine[0][rearAt] = side
                     val s = rearLine[0][(rearAt - rearDelay) and m]
-                    rl[i] += s * REAR_GAIN; rr[i] -= s * REAR_GAIN
+                    xrl[i] += s * rlG; xrr[i] -= s * rrG
                     rearAt = (rearAt + 1) and m
                 }
             }
@@ -212,38 +270,62 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
         fold(Ch.C, Ch.FL, Ch.FR)
         fold(Ch.RL, Ch.FL)
         fold(Ch.RR, Ch.FR)
-        val lfeOn = s.on(Ch.LFE)
-        val lfe = bus[Ch.LFE.ordinal]
-        if (lfeOn) {
-            for (i in 0 until n) {
-                var low = lfeLp.process(lfe[i].toDouble())
-                for (c in Ch.MAINS) {
-                    if (!s.on(c)) continue
-                    val b = bus[c.ordinal]
-                    val x = b[i].toDouble()
-                    low += lp[c.ordinal].process(x)
-                    b[i] = hp[c.ordinal].process(x).toFloat()
-                }
-                lfe[i] = low.toFloat()
-            }
-        } else {
-            // No sub: its channel goes to the front pair, the mains stay full range.
-            for (i in 0 until n) { val x = lfe[i] * 0.7071f; fl[i] += x; fr[i] += x; lfe[i] = 0f }
+        val lo = Ch.LFE.ordinal
+        val lfeOn = isOn[lo]
+        val lfe = bus[lo]
+        // No sub: its channel goes to the front pair, the mains stay full range.
+        if (!lfeOn) for (i in 0 until n) { val x = lfe[i] * 0.7071f; fl[i] += x; fr[i] += x; lfe[i] = 0f }
+        // Without a sub the speakers play stereo's share whole.
+        if (spreadUsed && !lfeOn) { for (o in mainsOn2) { val b = bus[o]; val x = spread[o]; for (i in 0 until n) b[i] += x[i] }; spreadUsed = false; for (c in spread) c.fill(0f, 0, n) }
+        // A channel nothing has played on for [QUIET_BLOCKS] is left out (its filters and its line hold
+        // silence by then): most sounds use one or two speakers, and the mix runs on a projector.
+        var nMains = 0
+        for (o in mainsOn2) {
+            if (silent(bus[o], n) && !(rawUsed && !silent(raw[o], n)) && !(spreadUsed && !silent(spread[o], n))) { if (quiet[o] <= QUIET_BLOCKS) quiet[o]++ } else quiet[o] = 0
+            if (quiet[o] <= QUIET_BLOCKS) awake[nMains++] = o
         }
+        var nOut = nMains
+        if (lfeOn) {
+            if (nMains == 0 && silent(lfe, n) && !(rawUsed && !silent(raw[lo], n))) { if (quiet[lo] <= QUIET_BLOCKS) quiet[lo]++ } else quiet[lo] = 0
+            if (quiet[lo] <= QUIET_BLOCKS) {
+                for (i in 0 until n) {
+                    var low = lfeLp.process(lfe[i].toDouble())
+                    for (k in 0 until nMains) {
+                        val o = awake[k]
+                        val b = bus[o]
+                        val x = b[i].toDouble()
+                        low += lp[o].process(x)
+                        b[i] = hp[o].process(if (spreadUsed) x + spread[o][i] else x).toFloat()
+                    }
+                    lfe[i] = low.toFloat()
+                }
+                awake[nOut++] = lo
+            }
+        }
+        if (rawUsed) for (k in 0 until nOut) { val b = bus[awake[k]]; val r = raw[awake[k]]; for (i in 0 until n) b[i] += r[i] }
+        if (lfeOn && quiet[lo] <= QUIET_BLOCKS && subEq.isNotEmpty()) for (i in 0 until n) {
+            var x = lfe[i].toDouble()
+            for (f in subEq) x = f.process(x)
+            lfe[i] = x.toFloat()
+        }
+        for (c in out.indices) if (quiet[c] > QUIET_BLOCKS || !isOn[c]) out[c].fill(0f, 0, n)
         val m = lines[0].size - 1
         var minEnv = 1.0
-        for (i in 0 until n) {
+        if (nOut == 0) env = 1.0
+        else for (i in 0 until n) {
             var peak = 0.0
-            for (c in Ch.entries.indices) {
+            for (k in 0 until nOut) {
+                val c = awake[k]
                 val line = lines[c]
                 line[(lineAt + i) and m] = (bus[c][i] * gains[c]).toFloat()
                 val y = line[(lineAt + i - delay[c]) and m]
                 out[c][i] = y
-                peak = max(peak, abs(y.toDouble()))
+                val a = abs(y.toDouble())
+                if (a > peak) peak = a
             }
             val want = if (peak * env > CEILING) CEILING / peak else 1.0
             env = if (want < env) want else env + (1.0 - env) * release
-            if (env < 1.0) for (c in Ch.entries.indices) out[c][i] = (out[c][i] * env).toFloat()
+            if (env < 1.0) for (k in 0 until nOut) { val c = awake[k]; out[c][i] = (out[c][i] * env).toFloat() }
             if (env < minEnv) minEnv = env
         }
         lineAt = (lineAt + n) and m
@@ -251,10 +333,17 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
         return out
     }
 
+    private fun silent(x: FloatArray, n: Int): Boolean {
+        for (i in 0 until n) if (x[i] != 0f) return false
+        return true
+    }
+
     companion object {
         const val REAR_DELAY_MS = 12
         const val REAR_GAIN = 0.6f
         const val CEILING = 0.97
+        /** Half a second at 20 ms a block: longer than any filter rings or any line holds. */
+        const val QUIET_BLOCKS = 25
 
         fun ceilPow2(x: Int): Int { var p = 1; while (p < x) p = p shl 1; return p }
 

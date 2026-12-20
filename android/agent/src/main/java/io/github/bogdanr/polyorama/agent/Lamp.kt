@@ -659,6 +659,7 @@ class Lamp(private val svc: AgentService) {
         if (playing) touchQuiet("playing $playingWhat")
         io.github.bogdanr.polyorama.agent.audio.AudioPriority.step(playing, playingWhat)
         audioProfile()
+        runCatching { svc.roomReceiver.step(playing || svc.getSystemService(android.media.AudioManager::class.java)?.isMusicActive != false) }
         io.github.bogdanr.polyorama.agent.apps.FilmQuiet.on = playing && playingWhat in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS
     }
 

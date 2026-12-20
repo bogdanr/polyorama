@@ -75,6 +75,15 @@ int pse_midi_in(const uint8_t *bytes, int len); /* raw MIDI 1.0 bytes, parsed by
 
 /* Render frames of interleaved stereo int16 (offline mode, or by the output callback). */
 int pse_render(int16_t *out, int frames);
+/* Room redirect (room sound v2, RS4): the final stereo mix goes to a ring that the room mixer reads and
+ * the output gets silence, so every sound of the synth passes the room's speaker setup. Rendering, the
+ * clock, taps and the instrument stems are unchanged.
+ * pse_room_read: up to `frames` of the mix from *cursor into left/right (float -1..1); returns how many.
+ * A cursor of -1 (the first read, or after a short one) starts `cushion` frames behind the writer, which
+ * is what absorbs the two threads' jitter. A short read sets *cursor back to -1. */
+void pse_room_redirect(int enabled);
+int pse_room_redirected(void);
+int pse_room_read(float *left, float *right, int frames, int cushion, int64_t *cursor);
 /* Final PCM and routed stems only; taps and rendering are unchanged. */
 void pse_output_mute(int enabled);
 int pse_output_muted(void);

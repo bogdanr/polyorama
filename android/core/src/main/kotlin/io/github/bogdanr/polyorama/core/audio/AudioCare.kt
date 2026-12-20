@@ -26,6 +26,11 @@ object AudioCare {
 
     /** Thread names (as /proc shows them, 15 characters) of the mixer and the HAL's writer. */
     val SYSTEM_THREADS = listOf("AudioOut_*", "writer")
+    /**
+     * In the audio HAL alone: an effect's work, which the mixer waits for in each of its rounds (the room
+     * receiver, [ReceiverPlan]: at an ordinary priority it would hold a real-time mixer back).
+     */
+    val HAL_THREADS = listOf("effect")
     /** The video app's own feed: ExoPlayer's loop, MediaCodec's loops, a callback AudioTrack. */
     val APP_THREADS = listOf("ExoPlayer:Playb*", "MediaCodec_loop*", "CodecLooper*", "AudioTrack*")
     /** Software audio decoders in media.swcodec (`c2.android.aac.decoder` shows as `oid.aac.decoder`); never a video one. */
@@ -72,7 +77,7 @@ object AudioCare {
         }
         if (d.system) {
             rt("audioserver", SYSTEM_PRIO, SYSTEM_THREADS)
-            rt("android.hardware.audio.service", SYSTEM_PRIO, SYSTEM_THREADS)
+            rt("android.hardware.audio.service", SYSTEM_PRIO, SYSTEM_THREADS + HAL_THREADS)
         }
         val feed = d.feed?.takeIf { safePackage(it) }
         if (feed != null) {

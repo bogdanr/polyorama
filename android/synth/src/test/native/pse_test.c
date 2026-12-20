@@ -134,6 +134,26 @@ static int stems_test(void) {
     pse_send("i24iv3K7y8Zi24n72l0.8Z"); pse_render(buf,4800);
     CHECK(rms(buf,4800)>0.001,"direct live path was muted by room capture");
     pse_bus_capture(0); pse_stop();
+    /* Room redirect: the whole mix to the room mixer's ring, silence to the output; the clock goes on. */
+    start(512,64,0);
+    pse_send("i24iv3K7y8Zi24n72l0.8Z"); pse_render(buf,4800);
+    CHECK(rms(buf,4800)>0.001,"synth silent before the redirect");
+    { static float rl[4800], rr[4800]; int64_t rc=-1; uint64_t ms0=pse_clock_ms();
+      pse_room_redirect(1); CHECK(pse_room_redirected(),"redirect flag");
+      pse_render(buf,9600); pse_send("i24n76l0.8Z"); pse_render(buf,4800);
+      CHECK(rms(buf,4800)==0.0,"redirected sound still on the output (%g)",rms(buf,4800));
+      CHECK(pse_clock_ms()>ms0,"the clock stopped under the redirect");
+      int rn=pse_room_read(rl,rr,960,1024,&rc); double re=0; for(int i=0;i<rn;i++)re+=rl[i]*rl[i]+rr[i]*rr[i];
+      CHECK(rn==960 && re>0.001 && rc>=0,"the room ring is silent (%d, %g)",rn,re);
+      int64_t first=rc; rn=pse_room_read(rl,rr,960,1024,&rc);
+      CHECK(rn==960 && rc==first+960,"reads do not follow each other (%d, %lld)",rn,(long long)(rc-first));
+      rn=pse_room_read(rl,rr,4800,1024,&rc);
+      CHECK(rn<4800 && rc==-1,"a short read must restart the reader (%d, %lld)",rn,(long long)rc);
+      pse_render(buf,9600); rn=pse_room_read(rl,rr,960,1024,&rc);
+      CHECK(rn==960,"the reader did not come back after a short read (%d)",rn);
+      pse_room_redirect(0); pse_render(buf,9600); pse_send("i24n72l0.8Z"); pse_render(buf,4800);
+      CHECK(rms(buf,4800)>0.001,"the output stays silent after the redirect ends"); }
+    pse_stop();
     start(512,64,0);
     pse_send("i20iv1K258y4Zi20n36l0.9Z"); pse_render(buf,9600);
     CHECK(rms(buf,9600)>0.001,"dedicated drum instrument is silent");

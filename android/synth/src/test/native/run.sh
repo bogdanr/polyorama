@@ -6,8 +6,16 @@
 #   run.sh journey  the journey observer leaves the audio bit-identical
 #   run.sh vms [cost]  VMS-1 voice recipes (vms_recipes.h): parse, sound, parameters, effects, cost
 #   run.sh taps     VMS-1 taps (pse_taps_*): passive, whole blocks, the right sound at each stage
+#   run.sh roomfx [bench]  the room receiver effect: channels, crossover, spread, limiter, what passes untouched
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = roomfx ]; then
+    # The room receiver effect (src/main/cpp/roomfx), with the plan core's ReceiverPlanTest also holds.
+    shift
+    out=${TMPDIR:-/tmp}/roomfx_test
+    ${CC:-cc} -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -I"$here/../../main/cpp/roomfx" -o "$out" "$here/roomfx_test.c" -lm -lpthread
+    exec "$out" "$here/../../../../core/src/test/resources/roomfx_plan.hex" "$@"
+fi
 amy=$here/../../../../third_party/amy/src
 cpp=$here/../../main/cpp
 out=${TMPDIR:-/tmp}/pse_test

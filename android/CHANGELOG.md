@@ -13,6 +13,18 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-20
 - en: Typing: a new key opens once the others are typed accurately, at a child's own pace (no longer at a text speed in the letters game)
   ro: Tastez: o tastă nouă se deschide când celelalte sunt scrise corect, în ritmul copilului (nu mai e cerută viteza de text în jocul cu litere)
+- en: Room › Sound is new: the room from above, a tap makes a speaker say its name, Match finds which output drives which speaker, levels are set by ear, and every change applies at once
+  ro: Cameră › Sunet este nou: camera văzută de sus, o atingere face boxa să-și spună numele, Potrivire află ce ieșire duce la ce boxă, nivelurile se potrivesc după ureche, iar orice schimbare se aplică pe loc
+- en: Films and every other app (Plex, YouTube) play through the room's speakers on a rooted projector with the sound card: the right speakers, the crossover to the subwoofer and the levels from Room › Sound, surround as it is, with no added delay; Listen has a "Film sound" check
+  ro: Filmele și orice altă aplicație (Plex, YouTube) se aud prin boxele camerei pe un proiector cu root și placă de sunet: boxele potrivite, frecvența de tăiere spre subwoofer și nivelurile din Cameră › Sunet, surround așa cum este, fără întârziere în plus; la Ascultă există o verificare „Sunet de film”
+- en: With room speakers set up, the projector's own sounds play through them, on the right speakers and at the levels set in Room › Sound: games, lessons and instruments, the voice (from the centre) and a scene's sound (from its wall)
+  ro: Cu boxele camerei configurate, sunetele proprii ale proiectorului se aud prin ele, pe boxele potrivite și la nivelurile din Cameră › Sunet: jocuri, lecții și instrumente, vocea (din centru) și sunetul unei scene (dinspre peretele ei)
+- en: Room › Sound, Bass: a sweep finds where the front speakers fade (the crossover) and the notes that boom or rattle, which the subwoofer then plays softer; thunder is a close strike with a heavy low blast and a long roll, the heartbeat is deeper
+  ro: Cameră › Sunet, Bas: un ton care alunecă arată unde slăbesc boxele din față (frecvența de tăiere) și notele care bubuie sau zdrăngăne, pe care subwooferul le redă apoi mai încet; tunetul este un trăsnet apropiat, cu o lovitură grea de bas și un bubuit lung, iar bătăile inimii sunt mai adânci
+- en: A film no longer stalls for good when the USB sound card drops off its port for a moment: the wall starts its sound again by itself, and the card's volume buttons can no longer take the card down
+  ro: Un film nu mai rămâne blocat când placa de sunet USB dispare o clipă de pe port: peretele își repornește singur sunetul, iar butoanele de volum ale plăcii nu o mai pot scoate din funcțiune
+- en: The switch between low-latency sound and film sound no longer gets stuck halfway after a few changes
+  ro: Trecerea între sunetul cu latență mică și cel pentru filme nu mai rămâne blocată la jumătate după câteva schimbări
 
 ## 2026-12-19
 - en: During a film, the other projectors stay dark after an update or a restart, and the remote's volume no longer turns them on

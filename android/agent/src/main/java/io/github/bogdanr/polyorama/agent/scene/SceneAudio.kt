@@ -162,12 +162,19 @@ object SceneAudio {
     private fun awake(): Boolean =
         (runCatching { AgentService.instance?.power?.interactive }.getOrNull() ?: true) && !io.github.bogdanr.polyorama.agent.Dark.on
 
+    /** Where this wall is, seen from the listening spot (degrees, 0 = the front wall): its sound comes from there. */
+    private fun lineAz(s: SceneSnap?): Double = s?.cabin?.takeIf { it.pitch == 0 }?.let { Math.toDegrees(it.yaw.toDouble()) } ?: 0.0
+
     private fun run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         var track: AudioTrack? = null
+        // With room speakers driven by this projector the scene sounds through them (room sound v2, RS4), from this
+        // wall's side; else, or when they go, through the projector's own output as before.
+        var line: io.github.bogdanr.polyorama.agent.audio.RoomAudio.Line? = null
         try {
+            line = runCatching { AgentService.instance?.roomAudio?.openLine(lineAz(snap)) }.getOrNull()
             val minBytes = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            track = AudioTrack.Builder()
+            fun openTrack() = AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -178,6 +185,8 @@ object SceneAudio {
                 .setBufferSizeInBytes(maxOf(minBytes, BLOCK * 2 * 4))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+            if (line == null) track = openTrack()
+            var lineParked = false
             val buf = FloatArray(BLOCK)
             val pcm = ShortArray(BLOCK)
             var synth: CemeterySynth? = null
@@ -195,9 +204,9 @@ object SceneAudio {
             var spanStart = System.nanoTime()
             var awake = awake()
             var awakeAt = 0
-            track.play()
+            track?.play()
             state = "playing"
-            AgentLog.add("scene: sound on (${track.bufferSizeInFrames} frames buffered)")
+            AgentLog.add(if (line != null) "scene: sound on (through the room's speakers)" else "scene: sound on (${track?.bufferSizeInFrames} frames buffered)")
             while (true) {
                 val s = snap
                 if (++awakeAt >= 10) { awakeAt = 0; awake = awake() } // every ~200 ms
@@ -208,8 +217,9 @@ object SceneAudio {
                     // Standby: faded out; park the track (no CPU, the output may sleep) until the
                     // screen comes back, then resync to the show clock.
                     if (state != "standby") {
-                        track.pause(); track.flush()
-                        written = track.playbackHeadPosition.toLong()
+                        // Parked, the room output may close too: the line is given back and asked for again.
+                        line?.let { it.close(); line = null; lineParked = true }
+                        track?.let { it.pause(); it.flush(); written = it.playbackHeadPosition.toLong() }
                         state = "standby"; voices = 0; rms = 0.0; cpuPct = 0.0
                         AgentLog.add("scene: sound parked (screen off)")
                     }
@@ -222,13 +232,18 @@ object SceneAudio {
                         synchronized(lock) { if (snap == null) { thread = null; state = "off"; return } }
                         continue
                     }
-                    track.play(); state = "playing"; key = ""
+                    if (lineParked) {
+                        lineParked = false
+                        line = runCatching { AgentService.instance?.roomAudio?.openLine(lineAz(s)) }.getOrNull()
+                        if (line == null && track == null) { track = openTrack(); written = 0 }
+                    }
+                    track?.play(); state = "playing"; key = ""
                     AgentLog.add("scene: sound back (screen on)")
                 }
                 val k = "${cur.def?.id}/${cur.seed}/${cur.t0Ms}/${cur.wall}/${cur.walls}"
                 val isGhosts = cur.def?.id == "ghosts"
                 // Where the first sample of this block will be heard, on the show timeline.
-                val queued = (written.toInt() - track.playbackHeadPosition).coerceAtLeast(0)
+                val queued = line?.queued() ?: (written.toInt() - track!!.playbackHeadPosition).coerceAtLeast(0)
                 latencyMs = queued * 1000.0 / RATE
                 val target = showS(cur) + queued.toDouble() / RATE
                 val isMachine = cur.def?.id == "timemachine"
@@ -302,17 +317,29 @@ object SceneAudio {
                     voices = c.voices + ghostVoices
                     rms = c.rms(buf, BLOCK)
                 }
-                for (i in 0 until BLOCK) pcm[i] = (buf[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                 busyNs += System.nanoTime() - t0
-                // Blocking write: paces this loop at the output's rate.
-                val n = track.write(pcm, 0, BLOCK)
-                if (n < 0) throw IllegalStateException("AudioTrack.write $n")
-                written += n
+                line?.let { l ->
+                    l.az = lineAz(cur)
+                    if (!l.write(buf, BLOCK)) {
+                        // The room output went (the card, or the speakers' setup): our own from here on.
+                        l.close(); line = null
+                        track = openTrack().also { it.play() }; written = 0; key = ""
+                        AgentLog.add("scene: sound back on the projector's own output")
+                    }
+                }
+                val out = track
+                if (line == null && out != null) {
+                    for (i in 0 until BLOCK) pcm[i] = (buf[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                    // Blocking write: paces this loop at the output's rate.
+                    val n = out.write(pcm, 0, BLOCK)
+                    if (n < 0) throw IllegalStateException("AudioTrack.write $n")
+                    written += n
+                }
                 pos += BLOCK
                 val now = System.nanoTime()
                 if (now - spanStart >= 2_000_000_000L) {
                     cpuPct = busyNs * 100.0 / (now - spanStart)
-                    underruns = track.underrunCount
+                    underruns = track?.underrunCount ?: line?.late ?: 0
                     busyNs = 0; spanStart = now
                 }
                 if (!playing && (globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
@@ -327,6 +354,7 @@ object SceneAudio {
             state = "error"
             synchronized(lock) { thread = null }
         } finally {
+            line?.close()
             track?.runCatching { pause(); flush(); release() }
             if (state != "error") AgentLog.add("scene: sound off")
         }

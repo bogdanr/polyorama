@@ -164,6 +164,29 @@ JNIEXPORT jint JNICALL FN(lightRead)(JNIEnv *env, jclass cls, jfloatArray dst) {
     return read;
 }
 
+JNIEXPORT void JNICALL FN(roomRedirect)(JNIEnv *env, jclass cls, jboolean enabled) {
+    (void)env; (void)cls; pse_room_redirect(enabled);
+}
+JNIEXPORT jboolean JNICALL FN(roomRedirected)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls; return pse_room_redirected() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jint JNICALL FN(roomRead)(JNIEnv *env, jclass cls, jfloatArray left, jfloatArray right, jint frames, jint cushion, jlongArray cursor) {
+    (void)cls;
+    if (!cursor || (*env)->GetArrayLength(env, cursor) < 1 || frames < 1) return 0;
+    int cap = (*env)->GetArrayLength(env, left), cap2 = (*env)->GetArrayLength(env, right);
+    if (cap2 < cap) cap = cap2;
+    if (frames > cap) frames = cap;
+    jlong pos; (*env)->GetLongArrayRegion(env, cursor, 0, 1, &pos);
+    int64_t at = pos;
+    jfloat *l = (*env)->GetFloatArrayElements(env, left, NULL);
+    jfloat *r = (*env)->GetFloatArrayElements(env, right, NULL);
+    int n = pse_room_read(l, r, frames, cushion, &at);
+    (*env)->ReleaseFloatArrayElements(env, left, l, 0);
+    (*env)->ReleaseFloatArrayElements(env, right, r, 0);
+    pos = at; (*env)->SetLongArrayRegion(env, cursor, 0, 1, &pos);
+    return n;
+}
+
 JNIEXPORT void JNICALL FN(outputMute)(JNIEnv *env, jclass cls, jboolean enabled) {
     (void)env; (void)cls; pse_output_mute(enabled);
 }

@@ -204,6 +204,8 @@ class AgentService : Service() {
      */
     val instrumentIfBuilt get() = if (instrumentLazy.isInitialized()) instrument else null
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
+    /** Films and other apps through the room's speakers (room sound v2, RS5). */
+    val roomReceiver by lazy { io.github.bogdanr.polyorama.agent.audio.RoomReceiver(this) }
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
     /** Every MIDI device, Bluetooth, USB or injected (SMC-PAD plan PD0). */
@@ -569,6 +571,7 @@ class AgentService : Service() {
         ColourMatch.start(this) // this projector's colour correction back on the wall (root only; nothing to do at 100, 100, 100)
         DarkCpu.start(this) // lowest CPU speed while the lamp is off (root only)
         FanErrorGuard.start(this) // HY300 Pro+: the firmware's fan-error shutdown held off while the lamp is off (root only)
+        runCatching { roomAudio.warmIfFeeding() } // the room speakers' mix compiled before its first sound
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         FocusGuard.start(this) // HY450: the projector's own autofocus off, and a lens move nobody asked for logged (focus-v2 FX7)
         Port80.start() // http://<projector>/ with no port: the kernel hands port 80 to the API port (every start, root only)

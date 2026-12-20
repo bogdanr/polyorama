@@ -136,6 +136,31 @@ static _Atomic int output_muted;
 void pse_output_mute(int enabled) { atomic_store(&output_muted, enabled != 0); }
 int pse_output_muted(void) { return atomic_load(&output_muted); }
 
+/* Room redirect: one writer (the render thread), one reader (the room mixer); see pse.h. */
+#define ROOM_RING 16384
+static float room_ring[2][ROOM_RING];
+static _Atomic int64_t room_written;
+static _Atomic int room_redirect;
+void pse_room_redirect(int enabled) { atomic_store(&room_redirect, enabled != 0); }
+int pse_room_redirected(void) { return atomic_load(&room_redirect); }
+
+int pse_room_read(float *left, float *right, int frames, int cushion, int64_t *cursor) {
+    if (frames <= 0 || !cursor || !left || !right) return 0;
+    if (cushion < 0) cushion = 0;
+    if (frames + cushion > ROOM_RING / 2) return 0;
+    int64_t end = atomic_load_explicit(&room_written, memory_order_acquire);
+    int64_t at = *cursor;
+    if (at < 0 || at > end || end - at > ROOM_RING - 2048) { at = end - frames - cushion; if (at < 0) at = 0; }
+    int n = (int)(end - at); if (n > frames) n = frames;
+    for (int i = 0; i < n; ++i) {
+        left[i] = room_ring[0][(at + i) & (ROOM_RING - 1)];
+        right[i] = room_ring[1][(at + i) & (ROOM_RING - 1)];
+    }
+    *cursor = n < frames ? -1 : at + n;
+    if (pse_output_muted()) { memset(left, 0, (size_t)n * sizeof(float)); memset(right, 0, (size_t)n * sizeof(float)); }
+    return n;
+}
+
 int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
     if (bus < 4 || bus > 7 || frames <= 0 || !cursor || !dst) return 0;
     int b = bus - 4;
@@ -355,6 +380,14 @@ static void render_block(void) {
     memcpy(left_block, b, sizeof left_block);
     left_pos = 0;
     atomic_fetch_add(&st_blocks, 1);
+    if (atomic_load_explicit(&room_redirect, memory_order_relaxed)) {
+        int64_t w = atomic_load_explicit(&room_written, memory_order_relaxed);
+        for (int i = 0; i < AMY_BLOCK_SIZE; i++) { /* AMY_NCHANS is 2 */
+            room_ring[0][(w + i) & (ROOM_RING - 1)] = left_block[i * AMY_NCHANS] * (1.0f / 32768.0f);
+            room_ring[1][(w + i) & (ROOM_RING - 1)] = left_block[i * AMY_NCHANS + 1] * (1.0f / 32768.0f);
+        }
+        atomic_store_explicit(&room_written, w + AMY_BLOCK_SIZE, memory_order_release);
+    }
     if (tap) {
         int64_t w = atomic_load_explicit(&tap_frames_written, memory_order_relaxed);
         for (int i = 0; i < AMY_BLOCK_SIZE; i++) {
@@ -383,7 +416,7 @@ int pse_render(int16_t *out, int frames) {
         left_pos += n;
         done += n;
     }
-    if (pse_output_muted()) memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
+    if (pse_output_muted() || atomic_load_explicit(&room_redirect, memory_order_relaxed)) memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
     atomic_fetch_add(&st_frames, (uint64_t)frames);
     return frames;
 }

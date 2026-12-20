@@ -223,20 +223,112 @@ def flow_tests(c, unit_port):
     gone = c.wait_for("!document.querySelector('.pending')", 5)
     check('apply all: nothing pending', bool(gone))
 
-    # Room › Sound: quick USB setup on a unit, save, walk the speakers.
+    # Room › Sound (plan room-sound-v2, RS1): the room picture, five steps, every change sent at once.
+    def sound_setup():
+        return (mockunit.Unit.state.get('/api/audio/room') or {}).get('setup') or {}
+    def sound_posts(path):
+        return [b for p, b in mockunit.Unit.posts if p.endswith(path)]
+    def click_text(text, scope='.snd'):
+        return c.eval("(() => { const b = [...document.querySelectorAll(%s)].find(b => b.innerText.includes(%s) && !b.disabled); if (b) b.click(); return !!b })()" % (json.dumps(scope + ' button'), json.dumps(text)))
     mockunit.Unit.posts.clear()
     mockunit.Unit.state.pop('/api/audio/room', None)
     c.eval("location.hash = '#/room/sound'")
-    c.wait_for("document.querySelectorAll('.spk').length === 6", 10)
-    c.eval("[...document.querySelectorAll('button')].find(b => b.innerText.includes('USB card on Left')).click()"); c.pump(0.5)
-    c.eval("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save').click()")
-    c.wait_for("(() => { const b = [...document.querySelectorAll('button')].find(b => b.innerText.includes('Walk the speakers')); return b && !b.disabled })()", 10)
-    setup = (mockunit.Unit.state.get('/api/audio/room') or {}).get('setup') or {}
+    c.wait_for("document.querySelectorAll('.sndroom .sndsp').length === 6", 10)
+    check('sound: a new room opens on Connect', c.eval("document.querySelector('.sndsteps button.on')?.dataset.step") == 'connect')
+    check('sound: no Save button, no speaker switches', c.eval("![...document.querySelectorAll('.snd button')].some(b => b.innerText.trim() === 'Save') && !document.querySelector('.snd .sndroom .switch')"))
+    check('sound: the USB card is offered where it is', click_text('USB sound card on Left'))
+    c.wait_for("document.querySelector('.sndsteps button[data-step=connect].done')", 5)
+    setup = sound_setup()
     feeds = [(x.get('feed') or {}).get('unit') for x in setup.get('speakers', [])]
-    check('sound: USB quick setup saved', feeds == ['u1'] * 6 and all((x.get('feed') or {}).get('out') == 'usb' for x in setup['speakers']), str(feeds))
-    c.eval("[...document.querySelectorAll('button')].find(b => b.innerText.includes('Walk the speakers')).click()"); c.pump(1)
-    tests = [b for p, b in mockunit.Unit.posts if p == '/api/audio/test']
-    check('sound: speaker walk sent', tests and tests[-1].get('ch') == 'all', str(tests))
+    check('sound: choosing the card is saved at once', feeds == ['u1'] * 6 and all((x.get('feed') or {}).get('out') == 'usb' for x in setup['speakers']), str(feeds))
+    # A layout: no centre, no sub.
+    click_text('4.0'); c.pump(0.8)
+    on = [x['ch'] for x in sound_setup().get('speakers', []) if x['on']]
+    check('sound: a layout says which speakers exist', on == ['FL', 'FR', 'RL', 'RR'], str(on))
+    check('sound: Undo takes the layout back', click_text('Undo')); c.pump(0.8)
+    on = [x['ch'] for x in sound_setup().get('speakers', []) if x['on']]
+    check('sound: all six again after Undo', len(on) == 6, str(on))
+    # Match: the outputs play in turn; the speaker tapped gets the output. A connector wired at random:
+    # output 1 = centre, 2 = front right, 3 = front left, 4 = sub, 5 and 6 silent, 7 and 8 the rears.
+    click_text('Next'); c.pump(0.3)
+    mockunit.Unit.posts.clear()
+    check('sound: Match starts', click_text('Start')); c.pump(0.5)
+    for ch in ('C', 'FR', 'FL', 'LFE', None, None, 'RL', 'RR'):
+        if ch: c.eval("document.querySelector('.sndroom .sndsp[data-ch=%s]').click()" % ch)
+        else: click_text('I hear nothing')
+        c.pump(0.4)
+    c.pump(1.2)
+    probes = [b for b in sound_posts('/api/audio/probe') if 'index' in b]
+    check('sound: every output was played, straight on the card', [str(b['index']) for b in probes] == [str(i) for i in range(8)] and all(b['out'] == 'usb' for b in probes), str(probes))
+    got = {x['ch']: (x.get('feed') or {}).get('index') for x in sound_setup().get('speakers', [])}
+    check('sound: each speaker has the output it was heard on', got == {'FL': 2, 'FR': 1, 'C': 0, 'LFE': 3, 'RL': 6, 'RR': 7}, str(got))
+    check('sound: the picture shows the outputs', c.eval("document.querySelector('.sndsp[data-ch=RL] .dot').innerText.trim()") == '7')
+    tests = sound_posts('/api/audio/test')
+    check('sound: after Match every speaker says its name', bool(tests) and tests[-1].get('ch') == 'all' and tests[-1].get('signal') == 'voice', str(tests))
+    lit = c.wait_for("document.querySelector('.sndsp.live')", 5)
+    check('sound: the speaker that sounds is lit', bool(lit))
+    c.wait_for("!document.querySelector('.sndsp.live')", 8)
+    # A tap on a speaker: its own name.
+    mockunit.Unit.posts.clear()
+    c.eval("document.querySelector('.sndroom .sndsp[data-ch=FR]').click()"); c.pump(0.5)
+    tests = sound_posts('/api/audio/test')
+    check('sound: a tap on a speaker makes it say its name', bool(tests) and tests[-1].get('ch') == 'FR' and tests[-1].get('signal') == 'voice', str(tests))
+    # Balance: compare with the reference, a level under the finger is sent without a Save.
+    c.eval("document.querySelector('.sndsteps button[data-step=balance]').click()"); c.pump(0.3)
+    mockunit.Unit.posts.clear()
+    c.eval("[...document.querySelectorAll('.sndrow')].find(r => r.innerText.includes('Centre')).querySelector('button').click()"); c.pump(0.4)
+    tests = sound_posts('/api/audio/test')
+    check('sound: Compare plays the reference and the speaker in turn', bool(tests) and tests[-1].get('ch') == 'C' and tests[-1].get('vs') == 'FL', str(tests))
+    c.eval("[...document.querySelectorAll('.sndrow')].find(r => r.innerText.includes('Centre')).querySelector('.stepper button[aria-label=\"+\"]').click()"); c.pump(0.8)
+    trim = {x['ch']: x['trim'] for x in sound_setup().get('speakers', [])}
+    check('sound: a level step is saved at once', trim.get('C') == 0.5 and trim.get('FL') == 0, str(trim))
+    # Bass and Listen keep what the old page could do.
+    c.eval("document.querySelector('.sndsteps button[data-step=bass]').click()"); c.pump(0.3)
+    click_text('80 Hz'); c.pump(0.8)
+    check('sound: the crossover is one tap', sound_setup().get('crossover') == 80, str(sound_setup().get('crossover')))
+    # The sub's bad notes: a sweep, a tap where it booms, and that note is cut from then on.
+    mockunit.Unit.posts.clear()
+    mockunit.Unit.post_paths.clear()
+    check('sound: the sub can be swept', click_text('Sweep the subwoofer')); c.pump(0.6)
+    sweeps = sound_posts('/api/audio/test')
+    # Every sound call names the projector that drives the speakers (owner 2026-12-19: a sweep went to the
+    # projector chosen in the top bar, which ran an older build and refused it).
+    paths = [p for p in mockunit.Unit.post_paths if p.endswith('/api/audio/test')]
+    check('sound: tests are sent to the projector with the speakers', bool(paths) and all(p == '/api/u/u1/api/audio/test' for p in paths), str(paths[-3:]))
+    check('sound: the sweep goes straight to the sub, past the crossover', bool(sweeps) and sweeps[-1].get('signal') == 'sweep' and sweeps[-1].get('ch') == 'LFE' and str(sweeps[-1].get('raw')) == '1', str(sweeps))
+    hz = c.wait_for("(document.querySelector('.sndhz')?.innerText.match(/(\\d+) Hz/) || [])[1]", 5)
+    check('sound: the page shows where the sweep is', bool(hz) and 20 <= int(hz) <= 160, str(hz))
+    c.pump(1.2); click_text('It booms here'); c.pump(0.8)
+    cuts = sound_setup().get('sub_cuts') or []
+    check('sound: a tap during the sweep cuts that note on the sub', len(cuts) == 1 and 20 <= cuts[0]['hz'] <= 160 and cuts[0]['db'] == -6, str(cuts))
+    # Whatever sounds can be stopped where it was started (owner 2026-12-19).
+    check('sound: the sweep still runs after a mark, with Stop beside it', c.eval("!!document.querySelector('.sndpanel .sndtool .sndstop') && !!document.querySelector('.sndhz')"))
+    mockunit.Unit.posts.clear()
+    c.eval("document.querySelector('.sndpanel .sndtool .sndstop').click()"); c.pump(0.5)
+    offs = [b for b in sound_posts('/api/audio/test') if b.get('ch') == 'off']
+    check('sound: Stop in the tool ends the sweep', bool(offs) and c.eval("!document.querySelector('.sndhz') && !document.querySelector('.sndpanel .sndstop')"), str(sound_posts('/api/audio/test')))
+    check('sound: the handover can be played', click_text('Hear the handover')); c.pump(0.5)
+    check('sound: its button is Stop while it plays', c.eval("document.querySelectorAll('.sndpanel .sndstop').length") == 1)
+    c.eval("document.querySelector('.sndpanel .sndstop').click()"); c.pump(0.4)
+    click_text('30 Hz'); c.pump(0.8)
+    check('sound: the lowest note is one tap', sound_setup().get('sub_low') == 30, str(sound_setup().get('sub_low')))
+    # The picture: the sub on the left, front and rear in one column each side (owner 2026-12-19).
+    xs = c.eval("JSON.stringify(Object.fromEntries([...document.querySelectorAll('.sndroom .sndsp')].map(b => [b.dataset.ch, Math.round(parseFloat(b.style.left))])))")
+    xs = json.loads(xs)
+    check('sound: front and rear stand in line, the sub on the left', xs['FL'] == xs['RL'] and xs['FR'] == xs['RR'] and xs['LFE'] < 50 < xs['FR'], str(xs))
+    c.eval("document.querySelector('.sndsteps button[data-step=listen]').click()"); c.pump(0.3)
+    mockunit.Unit.posts.clear()
+    click_text('Thunder'); c.pump(0.4)
+    fxs = sound_posts('/api/audio/fx')
+    check('sound: an effect plays from a wall', bool(fxs) and fxs[-1].get('sound') == 'thunder' and fxs[-1].get('wall') == 'front', str(fxs))
+    mockunit.Unit.posts.clear()
+    click_text('Film sound, 5.1'); c.pump(0.4)
+    films = sound_posts('/api/audio/test')
+    check('sound: a film check is played as an app would, on the projector with the speakers', bool(films) and films[-1].get('signal') == 'film' and films[-1].get('layout') == '5.1', str(films))
+    check('sound: the page says films play through the speakers', c.eval("document.querySelector('.sndpanel [data-receiver]')?.dataset.receiver") == 'on' and 'every other app' in c.eval("document.querySelector('.sndpanel [data-receiver]').textContent"))
+    if os.environ.get("SOUND_SHOT_DIR"):
+        c.eval("document.querySelector('.sndsteps button[data-step=bass]').click()"); c.pump(0.4)
+        c.shot(os.path.join(os.environ["SOUND_SHOT_DIR"], "sound.png"))
     return fails
 
 

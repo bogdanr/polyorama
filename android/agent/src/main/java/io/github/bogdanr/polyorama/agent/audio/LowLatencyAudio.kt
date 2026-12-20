@@ -57,6 +57,13 @@ object LowLatencyAudio {
 
     private val SU = listOf("/system/bin/su", "/system/xbin/su", "/vendor/xbin/su", "/sbin/su", "/debug_ramdisk/su")
     private const val STAGE = "/data/adb/polyorama-audio"
+
+    /**
+     * Shell: `off PATH` takes every mount of ours off PATH (the topmost first, at most 12), and the stage's own
+     * files are freed of the mounts that landed on them. `/proc/self/mountinfo`: "... ROOT MOUNTPOINT ...".
+     */
+    private val CLEAR = "off() { n=0; while [ \$n -lt 12 ] && grep -q \" /adb/${STAGE.substringAfterLast('/')}/[^ ]* \$1 \" /proc/self/mountinfo; do umount -l \$1 2>/dev/null || break; n=\$((n+1)); done; }\n" +
+        "for f in $STAGE/*; do n=0; while [ \$n -lt 12 ] && grep -q \" \$f \" /proc/self/mountinfo; do umount -l \$f 2>/dev/null || break; n=\$((n+1)); done; done\n"
     private const val MODULE = "/data/adb/modules/polyorama-audio"
 
     /** active (LOW) | film (FILM) | changing | no root | not this projector | unknown firmware | failed: why */
@@ -65,7 +72,11 @@ object LowLatencyAudio {
     @Volatile var profile: AudioProfile.Kind? = null; private set
     @Volatile private var su: String? = null
     private var policy = AudioProfile.State()
-    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** A change is under way (the audio services are restarting): [RoomReceiver] waits for it with its own. */
+    internal val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The library of one profile and the periods of the other: a change that stopped midway. */
+    @Volatile private var mixed = false
 
     fun json() = Json.obj("state" to state, "profile" to profile?.word)
 
@@ -81,7 +92,9 @@ object LowLatencyAudio {
     fun step(ctx: Context, videoFront: Boolean, oursFront: Boolean, sound: Boolean) {
         val root = su ?: return
         if (busy.get()) return
-        val (next, go) = AudioProfile.step(policy, AudioProfile.Input(android.os.SystemClock.elapsedRealtime(), profile, videoFront, oursFront, sound))
+        // Half of each (a change that stopped midway): whatever is wished for is a change.
+        val current = profile ?: if (!mixed) null else if (videoFront) AudioProfile.Kind.LOW else if (oursFront) AudioProfile.Kind.FILM else null
+        val (next, go) = AudioProfile.step(policy, AudioProfile.Input(android.os.SystemClock.elapsedRealtime(), current, videoFront, oursFront, sound))
         policy = next
         if (go == null || !busy.compareAndSet(false, true)) return
         thread(name = "audio-profile", isDaemon = true) {
@@ -95,21 +108,31 @@ object LowLatencyAudio {
         val from = profile
         profile = null; state = "changing"
         val low = to == AudioProfile.Kind.LOW
+        // Every mount of ours comes off first, then at most one goes on. The audio service has the old file
+        // mapped, so a plain umount is refused (busy), and a second mount of ours on top of the first also lands
+        // on the first one's own file in [STAGE] (mounts on /data are shared): after one round trip the stage's
+        // "original" was the patched file and FILM could not be had again (p3, 2026-12-19: three layers, the
+        // library LOW and the periods FILM). Lazy: the service lets go of the old file when it restarts below.
         fun put(path: String, want: String, file: String) =
-            "[ \"\$(md5sum $path | cut -c1-32)\" = $want ] || { umount $path 2>/dev/null; [ \"\$(md5sum $path | cut -c1-32)\" = $want ] || mount -o bind $STAGE/$file $path; }; " +
+            "off $path\n" +
+            "[ \"\$(md5sum $path | cut -c1-32)\" = $want ] || mount -o bind $STAGE/$file $path\n" +
                 "[ \"\$(md5sum $path | cut -c1-32)\" = $want ] || { echo \"not the $file wanted\"; exit 3; }\n"
-        val script = put(p.xml, if (low) p.xmlDone else p.xmlOrig, if (low) "devices.xml" else "devices.orig.xml") +
+        val script = CLEAR +
+            put(p.xml, if (low) p.xmlDone else p.xmlOrig, if (low) "devices.xml" else "devices.orig.xml") +
             put(p.lib, if (low) p.libDone else p.libOrig, if (low) "lib.so" else "lib.orig.so") +
             "setprop ctl.restart vendor.audio-hal; sleep 1; setprop ctl.restart audioserver\n" +
             "i=0; while [ \$i -lt 20 ]; do sleep 1; service check media.audio_flinger | grep -q ': found' && { echo back; exit 0; }; i=\$((i+1)); done; echo \"audio did not come back\"; exit 4"
         val (ok, out) = sh(su, script, timeoutS = 40)
         if (ok) {
-            profile = to; state = if (low) "active" else "film"
+            profile = to; state = if (low) "active" else "film"; mixed = false
             AudioPriority.audioRestarted()
+            runCatching { io.github.bogdanr.polyorama.agent.AgentService.instance?.roomReceiver?.audioRestarted() }
             AgentLog.add("audio: profile ${from?.word} -> ${to.word} (${if (low) "10 ms mixer" else "the vendor's 40 ms"})")
         } else {
             // "did not come back": the HAL waits for its DSP (seen once, under a playing film); only a reboot clears it.
             state = "failed: ${out.lines().lastOrNull().orEmpty().take(80)}"
+            // A file that could not be put in place (no restart was made): tried again in a later silence.
+            mixed = "come back" !in out
             AgentLog.add("audio: profile ${from?.word} -> ${to.word} FAILED: ${out.takeLast(160)}${if ("come back" in out) " — no sound until this projector is restarted" else ""}")
         }
     }
@@ -118,22 +141,23 @@ object LowLatencyAudio {
         if (!Sys.H726) { state = "not this projector"; return }
         val su = SU.firstOrNull { File(it).exists() } ?: run { state = "no root"; return }
         val p = HY450
+        // Layers an older build left ([change]): off the stage's own files before anything reads or writes them.
+        sh(su, CLEAR + "true")
         // What /vendor shows to everyone (the global mount namespace), not this app's view.
         val lib = read(su, p.lib) ?: run { state = "no root"; return }
         val xml = read(su, p.xml) ?: run { state = "no root"; return }
         val libMd5 = md5(lib); val xmlMd5 = md5(xml)
         val magisk = sh(su, io.github.bogdanr.polyorama.agent.MagiskQuiet.prefix() + "[ -d /data/adb/modules ]").first
         // Both pairs, each made from what is there and checked against the measured files.
-        val now = when {
-            libMd5 == p.libDone && xmlMd5 == p.xmlDone -> AudioProfile.Kind.LOW
-            libMd5 == p.libOrig && xmlMd5 == p.xmlOrig -> AudioProfile.Kind.FILM
-            else -> { state = "unknown firmware"; return }
-        }
+        val libLow = when (libMd5) { p.libDone -> true; p.libOrig -> false; else -> { state = "unknown firmware"; return } }
+        val xmlLow = when (xmlMd5) { p.xmlDone -> true; p.xmlOrig -> false; else -> { state = "unknown firmware"; return } }
+        // One of each is a change that stopped midway: both pairs can still be made, and [step] finishes it.
+        val now = if (libLow != xmlLow) null else if (libLow) AudioProfile.Kind.LOW else AudioProfile.Kind.FILM
         val low = now == AudioProfile.Kind.LOW
-        val doneLib = if (low) lib else patchLib(lib, p.offset, p.old, p.new)
-        val origLib = if (low) patchLib(lib, p.offset, p.new, p.old) else lib
-        val doneXml = if (low) xml else patchXml(xml, VENDOR_PERIODS, LOW_PERIODS)
-        val origXml = if (low) patchXml(xml, LOW_PERIODS, VENDOR_PERIODS) else xml
+        val doneLib = if (libLow) lib else patchLib(lib, p.offset, p.old, p.new)
+        val origLib = if (libLow) patchLib(lib, p.offset, p.new, p.old) else lib
+        val doneXml = if (xmlLow) xml else patchXml(xml, VENDOR_PERIODS, LOW_PERIODS)
+        val origXml = if (xmlLow) patchXml(xml, LOW_PERIODS, VENDOR_PERIODS) else xml
         if (doneLib == null || origLib == null || md5(doneLib) != p.libDone || md5(origLib) != p.libOrig ||
             md5(doneXml) != p.xmlDone || md5(origXml) != p.xmlOrig) { state = "failed: patch mismatch"; return }
         val dir = File(ctx.filesDir, "lowlat").apply { mkdirs() }
@@ -146,7 +170,8 @@ object LowLatencyAudio {
         // Later boots start patched (the module mounts only over the exact originals).
         if (magisk && !sh(su, "[ -f $MODULE/module.prop ]").first) writeModule(ctx, su, p, doneLib, doneXml)
         profile = now
-        state = if (low) "active" else "film"
+        mixed = now == null
+        state = if (mixed) "half low, half film: set right in the next silence" else if (low) "active" else "film"
         this.su = su
     }
 

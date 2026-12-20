@@ -53,6 +53,9 @@ data class Speaker(
     val feed: Feed? = null,
 )
 
+/** A note the sub plays softer: [db] (negative) at [hz], [q] = hz / width. */
+data class Cut(val hz: Double, val db: Double = -6.0, val q: Double = 5.0)
+
 /** How stereo music spreads over the room. */
 enum class MusicMode {
     /** Front pair only (plus the sub). */
@@ -76,6 +79,10 @@ data class SoundSetup(
     val lfeDb: Double = 0.0,
     val masterDb: Double = -6.0,
     val music: MusicMode = MusicMode.WIDE,
+    /** Notes that boom in the room or rattle the cabinet (found by ear with a sweep). */
+    val subCuts: List<Cut> = emptyList(),
+    /** The sub's lowest note: nothing is sent to it below (0 = no limit). */
+    val subLowHz: Double = 0.0,
     val by: String = "",
     val ms: Long = 0,
 ) {
@@ -115,7 +122,9 @@ data class SoundSetup(
                 "invert" to s.invert,
                 "feed" to s.feed?.let { linkedMapOf("unit" to it.unit, "out" to it.out.id, "index" to it.index) })
         },
-        "crossover" to crossoverHz, "lfe" to lfeDb, "master" to masterDb, "music" to music.id, "by" to by, "ms" to ms,
+        "crossover" to crossoverHz, "lfe" to lfeDb, "master" to masterDb, "music" to music.id,
+        "sub_cuts" to subCuts.map { linkedMapOf<String, Any?>("hz" to it.hz, "db" to it.db, "q" to it.q) }, "sub_low" to subLowHz,
+        "by" to by, "ms" to ms,
     )
 
     fun encode(): String = MiniJson.write(toJson())
@@ -124,6 +133,7 @@ data class SoundSetup(
         const val FORMAT = "polyorama.sound"
         const val SPEED_M_S = 343.0
         const val MAX_DELAY_MS = 50.0
+        const val MAX_CUTS = 8
         private val UNIT = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /** The setup stored in the cluster document; absent or unreadable = none. */
@@ -165,11 +175,18 @@ data class SoundSetup(
                 require(fs.map { it.out }.toSet().size == 1) { "unit $u: one output (usb or jack) for all its speakers" }
             }
             val music = (o["music"] as? String)?.let { MusicMode.of(it) ?: throw IllegalArgumentException("music: stereo, wide or matrix") } ?: MusicMode.WIDE
+            val cuts = (o["sub_cuts"] as? List<*>).orEmpty().map { x ->
+                val c = x as? Map<*, *> ?: throw IllegalArgumentException("sub_cuts: objects")
+                Cut(range(c["hz"], 0.0, 15.0, 250.0, "sub cut hz"), range(c["db"], -6.0, -24.0, 0.0, "sub cut db"), range(c["q"], 5.0, 1.0, 12.0, "sub cut q"))
+            }.sortedBy { it.hz }
+            require(cuts.size <= MAX_CUTS) { "sub_cuts: at most $MAX_CUTS" }
+            val low = num(o["sub_low"], 0.0)
+            require(low == 0.0 || low in 15.0..80.0) { "sub_low: 0 (no limit) or 15..80" }
             return SoundSetup(all,
                 range(o["crossover"], 120.0, 40.0, 250.0, "crossover"),
                 range(o["lfe"], 0.0, -20.0, 10.0, "lfe"),
                 range(o["master"], -6.0, -60.0, 0.0, "master"),
-                music, (o["by"] as? String).orEmpty().take(60), num(o["ms"], 0.0).toLong())
+                music, cuts, low, (o["by"] as? String).orEmpty().take(60), num(o["ms"], 0.0).toLong())
         }
 
         private fun num(v: Any?, d: Double): Double = (v as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: d

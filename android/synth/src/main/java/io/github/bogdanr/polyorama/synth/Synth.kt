@@ -64,21 +64,45 @@ object Synth {
 
     /** Starts the engine if needed. Throws if the output can't be opened. */
     fun acquire(config: Config = Config()) {
-        synchronized(lock) {
-            if (users == 0) {
+        val started = synchronized(lock) {
+            val first = users == 0
+            if (first) {
                 val r = SynthNative.start(config.toArray())
                 if (r != 0) throw IllegalStateException("synth start failed ($r): ${SynthNative.lastError()}")
             }
             users++
+            first
         }
+        if (started) runCatching { onRunning?.invoke(true) }
     }
 
     fun release() {
-        synchronized(lock) {
+        val stopped = synchronized(lock) {
             if (users == 0) return
-            if (--users == 0) SynthNative.stop()
+            if (--users == 0) { SynthNative.stop(); true } else false
         }
+        if (stopped) runCatching { onRunning?.invoke(false) }
     }
+
+    /** Told when the engine starts and when it stops (the room's mixer opens its output for it). Never under the lock. */
+    @Volatile var onRunning: ((Boolean) -> Unit)? = null
+
+    /**
+     * The room's speakers (room sound v2, RS4): while on, the final stereo mix goes to [readRoom] and the
+     * synth's own output plays silence, so its sound passes the room's speaker setup. Rendering, the clock,
+     * the taps and the instrument's stems are unchanged. Only the room mixer turns it on, and only while its
+     * own output is open: a redirect nobody reads is silence.
+     */
+    fun redirectToRoom(enabled: Boolean) = SynthNative.roomRedirect(enabled)
+    val redirectedToRoom: Boolean get() = SynthNative.roomRedirected()
+
+    /**
+     * The next [frames] of the redirected mix into [left] and [right]; returns how many there were (the rest
+     * is the caller's to silence). [cursor] is the reader's place: start it at -1. [cushion]: how far behind the
+     * synth a (re)started reader begins, the slack for the two threads' timing.
+     */
+    fun readRoom(left: FloatArray, right: FloatArray, cursor: LongArray, frames: Int = left.size, cushion: Int = 1024): Int =
+        SynthNative.roomRead(left, right, frames, cushion, cursor)
 
     val running: Boolean get() = synchronized(lock) { users > 0 }
 

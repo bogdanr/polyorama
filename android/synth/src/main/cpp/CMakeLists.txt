@@ -30,3 +30,11 @@ target_link_libraries(polysynth amy aaudio log m)
 # NDK 26 defaults to 4 KB. Support modern phone loaders without page-size compatibility mode.
 # Both flags keep LOAD and RELRO boundaries compatible with 4 KB and 16 KB devices.
 target_link_options(polysynth PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+
+# The room receiver effect (room sound v2, RS5): films and other apps on the room's speakers. Not loaded by
+# the app: on a rooted projector that drives the speakers the agent hands this file to Android's audio
+# service (agent/audio/RoomReceiver.kt). libc and libm only.
+add_library(polyroomfx SHARED roomfx/roomfx.c)
+target_compile_options(polyroomfx PRIVATE -std=gnu11 -Wall -O2 -fvisibility=hidden)
+target_link_libraries(polyroomfx m)
+target_link_options(polyroomfx PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")

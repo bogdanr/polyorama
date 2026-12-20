@@ -302,7 +302,7 @@ SOUND = {
     'setup': {'format': 'polyorama.sound', 'speakers': [{'ch': c, 'on': True, 'az': a, 'dist': 2.5, 'trim': 0, 'invert': False, 'feed': None} for c, a in SPEAKERS],
               'crossover': 120, 'lfe': 0, 'master': -6, 'music': 'wide', 'by': '', 'ms': 0},
     'units': [
-        {'unit': 'u1', 'name': 'Left', 'online': True, 'feeds': [], 'route': 'speaker', 'engine': {'state': 'off'},
+        {'unit': 'u1', 'name': 'Left', 'online': True, 'feeds': [], 'route': 'speaker', 'engine': {'state': 'off'}, 'receiver': {'state': 'on', 'cycles': 400, 'cpu_pct': 1.2},
          'outputs': [{'id': 2, 'type': 'speaker', 'name': 'HY300', 'channels': [2], 'usable_as': None},
                      {'id': 9, 'type': 'usb_device', 'name': 'USB Sound Device', 'channels': [2, 6, 8], 'usable_as': 'usb'}]},
         {'unit': 'u2', 'name': 'Right', 'online': True, 'feeds': [], 'route': 'speaker', 'engine': {'state': 'off'},
@@ -441,6 +441,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         Unit.posts.append((p, body))
+        Unit.post_paths.append(self.path.split('?', 1)[0])
         Unit.requests.append((self.path, body, self.headers.get('Authorization')))
         unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
         if p in ('/api/apps/wanted', '/api/apps/launch', '/api/apps/close', '/api/launcher'):
@@ -664,7 +665,14 @@ class Unit(http.server.BaseHTTPRequestHandler):
             room['stored'] = True
             self.state[p] = room
             return self._json(room)
-        if p in ('/api/audio/test', '/api/audio/fx'):
+        if p == '/api/audio/test':
+            setup = (self.state.get('/api/audio/room') or SOUND)['setup']
+            order = [c for c in ('FL', 'C', 'FR', 'RR', 'RL', 'LFE') if any(x['ch'] == c and x['on'] for x in setup['speakers'])]
+            steps = order if body.get('ch') == 'all' else [body.get('vs'), body.get('ch')] * 2 if body.get('vs') else [body.get('ch')]
+            if body.get('signal') in ('sweep', 'sine'):
+                return self._json({'ok': True, 'in_ms': 50, 'from': float(body['from']), 'to': float(body.get('to', body['from'])), 'dur': float(body.get('dur', 6)), 'steps': [], 'units': {'u1': '1'}})
+            return self._json({'ok': True, 'in_ms': 50, 'step_ms': 300, 'steps': steps, 'units': {'u1': '1'}})
+        if p in ('/api/audio/fx', '/api/audio/probe'):
             return self._json({'ok': True, 'units': {'u1': '1'}})
         if p in ('/api/learn/release', '/api/learn/child'):
             # Învățăm v2: a pack released (or taken back), a child's profile changed: the page gets the overview back.
@@ -702,6 +710,7 @@ Unit.conn = fresh_conn()
 Unit.midi = fresh_midi()
 Unit.tutorial = fresh_tutorial()
 Unit.posts = []
+Unit.post_paths = []   # as asked, with the /api/u/<unit> of a relayed call
 Unit.requests = []
 Unit.reads = []
 
