@@ -134,10 +134,11 @@ class VmsHudFrameTest {
         // (a pad playing: the picture leaves the HUD its strip, as VmsDraw does)
         val h = frameH - oy - 24f - VmsPadHud.STRIP
         var words0 = 0; var rects0 = 0; var lines0 = 0
-        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, VmsMetrics.WALL, VmsDraw.TRANSPORT_X, VmsDraw.LINE - 10f - oy, upright,
+        val how = hud.sheet > 0f
+        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, VmsMetrics.WALL, VmsDraw.TRANSPORT_X, if (how) Float.NaN else VmsDraw.LINE - 10f - oy, upright,
             dim = hud.dim, overlay = { c ->
                 words0 = field<ArrayList<VmsLabel>>(c, "labelsNow").size; rects0 = c.rects.count; lines0 = c.lines.count
-                hud.draw(c, pad, frameW, h, h, cursorHere)
+                hud.draw(c, pad, frameW, h, h, cursorHere, above = oy - VmsPadHud.SHEET_TOP)
             })
         val c: VmsCanvas = field(pic, "c")
         val img = Raster(wPx, hPx)
@@ -161,7 +162,7 @@ class VmsHudFrameTest {
             val cx = rb.getFloat(o); val cy = rb.getFloat(o + 4) + oy; val hw = rb.getFloat(o + 8); val hh = rb.getFloat(o + 12)
             img.box(cx, cy, hw, hh, rb.getFloat(o + 16), rb.getFloat(o + 20), rgb(rb, o + 24))
             if (i < rects0) continue
-            assertTrue(cx - hw >= safe - 0.5f && cx + hw <= frameW - safe + 0.5f && cy - hh >= oy && cy + hh <= frameH - 24f + 0.5f,
+            assertTrue(cx - hw >= safe - 0.5f && cx + hw <= frameW - safe + 0.5f && cy - hh >= (if (how) 24f else oy) && cy + hh <= frameH - 24f + 0.5f,
                 "$name: a shape of the HUD at $cx, $cy ($hw x $hh) leaves its room")
             if (rb.getFloat(o + 20) == 0f && hw >= 12f && hh >= 12f) filled += floatArrayOf(cx - hw, cy - hh, cx + hw, cy + hh)
         }
@@ -239,17 +240,19 @@ class VmsHudFrameTest {
     private fun knob(label: String, value: Double, text: String = "", steps: Int = 0) = SurfaceView.Knob(label, value, text, steps)
 
     /** The knobs, K1 first, by mode and knob bank (the plan's tables: 7 8 / 5 6 / 3 4 / 1 2 as they lie). */
-    private val drums1 = listOf(knob("vms_tune", 0.5, "0"), knob("vms_decay", 0.4, "260 ms"), knob("vms_tone", 0.6, "60 %"), knob("vms_level", 0.8, "80 %"), free, free, free, free)
-    private val drums2 = listOf(knob("vms_voice", 0.0, "Kick", 8), knob("vms_swing", 0.5, "50 %"), knob("vms_tempo", 0.5, "120 bpm"), knob("pad_v_volume", 0.5, "100 %"), free, free, free, free)
-    private val bass1 = listOf(knob("vms_attack", 0.1, "20 ms"), knob("vms_decay", 0.4, "300 ms"), knob("vms_sustain", 0.6, "60 %"), knob("vms_release", 0.3, "200 ms"),
-        knob("vms_cutoff", 0.5, "800 Hz"), knob("vms_resonance", 0.3, "30 %"), knob("vms_env_amount", 0.5, "50 %"), knob("vms_drive", 0.2, "20 %"))
-    private val bass2 = listOf(free, knob("vms_swing", 0.5, "50 %"), knob("vms_tempo", 0.5, "120 bpm"), knob("pad_v_volume", 0.5, "100 %"),
+    private val volume = knob("pad_v_volume", 0.5, "100 %")
+    private val drums1 = listOf(volume, knob("vms_level", 0.8, "80 %"), knob("vms_tune", 0.5, "0"), knob("vms_decay", 0.4, "260 ms"), knob("vms_tone", 0.6, "60 %"), free, free, free)
+    private val drums2 = listOf(volume, knob("vms_swing", 0.5, "50 %"), knob("vms_tempo", 0.5, "120 bpm"), knob("vms_voice", 0.0, "Kick", 8), free, free, free, free)
+    private val bass1 = listOf(volume, knob("vms_drive", 0.2, "20 %"), knob("vms_attack", 0.1, "20 ms"), knob("vms_decay", 0.4, "300 ms"), knob("vms_sustain", 0.6, "60 %"), knob("vms_release", 0.3, "200 ms"),
+        knob("vms_cutoff", 0.5, "800 Hz"), knob("vms_resonance", 0.3, "30 %"))
+    private val bass2 = listOf(volume, knob("vms_swing", 0.5, "50 %"), knob("vms_tempo", 0.5, "120 bpm"), knob("vms_env_amount", 0.5, "50 %"),
         knob("vms_wave", 0.6, "60 %"), knob("vms_sub", 0.3, "30 %"), knob("vms_octave", 0.5, "0", 3), knob("vms_glide", 0.0, "0 ms"))
-    private val mix1 = listOf(free, free, free, free, knob("pad_v_volume", 0.5, "100 %"), knob("vms_cutoff", 0.5, "800 Hz"), knob("pad_v_volume", 0.5, "100 %"), free)
-    private val mix2 = listOf(free, free, free, free, knob("pad_v_where", 0.5, "0°"), knob("pad_v_width", 0.7, "70 %"), knob("pad_v_where", 0.4, "-36°"), knob("pad_v_width", 0.7, "70 %"))
+    private val room = knob("pad_v_room_volume", 0.4, "40 %")
+    private val mix1 = listOf(room, free, free, free, knob("pad_v_volume", 0.5, "100 %"), knob("vms_cutoff", 0.5, "800 Hz"), knob("pad_v_volume", 0.5, "100 %"), free)
+    private val mix2 = listOf(room, free, free, free, knob("pad_v_where", 0.5, "front"), knob("pad_v_width", 0.7, "70 %"), knob("pad_v_where", 0.4, "front left"), knob("pad_v_width", 0.7, "70 %"))
 
-    /** [knobs] while a step is held: K1 and K2 are the step's own. */
-    private fun held(knobs: List<SurfaceView.Knob>, k1: SurfaceView.Knob?, k2: SurfaceView.Knob?) = knobs.mapIndexed { i, k -> (if (i == 0) k1 else if (i == 1) k2 else null) ?: k }
+    /** [knobs] while a step is held: K3 ([k1], the pitch) and K2 are the step's own; K1 stays the volume. */
+    private fun held(knobs: List<SurfaceView.Knob>, k1: SurfaceView.Knob?, k2: SurfaceView.Knob?) = knobs.mapIndexed { i, k -> (if (i == 2) k1 else if (i == 1) k2 else null) ?: k }
     private val pitch = knob("pad_v_pitch", 0.5, "A1", 16)
     private fun accent(on: Boolean) = knob("pad_v_accent", if (on) 1.0 else 0.0, "", 2)
     private val loudness = knob("pad_v_loudness", 80 / 127.0, "63 %")
@@ -261,7 +264,7 @@ class VmsHudFrameTest {
         knobs = if (knobBank == 0) one else two, knobsOther = if (knobBank == 0) two else one, pads = pads, hint = hint, flash = flash, hold = hold, modeAt = modeAt)
 
     private val voices = listOf("kick", "snare", "hat", "open_hat", "low_tom", "high_tom", "clap", "perc")
-    private fun stepOfPad(i: Int) = (3 - i / 4) * 4 + i % 4
+    private fun stepOfPad(i: Int) = i
     private val noteNames = arrayOf("C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B")
     private fun note(n: Int) = noteNames[Math.floorMod(n, 12)] + (Math.floorDiv(n, 12) - 1)
 
@@ -338,15 +341,14 @@ class VmsHudFrameTest {
         fun look(v: SurfaceView, ms: Long = 3000L): SurfaceView { now += ms; hud.update(v, now); return v }
         /** A pad that has been on [v] for a while: the strip, no sheet. */
         fun settled(v: SurfaceView): SurfaceView { val at = now - 60_000; look(v.copy(modeAt = at)); return look(v.copy(modeAt = at)) }
-        /** The person steps to [v]'s mode now; a little later its sheet is fully up. */
-        fun stepsTo(v: SurfaceView): SurfaceView {
-            look(drumsPlayed.copy(modeIndex = (v.modeIndex + 1) % 4, mode = modes[(v.modeIndex + 1) % 4], modeAt = now))
-            val at = now + 3000
-            return look(v.copy(modeAt = at), 3600).also { assertTrue(hud.sheet > 0.99f, "a new mode shows its sheet") }
+        /** The person asks for the instructions on [v] (`<` and `>` together): they are up at once. */
+        fun asks(v: SurfaceView): SurfaceView {
+            settled(v)
+            return look(v.copy(modeAt = now - 60_000, help = true), 30).also { assertEquals(1f, hud.sheet, "asked for, the instructions are up"); assertEquals(0f, hud.dim, "and nothing of the picture shows") }
         }
-        /** [v]'s sheet over [view], painted as [name]: none of its words may be cut. */
+        /** [v]'s instructions in [view]'s place, painted as [name]: none of their words may be cut, none may be grey. */
         fun sheet(name: String, view: VmsView, pos: Double, v: SurfaceView, upright: Boolean = false): List<Said> =
-            frame(instrument(view, pos), name, hud, stepsTo(v), upright).also { said -> assertTrue(said.none { it.text.endsWith("…") }, "$name: a word is cut: ${said.map { it.text }}") }
+            frame(instrument(view, pos), name, hud, asks(v), upright).also { said -> assertTrue(said.none { it.text.endsWith("…") }, "$name: a word is cut: ${said.map { it.text }}") }
     }
 
     // ---- the frames ------------------------------------------------------------------------------------
@@ -358,9 +360,9 @@ class VmsHudFrameTest {
         var v = w.settled(drumsPlayed)
         assertEquals(0f, w.hud.sheet)
         var said = frame(instrument(VmsView.VOICE, 2.0), "hud-strip-drums", w.hud, v)
-        assertEquals(listOf("Drums"), said.map { it.text }, "playing is the rest: nothing but the mode's name")
-        // K3 (Tone) turning: ringed in the map; and on a wall whose picture is not the cursor's the strip says its name and value
-        v = w.look(v.copy(knobs = v.knobs.mapIndexed { i, k -> if (i == 2) k.copy(value = 0.64, text = "64 %") else k }), 30)
+        assertEquals(listOf("Drums", "< and > together: how to play"), said.map { it.text }, "playing is the rest: the mode's name, and how to ask for the instructions")
+        // K5 (Tone) turning: ringed in the map; and on a wall whose picture is not the cursor's the strip says its name and value
+        v = w.look(v.copy(knobs = v.knobs.mapIndexed { i, k -> if (i == 4) k.copy(value = 0.64, text = "64 %") else k }), 30)
         said = frame(instrument(VmsView.VOICE, 2.0), "hud-strip-drums-knob", w.hud, v, cursorHere = false)
         assertTrue(said.any { it.text == "Tone  64 %" }, "the knob's name and value")
         // Drums written, the knobs on their second bank, a step held: the steps' mark, an amber map and its words, K2 is the step's loudness
@@ -370,14 +372,14 @@ class VmsHudFrameTest {
         // Bass written, at rest: every knob turns something
         v = w.settled(bassWritten)
         said = frame(instrument(VmsView.LINE, 9.2), "hud-strip-bass-steps", w.hud, v)
-        assertEquals(listOf("Bass", "steps"), said.map { it.text })
+        assertEquals(listOf("Bass", "steps", "< and > together: how to play"), said.map { it.text })
         // a step held: K1 its pitch, K2 its accent, which the finger turns on (a full dot after it; K2 ringed in the map);
         // the step's own knobs are said in the step's line, on whichever wall the cursor is
         v = w.look(v.holding(pitch, accent(false)), 30)
         v = w.look(v.holding(pitch.copy(text = "B1"), accent(true)), 30)
         assertEquals(1, field<Int>(w.hud, "knobI"), "K2 was turned: ringed in the map")
         said = frame(instrument(VmsView.LINE, 9.2), "hud-strip-bass-steps-held", w.hud, v, cursorHere = false)
-        assertEquals(listOf("Bass", "steps", "K1 Pitch B1 · K2 Accent"), said.map { it.text })
+        assertEquals(listOf("Bass", "steps", "K2 Accent · K3 Pitch B1"), said.map { it.text })
         // Session: knobs 5, 6 and 7 turn something; a tap muted the drums and the strip says so
         v = w.settled(session(0).copy(flash = "pad_v_muted"))
         said = frame(instrument(VmsView.PATTERN, 3.4), "hud-strip-session", w.hud, v)
@@ -403,7 +405,7 @@ class VmsHudFrameTest {
         assertEquals(listOf("Drums", "K2 Loudness 63 %"), said.map { it.text }, "what K2 does is said whole; the word \"steps\" goes, its mark stays")
         v = w.settled(bassWritten.holding(pitch, accent(false)))
         said = frame(instrument(VmsView.LINE, 9.2), "hud-upright-strip-bass-steps-held", w.hud, v, upright = true)
-        assertEquals(listOf("Bass", "K1 Pitch A1 · K2 Accent"), said.map { it.text }, "what K1 and K2 do is said whole")
+        assertEquals(listOf("Bass", "K2 Accent · K3 Pitch A1"), said.map { it.text }, "what K1 and K2 do is said whole")
         v = w.settled(bassPlayed.amber())
         said = frame(instrument(VmsView.SOURCE, -1.0), "hud-upright-strip-bass", w.hud, v, upright = true)
         assertEquals(listOf("Bass", "knobs: bank 2"), said.map { it.text })
@@ -414,101 +416,114 @@ class VmsHudFrameTest {
         val w = Wall(ro)
         var v = w.settled(drumsWritten.amber().holding(null, loudness))
         var said = frame(instrument(VmsView.PATTERN, 6.3), "hud-ro-strip-drums-steps-held", w.hud, v)
-        assertEquals(listOf("Tobe", "pași", "knob-uri: banca 2", "K2 Tărie 63 %"), said.map { it.text })
+        assertEquals(listOf("Drums", "pași", "knob-uri: banca 2", "K2 Tărie 63 %"), said.map { it.text })
         v = w.settled(bassWritten.amber().holding(pitch, accent(false)))
         said = frame(instrument(VmsView.LINE, 9.2), "hud-ro-strip-bass-steps-held", w.hud, v)
-        assertEquals(listOf("Bas", "pași", "knob-uri: banca 2", "K1 Înălțime A1 · K2 Accent"), said.map { it.text })
+        assertEquals(listOf("Bass", "pași", "knob-uri: banca 2", "K2 Accent · K3 Înălțime A1"), said.map { it.text })
         said = frame(instrument(VmsView.LINE, 9.2), "hud-ro-upright-strip-bass-steps-held", w.hud, v, upright = true)
-        assertEquals(listOf("Bas", "K1 Înălțime A1 · K2 Accent"), said.map { it.text }, "an upright wall: the step's knobs whole, before the map")
+        assertEquals(listOf("Bass", "K2 Accent · K3 Înălțime A1"), said.map { it.text }, "an upright wall: the step's knobs whole, before the map")
         // (the longest line there is: on an upright wall it is cut)
         v = w.settled(songs(0).copy(hold = SurfaceView.Hold("pad:12", 0.4)))
         frame(instrument(VmsView.PATTERN, 3.4), "hud-ro-upright-strip-songs-bin", w.hud, v, upright = true)
     }
 
-    /** The sheet of every mode, in both of the pads' banks: the knobs beside the pads as they lie, both knob banks named. */
-    @Test fun theSheetOnAWall() {
+    /** The instructions of every mode, with PAD BANK off and lit: the three questions, the pad as it lies, what the hands can do. */
+    @Test fun theInstructionsOnAWall() {
         val w = Wall(en)
-        var said = w.sheet("hud-sheet-drums", VmsView.VOICE, 2.0, drumsPlayed)
-        assertTrue(said.count { it.text == "Tune" } == 1 && said.count { it.text == "Voice" } == 1, "knob 1 in both banks")
-        assertEquals(1, said.count { it.text == "7" }, "a knob that turns nothing in either bank: its number once, at rest")
-        assertEquals(2, said.count { it.text == "1" }, "a knob with a name in each bank: its number before each")
-        assertTrue(said.none { it.text == "steps" })
-        said = w.sheet("hud-sheet-drums-steps", VmsView.PATTERN, 6.3, drumsWritten)
-        assertTrue(said.any { it.text == "steps" })
-        // the knobs on their second bank: the same names, the amber numbers filled
-        w.sheet("hud-sheet-drums-steps-knobs-2", VmsView.PATTERN, 6.3, drumsWritten.amber())
-        w.sheet("hud-sheet-bass", VmsView.SOURCE, -1.0, bassPlayed)
-        w.sheet("hud-sheet-bass-steps", VmsView.LINE, 9.2, bassWritten)
-        w.sheet("hud-sheet-session", VmsView.PATTERN, 3.4, session(0))
-        said = w.sheet("hud-sheet-session-b", VmsView.PATTERN, 3.4, session(1))
-        assertTrue(said.none { it.text == "steps" }, "Session's second bank is more patterns, not steps")
-        w.sheet("hud-sheet-songs", VmsView.PATTERN, 3.4, songs(0))
-        w.sheet("hud-sheet-songs-b", VmsView.PATTERN, 3.4, songs(1).amber())
+        var said = w.sheet("how-drums", VmsView.VOICE, 2.0, drumsPlayed)
+        val texts = said.map { it.text }
+        assertTrue(texts.containsAll(listOf("PAD BANK", "KNOB BANK", "Drums", "Bass", "Session", "Songs", "you play the drums", "you write the beat, 16 steps")), "the three buttons and every answer: $texts")
+        assertTrue(listOf("Kick", "Snare", "Hat", "Clap", "Perc").all { n -> texts.count { it == n } == 2 } && texts.none { it.startsWith("Mute") }, "eight drums by name, and above each its switch by the same name: $texts")
+        assertEquals(1, texts.count { it == "Volume" }, "K1 is the volume with KNOB BANK off and lit: said once")
+        assertTrue(texts.none { it.contains('|') }, "a tip's sign is drawn, not written: $texts")
+        assertTrue(texts.containsAll(listOf("Tune", "Decay", "Tone", "Level", "Swing", "Tempo", "Voice")))
+        said = w.sheet("how-drums-steps", VmsView.PATTERN, 6.3, drumsWritten)
+        assertTrue((1..16).all { n -> said.any { it.text == "$n" } }, "pads that write steps say the step's number")
+        w.sheet("how-bass", VmsView.SOURCE, -1.0, bassPlayed)
+        said = w.sheet("how-bass-steps", VmsView.LINE, 9.2, bassWritten.amber())
+        assertTrue(said.any { it.text == "16" } && said.none { it.text.startsWith("~") }, "the bass's steps by number too, not by what is written in them")
+        w.sheet("how-session", VmsView.PATTERN, 3.4, session(0))
+        w.sheet("how-session-b", VmsView.PATTERN, 3.4, session(1))
+        w.sheet("how-songs", VmsView.PATTERN, 3.4, songs(0))
+        w.sheet("how-songs-b", VmsView.PATTERN, 3.4, songs(1).amber())
     }
 
-    /** On an upright wall the sheet has the knobs above the pads, each as it lies, and its hint on two lines. */
-    @Test fun theSheetOnAnUprightWall() {
-        val w = Wall(en)
-        w.sheet("hud-upright-sheet-bass", VmsView.SOURCE, -1.0, bassPlayed, upright = true)
-        w.sheet("hud-upright-sheet-drums", VmsView.PATTERN, 6.3, drumsPlayed.amber(), upright = true)
-        w.sheet("hud-upright-sheet-session", VmsView.PATTERN, 3.4, session(0), upright = true)
+    /** The sampler (its mode comes with its lane): sounds by name, empty places, a PAD BANK that changes nothing. And the hands: a pad held, a knob turning. */
+    @Test fun theInstructionsOfTheSamplerAndTheHands() {
+        // (the mode's own name comes with the sampler's lane)
+        val w = Wall(en + ("pad_v_sampler" to "Sampler"))
+        val five = modes + "pad_v_sampler"
+        val names = listOf("Bongo", "Bell", "Shake", "", "Big drum", "Clap", "", "", "Ah", "Oh", "", "", "Door", "", "", "")
+        val pads = List(16) { i -> if (names[i].isEmpty()) SurfaceView.Pad(text = "${i + 1}") else SurfaceView.Pad(text = "${i + 1}", label = names[i], color = SurfaceView.ACCENTS[i % 5], level = lit) }
+        val sampler = view(0, 0, 0, pads, mix1, mix2, "pad_v_hint_sampler").copy(modes = five, mode = "pad_v_sampler", modeIndex = 4)
+        var said = w.sheet("how-sampler", VmsView.PATTERN, 3.4, sampler)
+        var texts = said.map { it.text }
+        assertTrue(texts.containsAll(listOf("Sampler", "Bongo", "Door", "PAD BANK changes nothing here")) && texts.count { it == "4" } == 1 && texts.none { it == "14" }, "sounds by name, an empty place without its number (4 is the knob's): $texts")
+        // a finger on pad 6 (the snare) and K4 (Decay) just turned
+        var v = w.asks(drumsPlayed)
+        v = w.look(v.copy(held = setOf(1)), 30)
+        v = w.look(v.copy(knobs = v.knobs.mapIndexed { i, k -> if (i == 3) k.copy(value = 0.6, text = "420 ms") else k }), 30)
+        said = frame(instrument(VmsView.VOICE, 2.0), "how-drums-hands", w.hud, v)
+        texts = said.map { it.text }
+        assertTrue("420 ms" in texts, "the knob that turns says its value: $texts")
     }
 
-    /** The sheet in Romanian, whose words are longer: this is where a name would be cut or run into its neighbour. */
-    @Test fun theSheetInRomanian() {
+    @Test fun theInstructionsOnAnUprightWall() {
+        val w = Wall(en)
+        w.sheet("how-upright-bass", VmsView.SOURCE, -1.0, bassPlayed, upright = true)
+        w.sheet("how-upright-drums", VmsView.PATTERN, 6.3, drumsPlayed.amber(), upright = true)
+        w.sheet("how-upright-drums-steps", VmsView.PATTERN, 6.3, drumsWritten, upright = true)
+        w.sheet("how-upright-session", VmsView.PATTERN, 3.4, session(0), upright = true)
+    }
+
+    /** In Romanian, whose words are longer; the sounds keep the names every instrument prints (owner 2026-12-21: "English"). */
+    @Test fun theInstructionsInRomanian() {
         val w = Wall(ro)
-        val said = w.sheet("hud-ro-sheet-bass", VmsView.SOURCE, -1.0, bassPlayed)
-        assertTrue(said.any { it.text == "Anvelopă pe filtru" }, "the longest knob name is whole: ${said.map { it.text }}")
-        w.sheet("hud-ro-sheet-bass-steps", VmsView.LINE, 9.2, bassWritten.amber())
-        w.sheet("hud-ro-sheet-drums", VmsView.VOICE, 2.0, drumsPlayed)
-        w.sheet("hud-ro-sheet-drums-steps", VmsView.PATTERN, 6.3, drumsWritten)
-        w.sheet("hud-ro-sheet-session", VmsView.PATTERN, 3.4, session(0))
-        w.sheet("hud-ro-sheet-songs", VmsView.PATTERN, 3.4, songs(0))
-        w.sheet("hud-ro-upright-sheet-bass", VmsView.SOURCE, -1.0, bassPlayed, upright = true)
-        w.sheet("hud-ro-upright-sheet-drums", VmsView.VOICE, 2.0, drumsPlayed, upright = true)
+        val said = w.sheet("how-ro-bass", VmsView.SOURCE, -1.0, bassPlayed)
+        assertTrue(said.any { it.text == "Env amount" } && said.any { it.text == "Cutoff" }, "the sounds' names are the ones on every instrument: ${said.map { it.text }}")
+        w.sheet("how-ro-bass-steps", VmsView.LINE, 9.2, bassWritten.amber())
+        w.sheet("how-ro-drums", VmsView.VOICE, 2.0, drumsPlayed)
+        w.sheet("how-ro-drums-steps", VmsView.PATTERN, 6.3, drumsWritten)
+        w.sheet("how-ro-session", VmsView.PATTERN, 3.4, session(0))
+        w.sheet("how-ro-songs", VmsView.PATTERN, 3.4, songs(0))
+        w.sheet("how-ro-upright-bass", VmsView.SOURCE, -1.0, bassPlayed, upright = true)
+        w.sheet("how-ro-upright-drums", VmsView.VOICE, 2.0, drumsPlayed, upright = true)
     }
 
-    /** The sheet comes up for a new mode and for the pads' other bank, and for nothing else; the map's ring is for a knob a hand turned. */
-    @Test fun whenTheSheetShows() {
+    /** Nothing comes up by itself over the picture: the instructions only when asked for; a new mode or pad bank is said in the strip. */
+    @Test fun whenTheInstructionsShow() {
         val w = Wall(en)
         w.settled(drumsPlayed)
-        assertEquals(0f, w.hud.sheet, "a pad that came a while ago shows no sheet")
-        // a new mode
-        val at = w.now + 100
-        w.look(bassPlayed.copy(modeAt = at), 400)
-        assertTrue(w.hud.sheet > 0.99f, "a new mode shows its sheet")
-        assertTrue(w.hud.dim < 0.1f, "and the picture goes quiet under it")
-        w.look(bassPlayed.copy(modeAt = at), 3000)
-        assertEquals(0f, w.hud.sheet, "it goes after its two seconds")
-        // KNOB BANK: no sheet over the picture the knob is about to move
-        w.look(bassPlayed.amber().copy(modeAt = at), 30)
-        w.look(bassPlayed.amber().copy(modeAt = at), 300)
-        assertEquals(0f, w.hud.sheet, "KNOB BANK opens no sheet")
-        assertTrue(w.now - field<Long>(w.hud, "knobAt") > 60_000, "a new bank's values are not a knob turning")
-        // PAD BANK: the other bank's sheet
-        w.look(bassWritten.amber().copy(modeAt = at), 30)
-        w.look(bassWritten.amber().copy(modeAt = at), 400)
-        assertTrue(w.hud.sheet > 0.99f, "the pads' other bank shows its sheet")
-        w.look(bassWritten.amber().copy(modeAt = at), 3000)
-        // a step held: K1 and K2 become the step's own, which is not a knob turning; nor is the sheet shown
-        w.look(bassWritten.amber().holding(pitch, accent(false)).copy(modeAt = at), 30)
         assertEquals(0f, w.hud.sheet)
+        // a new mode: the picture stays, the strip says what the pads do now
+        val at = w.now + 100
+        var v = w.look(bassPlayed.copy(modeAt = at), 400)
+        assertEquals(0f, w.hud.sheet, "a new mode covers nothing"); assertEquals(1f, w.hud.dim)
+        var said = frame(instrument(VmsView.SOURCE, -1.0), "hud-strip-banner-bass", w.hud, v)
+        assertTrue(said.any { it.text == "You play the notes" }, "the strip says it: ${said.map { it.text }}")
+        // PAD BANK: the same
+        v = w.look(bassWritten.copy(modeAt = at), 3000); v = w.look(bassWritten.copy(modeAt = at), 300)
+        said = frame(instrument(VmsView.LINE, 9.2), "hud-strip-banner-bass-steps", w.hud, v)
+        assertTrue(said.any { it.text == "You write the bass line, 16 steps" }, "${said.map { it.text }}")
+        // asked for: up at once, whole; let go of: gone at once
+        w.look(bassWritten.copy(modeAt = at, help = true), 3000)
+        assertEquals(1f, w.hud.sheet); assertEquals(0f, w.hud.dim)
+        w.look(bassWritten.copy(modeAt = at), 30)
+        assertEquals(0f, w.hud.sheet)
+        // a step held: two knobs become the step's own, which is not a knob turning
+        w.look(bassWritten.amber().copy(modeAt = at), 3000)
+        w.look(bassWritten.amber().holding(pitch, accent(false)).copy(modeAt = at), 30)
         assertTrue(w.now - field<Long>(w.hud, "knobAt") > 60_000, "a knob that became another did not turn")
-        // a hand on K3
+        // a hand on K4
         val turned = bassWritten.amber().copy(modeAt = at)
         w.look(turned, 30)
-        w.look(turned.copy(knobs = turned.knobs.mapIndexed { i, k -> if (i == 2) k.copy(value = k.value + 0.05) else k }), 30)
+        w.look(turned.copy(knobs = turned.knobs.mapIndexed { i, k -> if (i == 3) k.copy(value = k.value + 0.05) else k }), 30)
         assertEquals(w.now, field<Long>(w.hud, "knobAt"))
-        assertEquals(2, field<Int>(w.hud, "knobI"))
-        // another drum voice picked: its four settings come in together, no knob turned
+        assertEquals(3, field<Int>(w.hud, "knobI"))
+        // another drum voice picked: its settings come in together, no knob turned
         val drums = w.settled(drumsPlayed)
         val before = field<Long>(w.hud, "knobAt")
         w.look(drums.copy(knobs = drums1.map { if (it.label.isEmpty()) it else it.copy(value = it.value + 0.1) }), 30)
         assertEquals(before, field<Long>(w.hud, "knobAt"), "several values at once are not a knob turning")
-        // a pad seen late (its mode changed long ago) shows no sheet
-        val late = Wall(en)
-        late.look(drumsPlayed.copy(modeAt = late.now - 60_000), 0)
-        late.look(bassPlayed.copy(modeAt = late.now - 5000))
-        assertEquals(0f, late.hud.sheet, "a mode seen late shows no sheet")
     }
 }

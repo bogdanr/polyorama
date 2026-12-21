@@ -124,9 +124,9 @@ class VmsFrameTest {
         val h = frameH - oy - (if (metrics === VmsMetrics.WALL) 24f else 0f) - (if (pad != null) VmsPadHud.STRIP else 0f) - band
         val card = io.github.bogdanr.polyorama.agent.scene.vms.VmsLessonCard().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
         pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.TRANSPORT_X,
-            if (oy > 0) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW,
+            if (oy > 0 && !(hud != null && pad != null && hud.sheet > 0f)) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW,
             dim = hud?.dim ?: 1f, overlay = if ((hud != null && pad != null) || lesson != null) { c ->
-                if (hud != null && pad != null) hud.draw(c, pad, frameW, h + band, h + band, cursorHere)
+                if (hud != null && pad != null) hud.draw(c, pad, frameW, h + band, h + band, cursorHere, above = oy - VmsPadHud.SHEET_TOP)
                 if (lesson != null) card.draw(c, lesson, frameW, h + band, pic, vms, pad, h + band, now)
             } else null)
         val c: VmsCanvas = field(pic, "c")
@@ -251,8 +251,13 @@ class VmsFrameTest {
         look(); now += 100
         // Drums, PAD BANK: the pads write the kick's steps; the cheat sheet over the quiet pattern, the playhead white on its pad
         tap(VmsSurfaceTarget.stepOfPad(2), bank = 1); look(40); look(560)
-        assertTrue(s.bank == 1 && hud.sheet > 0.99f, "PAD BANK shows the steps' sheet")
+        assertTrue(s.bank == 1 && hud.sheet == 0f, "PAD BANK covers nothing: the strip says what the pads do now")
+        frame(v, "wall-pad-banner-drum-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        // `<` and `>` together: the instructions, in the picture's place, at once
+        s.toggleHelp(); look(30)
+        assertTrue(s.view()!!.help && hud.sheet == 1f && hud.dim == 0f, "asked for, the instructions are up and the picture is dark")
         frame(v, "wall-pad-sheet-drum-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        s.toggleHelp(); look(30)
         // after it: the strip; K2 (the kick's Decay) turning shows its ring and value
         look(3000)
         assertTrue(hud.sheet == 0f)
@@ -279,8 +284,11 @@ class VmsFrameTest {
         // Bass, PAD BANK: the bass line's sixteen steps, each with its note
         cc("prev", 127); cc("prev", 0); look(3000)
         tap(VmsSurfaceTarget.stepOfPad(3), bank = 1); look(40); look(500)
-        assertTrue(s.mode == VmsSurfaceTarget.Mode.BASS.ordinal && hud.sheet > 0.99f, "the pads' other bank shows its sheet")
+        assertTrue(s.mode == VmsSurfaceTarget.Mode.BASS.ordinal && hud.sheet == 0f)
+        s.toggleHelp(); look(30)
+        assertTrue(hud.sheet == 1f)
         frame(v, "wall-pad-sheet-bass-steps", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        s.toggleHelp(); look(30)
         // Bass keys on an upright wall, with the strip
         tap(2); look(40); look(3000)
         frame(v, "wall-pad-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, hud, s.view())
@@ -294,7 +302,8 @@ class VmsFrameTest {
         frame(v, "wall-pad-knob-bank-2", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view()) { it.hints = rings(s.mode, 1) }
         // Songs: the sixteen places, the song that plays in its colour
         next(); next(); look(600)
-        assertTrue(s.mode == VmsSurfaceTarget.Mode.SONGS.ordinal && hud.sheet > 0.99f)
+        assertTrue(s.mode == VmsSurfaceTarget.Mode.SONGS.ordinal && hud.sheet == 0f)
+        s.toggleHelp(); look(30)
         frame(v, "wall-pad-sheet-songs", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), least = 40)
     }
 

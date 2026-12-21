@@ -101,7 +101,8 @@ class TextPainter {
     }
 
     companion object {
-        const val KEEP = 64
+        /** (The pad's instructions are the frame with most words: about 75.) */
+        const val KEEP = 112
         const val VS = """#version 300 es
 layout(location = 0) in vec2 a_q;
 uniform vec2 u_res;

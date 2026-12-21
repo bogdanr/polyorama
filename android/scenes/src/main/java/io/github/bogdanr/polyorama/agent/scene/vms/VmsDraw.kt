@@ -56,9 +56,11 @@ class VmsDraw : SceneDraw {
         val ph = fh - top - Design.SAFE * 0.5f - (if (pad != null) VmsPadHud.STRIP else 0f) - band
         val t = System.currentTimeMillis()
         // the rail (the machines and their slots, the transport, the machine's pictures) is the picture's own: its words come with the picture's
-        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, ph, VmsMetrics.WALL, TRANSPORT_X, LINE - 10f - top, tall,
+        // (the pad's instructions take the rail's place too: the whole wall is theirs)
+        val how = pad != null && hud.sheet > 0f
+        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, ph, VmsMetrics.WALL, TRANSPORT_X, if (how) Float.NaN else LINE - 10f - top, tall,
             dim = hud.dim, overlay = if (pad == null && lesson == null) null else { c ->
-                if (pad != null) hud.draw(c, pad, fw, ph + band, ph + band, cursorHere = vms.cursor != null)
+                if (pad != null) hud.draw(c, pad, fw, ph + band, ph + band, cursorHere = vms.cursor != null, above = top - VmsPadHud.SHEET_TOP)
                 if (lesson != null) card.draw(c, lesson, fw, ph + band, picture, vms, pad, ph + band, t)
             })
         val k = minOf(w / fw, h / fh)

@@ -240,7 +240,9 @@ class MidiHub(private val svc: AgentService) {
                     // this wall or it can't show it
                     helpElsewhere = remote && svc.server?.onActive("/api/midi/remote?help=1") == true
                     helpSentAt = System.currentTimeMillis()
-                    if (!helpElsewhere) PadHelpHost.show(svc) { sheetOf(d) }
+                    // VMS-1 draws its own instructions in its picture's place (the view's `help`): no sheet over them
+                    val own = t.id == io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget.ID && io.github.bogdanr.polyorama.agent.vms.VmsHost.drawing
+                    if (!helpElsewhere && !own) PadHelpHost.show(svc) { sheetOf(d) }
                 }
                 helpWatch(d)
             }

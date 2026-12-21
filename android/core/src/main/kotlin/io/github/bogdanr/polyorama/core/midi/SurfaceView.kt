@@ -52,6 +52,10 @@ data class SurfaceView(
      * lights (PD7) show it with nothing more.
      */
     val cue: List<String> = emptyList(),
+    /** The person asked for the instructions (`<` and `>` together, [Surface.helpOpen]): a wall that draws its own shows them. */
+    val help: Boolean = false,
+    /** The pads a finger is on right now (profile order): the instructions light them on their map. */
+    val held: Set<Int> = emptySet(),
 ) {
     enum class Level { OFF, LIT, BRIGHT }
 

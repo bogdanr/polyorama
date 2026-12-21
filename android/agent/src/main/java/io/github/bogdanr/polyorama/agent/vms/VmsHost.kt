@@ -257,6 +257,8 @@ object VmsHost : VmsFeed {
 
     /** True while the picture is up: the remote's arrows and a keyboard's notes belong to the instrument. */
     val active: Boolean get() = running
+    /** True while this wall draws the instrument's picture (a frame in the last second and a half): its pad HUD is on show. */
+    val drawing: Boolean get() = running && SystemClock.elapsedRealtime() - lastFrame < 1500
 
     private fun start() = synchronized(lock) {
         if (running) return@synchronized

@@ -42,7 +42,10 @@ class VmsPadHud {
 
     private var shown = false
     private var shownAt = Long.MIN_VALUE / 2
-    private var sheetAt = Long.MIN_VALUE / 2
+    /** When the mode or the pads' bank last changed: the strip says what the pads do now, for [Surface.BANNER_MS]. */
+    private var bannerAt = Long.MIN_VALUE / 2
+    /** The instructions are asked for (`<` and `>` together). */
+    private var helpOn = false
     private var lastModeAt = 0L
     private var layer = ""
     private val knobs = DoubleArray(8) { Double.NaN }
@@ -57,11 +60,12 @@ class VmsPadHud {
     /** Takes the surface's view of this frame ([v] null: no pad plays VMS-1 here) and notes what changed. */
     fun update(v: SurfaceView?, nowMs: Long) {
         now = nowMs
-        if (v == null) { shown = false; return }
+        if (v == null) { shown = false; helpOn = false; return }
+        helpOn = v.help
         if (!shown) { shown = true; shownAt = nowMs; layer = ""; lastModeAt = v.modeAt; knobBank = -1 }
         val sig = "${v.modeIndex}|${v.bank}"
-        if (v.modeAt != lastModeAt && v.modeAt > 0) { if (nowMs - v.modeAt < Surface.BANNER_MS) sheetAt = v.modeAt }
-        else if (sig != layer && layer.startsWith("${v.modeIndex}|") && v.modeAt > 0) sheetAt = nowMs     // the pads' other bank
+        if (v.modeAt != lastModeAt && v.modeAt > 0) { if (nowMs - v.modeAt < Surface.BANNER_MS) bannerAt = v.modeAt }
+        else if (sig != layer && layer.startsWith("${v.modeIndex}|") && v.modeAt > 0) bannerAt = nowMs     // the pads' other bank
         val same = sig == layer && v.knobBank == knobBank
         if (sig != layer) layer = sig
         knobBank = v.knobBank
@@ -79,30 +83,24 @@ class VmsPadHud {
 
     private fun ease(t: Float) = 1f - (1f - t.coerceIn(0f, 1f)).let { it * it }
 
-    /** How strongly the cheat sheet shows now, 0..1. */
-    val sheet: Float get() {
-        if (!shown) return 0f
-        val t = now - sheetAt
-        return when {
-            t < 0 -> 0f
-            t < Surface.BANNER_MS -> ease(t / Design.FOCUS_MS.toFloat())
-            t < Surface.BANNER_MS + Design.PAGE_MS -> 1f - ease((t - Surface.BANNER_MS) / Design.PAGE_MS.toFloat())
-            else -> 0f
-        }
-    }
+    /**
+     * 1 while the instructions are up, else 0. They come and go at once: a fade is a moment in which the picture shows
+     * through them (owner 2026-12-21: "the instructions have some transparency").
+     */
+    val sheet: Float get() = if (shown && helpOn) 1f else 0f
 
-    /** How bright the picture stays under the cheat sheet. */
-    val dim: Float get() = 1f - (1f - QUIET) * sheet
+    /** How bright the picture stays under the instructions: not at all. */
+    val dim: Float get() = 1f - sheet
 
     /**
-     * Draws [v] into [c]: the strip at [stripY] (its top; [STRIP] high) across [w], the cheat sheet over the picture
-     * ([h] high, from 0), in the picture's units.
+     * Draws [v] into [c]: the strip at [stripY] (its top; [STRIP] high) across [w], or, while they are asked for, the
+     * instructions in the picture's place ([h] high, from 0), the strip's, and the [above] over the picture that the
+     * rail leaves them, in the picture's units.
      */
-    fun draw(c: VmsCanvas, v: SurfaceView, w: Float, h: Float, stripY: Float, cursorHere: Boolean = true) {
-        val s = sheet
-        val strip = (1f - s) * ease((now - shownAt) / Design.FOCUS_MS.toFloat())
+    fun draw(c: VmsCanvas, v: SurfaceView, w: Float, h: Float, stripY: Float, cursorHere: Boolean = true, above: Float = 0f) {
+        if (sheet > 0f) { sheet(c, v, w, -above, h + STRIP); return }
+        val strip = ease((now - shownAt) / Design.FOCUS_MS.toFloat())
         if (strip > 0.01f) strip(c, v, w, stripY, strip, cursorHere)
-        if (s > 0.01f) sheet(c, v, w, h + STRIP, s)
     }
 
     /**
@@ -128,10 +126,14 @@ class VmsPadHud {
         val say: String = when {
             hold != null -> { ring = hold.progress.toFloat(); full = true; holdWord(v, hold.control).let { if (it.isEmpty()) "" else strings(it) } }
             knob != null -> { ring = knob.value.toFloat(); strings(knob.label) + "  " + words(knob.text) }
-            step.isNotEmpty() -> { accent = v.knobs.getOrNull(1)?.takeIf { it.label == "pad_v_accent" }?.value ?: Double.NaN; step }
+            step.isNotEmpty() -> { accent = v.knobs.firstOrNull { it.label == "pad_v_accent" }?.value ?: Double.NaN; step }
             v.flash.isNotEmpty() -> strings(v.flash)
+            // the mode or the pads' bank just changed: what the pads do now, in words
+            now - bannerAt < Surface.BANNER_MS -> padsSay(v, v.bank).replaceFirstChar { it.uppercase() }
             else -> ""
         }
+        // at rest: how to ask for the instructions (the first thing to go on a wall with no room for it)
+        val ask = if (say.isEmpty() && ring < 0f) said("pad_v_help_hint") else ""
         val marks = (if (ring >= 0f) RING_ROOM else 0f) + (if (!accent.isNaN()) ACCENT_ROOM else 0f)
         val need = if (say.isEmpty() && ring < 0f) 0f else width(say, body) + marks + SAY_GAP
         // the pads: their mirror, the mode
@@ -150,6 +152,8 @@ class VmsPadHud {
         val wordW = if (write) WORD_GAP + width(word, body) else 0f
         val bankW = if (bank.isEmpty()) 0f else WORD_GAP + width(bank, body)
         var spare = right - need - (x + dotsW + stepsW + wordW + MAP_W + bankW)
+        val askW = if (ask.isEmpty()) 0f else width(ask, body) + SAY_GAP
+        val sayAsk = askW > 0f && spare >= askW
         val sayBank = bankW > 0f && spare >= 0f
         if (!sayBank) spare += bankW
         val sayWord = wordW > 0f && spare >= 0f
@@ -164,6 +168,7 @@ class VmsPadHud {
             x += MAP_W
             if (sayBank) { c.text(bank, x + WORD_GAP, base, c.scale(KNOBS_2, a), VmsLabel.LEFT, body); x += bankW }
         }
+        if (sayAsk) c.text(ask, right, base, white, VmsLabel.RIGHT, body)
         if (need == 0f) return
         // the right side: the words, the accent's mark after them, the ring before them
         var tx = right
@@ -184,17 +189,12 @@ class VmsPadHud {
         else -> ""
     }
 
-    /** True for what the surface puts on K1 and K2 while a step is held: the step's pitch, its accent, its loudness. */
+    /** True for what the surface puts on two knobs while a step is held: the step's pitch, its accent, its loudness. */
     private fun ofStep(k: SurfaceView.Knob) = k.label == "pad_v_pitch" || k.label == "pad_v_accent" || k.label == "pad_v_loudness"
 
-    /** What K1 and K2 do while a step is held ("K1 Pitch A1 · K2 Accent", "K2 Loudness 63 %"), with the value where there is one; "" while none is. */
-    private fun stepKnobs(v: SurfaceView): String {
-        val k1 = v.knobs.getOrNull(0)?.takeIf { it.label == "pad_v_pitch" }
-        val k2 = v.knobs.getOrNull(1)?.takeIf { it.label == "pad_v_accent" || it.label == "pad_v_loudness" }
-        if (k1 == null && k2 == null) return ""
-        fun says(n: Int, k: SurfaceView.Knob) = "K$n " + strings(k.label) + if (k.text.isEmpty()) "" else " " + words(k.text)
-        return listOfNotNull(k1?.let { says(1, it) }, k2?.let { says(2, it) }).joinToString(" · ")
-    }
+    /** What the knobs do while a step is held ("K2 Accent · K3 Pitch A1", "K2 Loudness 63 %"), each with its own number and its value where there is one; "" while none is. */
+    private fun stepKnobs(v: SurfaceView): String =
+        v.knobs.withIndex().filter { ofStep(it.value) }.joinToString(" · ") { (i, k) -> "K${i + 1} " + strings(k.label) + if (k.text.isEmpty()) "" else " " + words(k.text) }
 
     /** The 16 pads as they lie, as small squares: off a faint dot, lit dim, bright full, the playhead white. */
     private fun mirror(c: VmsCanvas, v: SurfaceView, x0: Float, cy: Float, a: Float) {
@@ -276,111 +276,308 @@ class VmsPadHud {
         }
     }
 
-    // ---- the cheat sheet ---------------------------------------------------------------------------
+    // ---- the instructions ---------------------------------------------------------------------------
 
-    private fun sheet(c: VmsCanvas, v: SurfaceView, w: Float, h: Float, a: Float) {
-        val body = Design.BODY.toFloat(); val title = Design.TITLE.toFloat()
-        val white = c.scale(Design.TEXT, a)
-        val sw = Math.min(SHEET_W, w - 2 * c.m.pad)
-        // (a card wide enough has the knobs beside the pads, as the pad lies; an upright wall's has them above the pads)
-        val beside = sw >= SHEET_BESIDE
-        val left = (w - sw) / 2; val right = left + sw
-        val x0 = left + SHEET_PAD; val inner = sw - 2 * SHEET_PAD
-        val hint = if (v.hint.isEmpty()) emptyList() else lines(strings(v.hint), inner, body)
-        val foot = SHEET_FOOT + Math.max(0, hint.size - 1) * HINT_PITCH
-        // (beside the pads a knob's row is as high as a pad's, so each pair of knobs lies beside its row of pads; above them
-        // the knobs take what their two names need, and the pads are higher, for a long name in three lines)
-        val rows = if (beside) 4 * ROW else 4 * (KNOB_ROW + PAD_ROW)
-        val gaps = if (beside) 3 * GAP_PAD else 6 * GAP_PAD + BLOCK_GAP
-        val sh = Math.min(SHEET_HEAD + rows + gaps + foot, h - 24f)
-        val top = 12f + Math.max(0f, (h - 24f - sh) / 2 - 20f); val bottom = top + sh
-        // (a picture too low for all of it: the rows give way)
-        val give = Math.min(1f, (sh - SHEET_HEAD - foot - gaps) / rows)
-        val kh = give * (if (beside) ROW else KNOB_ROW); val ph = give * (if (beside) ROW else PAD_ROW)
-        c.rects.box((left + right) / 2, (top + bottom) / 2, sw, sh, Design.CARD_RADIUS, c.scale(Design.FAINT, a), 3f)
-        // the mode, whether its pads write steps, and where it sits among the others
-        val dotsW = (v.modes.size - 1) * DOT_PITCH + 14f
-        val write = writes(v)
-        val word = if (write) strings("pad_v_write") else ""
-        val mark = if (write) GAP + stepsWidth(Design.LABEL) + WORD_GAP + width(word, Design.LABEL) else 0f
-        val name = fit(strings(v.mode), inner - dotsW - GAP - mark, title)
-        c.text(name, x0, top + 62f, white, VmsLabel.LEFT, title)
-        if (write) steps(c, x0 + width(name, title) + GAP, top + 62f, Design.LABEL, word, a)
-        dots(c, v, right - SHEET_PAD - dotsW, top + 44f, a)
-        // the knobs as they lie (7 8 / 5 6 / 3 4 / 1 2), each with what it turns in the first bank and in the second
-        val gy = top + SHEET_HEAD
+    /** [key]'s words, "" when the wall has none for it. */
+    private fun said(key: String): String = strings(key).let { if (it == key) "" else it }
+
+    /** The mode's own name in the string keys ("drums", "bass", "session", "songs", "sampler"). */
+    private fun modeId(v: SurfaceView) = v.mode.removePrefix("pad_v_")
+
+    /** What the pads do in [v]'s mode with PAD BANK off ([bank] 0) or lit (1), "" when the wall has no words for it. */
+    private fun padsSay(v: SurfaceView, bank: Int) = said("pad_v_pads_${modeId(v)}_$bank")
+
+    /**
+     * One of a question's answers: [on] = the one that holds now (black on a chip of its colour); [light] 0 = it is the
+     * answer with the button's light off (a small dark button before it), 1 = with it lit (a small lit one), -1 = no button.
+     */
+    private class Opt(val text: String, val color: Int, val on: Boolean, val light: Int = -1)
+
+    /** [t] in lines of [w] at [size], broken between words; a word wider than a line stands alone. */
+    private fun wrap(t: String, w: Float, size: Float): List<String> {
+        val out = ArrayList<String>()
+        var cur = ""
+        for (word in t.split(' ').filter { it.isNotEmpty() }) {
+            val next = if (cur.isEmpty()) word else "$cur $word"
+            if (cur.isEmpty() || width(next, size) <= w) cur = next else { out += cur; cur = word }
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    /** A button of the pad, as it is printed: [name] in a box [w] wide on the line whose words stand on [base]; [lit]: its light is on (filled with [color]). */
+    private fun cap(c: VmsCanvas, name: String, x: Float, base: Float, w: Float, lit: Boolean = false, color: Int = Design.TEXT) {
+        val body = Design.BODY.toFloat()
+        c.rects.box(x + w / 2, base - body * 0.36f, w, CAP_H, 8f, color, if (lit) 0f else 3f)
+        c.text(name, x + w / 2, base, if (lit) Design.BLACK else color, VmsLabel.CENTRE, body)
+    }
+
+    /** The answers [opts] from [x] on the line [base], on further lines when they pass [right]. Returns the last line's baseline. */
+    private fun flow(c: VmsCanvas, opts: List<Opt>, x: Float, right: Float, base: Float, pitch: Float): Float {
+        val body = Design.BODY.toFloat()
+        var cx = x; var y = base
+        for (o in opts) {
+            val lead = if (o.light >= 0) MINI_W + 10f else 0f
+            val ow = lead + width(o.text, body) + if (o.on) 2 * CHIP else 0f
+            if (cx > x && cx + ow > right) { cx = x; y += pitch }
+            // (the small button stands before the chip: the walls' blend keeps the brightest light, so nothing dark can be drawn on a chip but words)
+            if (o.light >= 0) c.rects.box(cx + MINI_W / 2, y - body * 0.36f, MINI_W, MINI_H, 5f, o.color, if (o.light == 1) 0f else 3f)
+            val tx = cx + lead
+            if (o.on) c.rects.box(tx + (ow - lead) / 2, y - body * 0.36f, ow - lead, CAP_H, 8f, o.color)
+            c.text(o.text, tx + (if (o.on) CHIP else 0f), y, if (o.on) Design.BLACK else o.color, VmsLabel.LEFT, body)
+            cx += ow + OPT_GAP
+        }
+        return y
+    }
+
+    /** Play, Stop or Record as the pad prints it, its middle at ([x], [y]). */
+    private fun icon(c: VmsCanvas, role: String, x: Float, y: Float) {
+        val white = Design.TEXT
+        when (role) {
+            "play" -> { c.line(x - 8f, y - 11f, x + 10f, y, 3f, white); c.line(x + 10f, y, x - 8f, y + 11f, 3f, white); c.line(x - 8f, y + 11f, x - 8f, y - 11f, 3f, white) }
+            "stop" -> c.rects.box(x, y, 20f, 20f, 2f, white)
+            else -> c.rects.disc(x, y, 11f, white)
+        }
+    }
+
+    /**
+     * What a tip is done with, as a sign from [x] on the line through [y]: `tap` a dot, `again` two dots, `hold` a bar
+     * (a finger that stays), `two` two bars, `turn` a knob with its mark, `press` a bar with a wedge under it
+     * (harder), `lt` and `ltgt` the pad's `<` (and `>`) buttons, `mark` the dot pad 16 wears. Anything else: nothing.
+     */
+    private fun sign(c: VmsCanvas, what: String, x: Float, y: Float) {
+        val white = Design.TEXT
+        val body = Design.BODY.toFloat()
+        when (what) {
+            "tap" -> c.rects.disc(x + 12f, y, 7f, white)
+            "again" -> { c.rects.disc(x + 7f, y, 6f, white); c.rects.disc(x + 23f, y, 6f, white) }
+            "hold" -> c.rects.box(x + 15f, y, 30f, 12f, 6f, white)
+            "two" -> { c.rects.box(x + 15f, y - 7f, 30f, 9f, 4.5f, white); c.rects.box(x + 15f, y + 7f, 30f, 9f, 4.5f, white) }
+            "turn" -> { c.rects.ring(x + 14f, y, 11f, 3f, white); c.line(x + 14f, y, x + 21f, y - 8f, 3f, white) }
+            "press" -> { c.rects.box(x + 15f, y - 5f, 30f, 9f, 4.5f, white); c.line(x + 3f, y + 9f, x + 27f, y + 9f, 3f, white); c.line(x + 27f, y + 9f, x + 27f, y + 2f, 3f, white) }
+            "mark" -> c.rects.disc(x + 12f, y, MARK, white)
+            "lt" -> cap(c, "<", x, y + body * 0.36f, KEY_W)
+            "ltgt" -> { cap(c, "<", x, y + body * 0.36f, KEY_W); cap(c, ">", x + KEY_W + 6f, y + body * 0.36f, KEY_W) }
+        }
+    }
+
+    private fun signWidth(what: String) = when (what) { "lt" -> KEY_W + 10f; "ltgt" -> 2 * KEY_W + 16f; "" -> 0f; else -> SIGN }
+
+    /** A tip as the strings write it, "sign|words" (or the words alone): its sign and its words. */
+    private fun tip(t: String): Pair<String, String> = t.indexOf('|').let { if (it < 0) "" to t.trim() else t.substring(0, it).trim() to t.substring(it + 1).trim() }
+
+    /**
+     * The tips in [t] (" · " between two, each "sign|words") as lines from [x] to [right], the first on the baseline
+     * [base]: tips side by side while they fit, each with its sign before it; one too long for a line goes on in lines
+     * of its own; [each]: every tip on a line of its own. [draw] false only measures. Returns the baseline after the last line.
+     */
+    private fun tips(c: VmsCanvas, t: String, x: Float, right: Float, base: Float, draw: Boolean = true, each: Boolean = false): Float {
+        val body = Design.BODY.toFloat()
+        var cx = x; var y = base
+        for (raw in t.split(" · ").filter { it.isNotBlank() }) {
+            val (what, words) = tip(raw)
+            val lead = signWidth(what)
+            val tw = width(words, body)
+            if (cx > x && (each || cx + lead + tw > right)) { cx = x; y += LINE }
+            if (draw) sign(c, what, cx, y - body * 0.36f)
+            val ls = if (cx + lead + tw <= right) listOf(words) else wrap(words, right - cx - lead, body)
+            for ((n, l) in ls.withIndex()) { if (n > 0) y += LINE; if (draw) c.text(l, cx + lead, y, Design.TEXT, VmsLabel.LEFT, body) }
+            cx = if (ls.size > 1) right else cx + lead + tw + TIP_GAP
+        }
+        return y + LINE
+    }
+
+    /**
+     * The instructions (owner 2026-12-21: "explain to someone who has never seen VMS-1 how to use it, or let someone
+     * who forgot where things are see it quickly, without pressing at random"), on the whole wall, on black: the
+     * picture is dark under them and the rail is not drawn ([top0]: where they begin, above the picture).
+     *
+     * On top, the pad's three buttons and the three questions they answer, each with all its answers and the one that
+     * holds now on a chip: `<` `>` what is played (every mode by name), PAD BANK what the pads do with its light off
+     * and lit (a small button before each answer, dark or lit; the button's own box is filled while its light is on),
+     * KNOB BANK which names the knobs go by (white with its light off, amber lit; which of the two holds is not marked:
+     * the pad does not say it until a knob turns). Under them the pad as it lies: the eight knobs on the left in their
+     * two columns (7 8 on top, 1 2 at the bottom), each with its white and its amber name; the sixteen pads, pad 1
+     * bottom left, each saying what it does now; on the right Play, Stop and Record with what a press, a second press
+     * and a hold do. Under the pad the mode's tips, each with the sign of its gesture ([sign]), and how to get the
+     * lesson, the menu and out of here.
+     *
+     * It answers the hands: a pad a finger is on is filled, a knob that turns is ringed and says its value (the
+     * picture, which would show it, is dark). Everything is white, a pad's own colour or the knobs' amber, at 28 px:
+     * nothing is grey (on a wall grey reads as something seen through something else), nothing is narrowed, nothing is
+     * cut but a name a person gave (a song, a sound). An upright wall has the pads, then the knobs, then the buttons,
+     * one under the other.
+     */
+    private fun sheet(c: VmsCanvas, v: SurfaceView, w: Float, top0: Float, h: Float) {
+        val body = Design.BODY.toFloat()
+        val white = Design.TEXT
+        val x0 = c.m.pad; val right = w - c.m.pad
+        val wide = right - x0 >= SHEET_BESIDE
+        val id = modeId(v)
+        // the three buttons and their questions
+        val qs = listOf(strings("pad_v_q_what"), strings("pad_v_q_pads"), strings("pad_v_q_knobs"))
+        val qW = if (wide) qs.maxOf { width(it, body) } + 24f else 0f
+        val capW = if (wide) CAP_W else CAP_NARROW
+        val ox = x0 + capW + 16f + qW
+        var y = top0 + 30f
+        // (an upright wall has less room down than it needs: its lines stand closer)
+        val rowPitch = if (wide) ROW_PITCH else ROW_NARROW
+        fun row(name: String, lit: Boolean, q: String, opts: List<Opt>) {
+            cap(c, name, x0, y, capW, lit)
+            if (wide) c.text(q, x0 + capW + 16f, y, white, VmsLabel.LEFT, body)
+            y = flow(c, opts, ox, right, y, rowPitch) + rowPitch
+        }
+        row("<    >", false, qs[0], v.modes.mapIndexed { i, m -> Opt(strings(m), white, i == v.modeIndex) })
+        val p0 = padsSay(v, 0); val p1 = padsSay(v, 1)
+        if (p0.isNotEmpty()) row("PAD BANK", v.bank == 1, qs[1], if (p1.isEmpty() || p1 == p0) listOfNotNull(Opt(p0, white, true), said("pad_v_pads_same").takeIf { it.isNotEmpty() }?.let { Opt(it, white, false) })
+            else listOf(Opt(p0, white, v.bank == 0, 0), Opt(p1, white, v.bank == 1, 1)))
+        if (v.knobsOther.isNotEmpty()) row("KNOB BANK", false, qs[2], listOf(Opt(strings("pad_v_knobs_white"), white, false, 0), Opt(strings("pad_v_knobs_amber"), KNOBS_2, false, 1)))
+        val top = y - rowPitch + 26f
+
+        // what is said under the pad: the mode's tips, then the lesson, the menu and the way out
+        val tipsOf = said("pad_v_tips_${id}_${v.bank}").ifEmpty { said("pad_v_tips_${id}_0") }
+        val foot = said("pad_v_how_foot")
+        val tipsH = if (tipsOf.isEmpty()) 0f else tips(c, tipsOf, x0, right, 0f, draw = false)
+        val footH = if (foot.isEmpty()) 0f else tips(c, foot, x0, right, 0f, draw = false) + 8f
+        val under = tipsH + footH + 24f
+        val buttons = listOf("play" to said("pad_v_how_play"), "stop" to said("pad_v_how_stop"), "record" to said("pad_v_how_rec_$id").ifEmpty { said("pad_v_how_rec") }).filter { it.second.isNotEmpty() }
+
         val first = if (v.knobBank == 0) v.knobs else v.knobsOther
         val second = if (v.knobBank == 0) v.knobsOther else v.knobs
-        val lead = 2 * BADGE + 10f
-        val nameW = if (!beside) (inner - KNOB_GAP) / 2 - lead
-            else (first + second).maxOfOrNull { if (it.label.isEmpty()) 0f else width(strings(it.label), body) }?.coerceIn(NAME_MIN, NAME_MAX) ?: NAME_MIN
-        val kw = lead + nameW
-        // (a controller with one knob bank: one name a knob, in the middle of its cell)
-        val two = v.knobsOther.isNotEmpty()
-        val apart = if (two) Math.min(BADGE + 2f, kh / 4) else 0f
+        val turned = if (now - knobAt < KNOB_MS) knobI else -1
+        val textTop: Float
+        if (wide) {
+            val pitch = ((h - top - under + GAP_PAD) / 4).coerceIn(64f, 104f)
+            knobs(c, v, first, second, turned, x0, top, KNOB_W, pitch)
+            val px0 = x0 + 2 * KNOB_W + GAP_PAD + BLOCK_GAP
+            pads(c, v, px0, top, PAD_W, pitch)
+            // Play, Stop, Record: beside the pads, as on the pad; a line for a press, for a second one, for a hold
+            val bx = px0 + 4 * PAD_W + 3 * GAP_PAD + BLOCK_GAP
+            var by = top + 28f
+            for ((role, text) in buttons) {
+                icon(c, role, bx + 12f, by - body * 0.36f)
+                by = tips(c, text, bx + 40f, right, by, each = true) + 10f
+            }
+            textTop = maxOf(top + 4 * pitch - GAP_PAD, by - 28f - 10f) + 14f
+        } else {
+            // one under the other: the pads, the knobs, the buttons (their words in lines of the whole width)
+            var said = 0f
+            for ((_, text) in buttons) said += tips(c, text, x0 + 40f, right, 0f, draw = false) + 4f
+            val room = h - top - under - said - 2 * 12f
+            val knobPitch = 62f
+            val pitch = ((room - 4 * knobPitch + GAP_PAD) / 4).coerceIn(52f, 92f)
+            val pw = (right - x0 - 3 * GAP_PAD) / 4
+            pads(c, v, x0, top, pw, pitch)
+            val ky = top + 4 * pitch + 6f
+            knobs(c, v, first, second, turned, x0, ky, (right - x0 - GAP_PAD) / 2, knobPitch)
+            var by = ky + 4 * knobPitch + 6f + 24f
+            for ((role, text) in buttons) {
+                icon(c, role, x0 + 12f, by - body * 0.36f)
+                by = tips(c, text, x0 + 40f, right, by) + 4f
+            }
+            textTop = by - 24f
+        }
+        var ty = textTop + 24f
+        if (tipsOf.isNotEmpty()) ty = tips(c, tipsOf, x0, right, ty)
+        if (foot.isNotEmpty()) tips(c, foot, x0, right, ty + 8f)
+    }
+
+    /**
+     * The eight knobs as they lie from ([x], [top]), two columns [cw] wide and four rows [pitch] apart (7 8 on top, 1 2
+     * at the bottom): a knob's number, black in a white disc when it turns something and in a ring when it turns
+     * nothing, then what it turns with KNOB BANK's light off (white, [first]) and lit (amber, [second]); one name with
+     * an amber line under it when it is the same in both. The knob that is turning ([turned], of the bank the knobs are
+     * on) is ringed and says its name and its value.
+     */
+    private fun knobs(c: VmsCanvas, v: SurfaceView, first: List<SurfaceView.Knob>, second: List<SurfaceView.Knob>, turned: Int, x: Float, top: Float, cw: Float, pitch: Float) {
+        val body = Design.BODY.toFloat()
+        val white = Design.TEXT
+        val nameW = cw - 2 * BADGE - 12f
         for (i in 0 until 8) {
-            val kx = x0 + (i % 2) * (kw + KNOB_GAP); val ky = gy + (3 - i / 2) * (kh + GAP_PAD) + kh / 2
-            val one = first.getOrNull(i)?.label ?: ""; val other = second.getOrNull(i)?.label ?: ""
-            if (one.isEmpty() && other.isEmpty()) {
-                // it turns nothing here: its place and number, at rest
-                c.rects.ring(kx + BADGE, ky, BADGE, 3f, c.scale(Design.FAINT, a))
-                c.text("${i + 1}", kx + BADGE, ky + body * 0.36f, c.scale(Design.DIM, a), VmsLabel.CENTRE, body)
+            val kx = x + (i % 2) * (cw + GAP_PAD); val cy = top + (3 - i / 2) * pitch + (pitch - GAP_PAD) / 2
+            val one = first.getOrNull(i)?.label ?: ""; val two = second.getOrNull(i)?.label ?: ""
+            val tx = kx + 2 * BADGE + 12f
+            val live = v.knobs.getOrNull(i)?.takeIf { i == turned && it.label.isNotEmpty() }
+            if (live != null) {
+                val color = if (v.knobBank == 1) KNOBS_2 else white
+                c.rects.disc(kx + BADGE, cy, BADGE, color)
+                c.rects.ring(kx + BADGE, cy, BADGE + 6f, 3f, color)
+                c.text("${i + 1}", kx + BADGE, cy + body * 0.36f, Design.BLACK, VmsLabel.CENTRE, body)
+                c.text(fit(strings(live.label), nameW, body), tx + 6f, cy - 5f, color, VmsLabel.LEFT, body)
+                c.text(fit(words(live.text), nameW, body), tx + 6f, cy + 25f, white, VmsLabel.LEFT, body)
                 continue
             }
-            if (one.isNotEmpty()) knobLine(c, i + 1, strings(one), kx, ky - apart, nameW, Design.TEXT, v.knobBank == 0, a)
-            if (other.isNotEmpty()) knobLine(c, i + 1, strings(other), kx, ky + apart, nameW, KNOBS_2, v.knobBank == 1, a)
-        }
-        // the pads, top row first (pad 13 top-left)
-        val px0 = if (beside) x0 + 2 * kw + KNOB_GAP + BLOCK_GAP else x0
-        val py0 = if (beside) gy else gy + 4 * kh + 3 * GAP_PAD + BLOCK_GAP
-        val pw = (x0 + inner - px0 - 3 * GAP_PAD) / 4
-        for (row in 0 until 4) for (col in 0 until 4) {
-            val p = v.pads.getOrNull((3 - row) * 4 + col) ?: continue
-            val cx = px0 + col * (pw + GAP_PAD) + pw / 2; val cy = py0 + row * (ph + GAP_PAD) + ph / 2
-            val color = if (p.color == 0) Design.FAINT else (0xFF000000.toInt() or p.color)
-            val label = p.text.ifEmpty { if (p.label.isEmpty()) "" else words(strings(p.label)) }
-            val ink: Int
-            when {
-                p.playhead -> { c.rects.box(cx, cy, pw, ph, 12f, c.scale(Design.BRIGHT, a)); ink = Design.BLACK }
-                p.level == SurfaceView.Level.BRIGHT -> { c.rects.box(cx, cy, pw, ph, 12f, c.scale(color, a)); ink = Design.BLACK }
-                p.level == SurfaceView.Level.LIT -> { c.rects.box(cx, cy, pw - 4f, ph - 4f, 10f, c.scale(color, a), Design.STROKE); ink = white }
-                else -> { c.rects.box(cx, cy, pw - 4f, ph - 4f, 10f, c.scale(Design.FAINT, a), 3f); ink = c.scale(Design.DIM, a) }
+            if (one.isEmpty() && two.isEmpty()) {
+                c.rects.ring(kx + BADGE, cy, BADGE, 3f, white)
+                c.text("${i + 1}", kx + BADGE, cy + body * 0.36f, white, VmsLabel.CENTRE, body)
+                continue
             }
-            if (label.isEmpty()) continue
-            // (a name too long for its pad takes as many lines as the pad is high for)
-            val said = lines(label, pw - 14f, body, ((ph - 14f) / PAD_LINE).toInt().coerceIn(1, 3))
-            for ((n, line) in said.withIndex()) c.text(line, cx, cy + body * 0.36f + (n - (said.size - 1) / 2f) * PAD_LINE, ink, VmsLabel.CENTRE, body)
+            c.rects.disc(kx + BADGE, cy, BADGE, white)
+            c.text("${i + 1}", kx + BADGE, cy + body * 0.36f, Design.BLACK, VmsLabel.CENTRE, body)
+            if (one == two) {
+                val name = fit(strings(one), nameW, body)
+                c.text(name, tx, cy + 6f, white, VmsLabel.LEFT, body)
+                c.line(tx, cy + 17f, tx + width(name, body), cy + 17f, 3f, KNOBS_2)
+                continue
+            }
+            val both = one.isNotEmpty() && two.isNotEmpty()
+            if (one.isNotEmpty()) c.text(fit(strings(one), nameW, body), tx, cy + (if (both) -5f else 10f), white, VmsLabel.LEFT, body)
+            if (two.isNotEmpty()) c.text(fit(strings(two), nameW, body), tx, cy + (if (both) 25f else 10f), KNOBS_2, VmsLabel.LEFT, body)
         }
-        // what this mode and bank are for: one line, two on a narrow card
-        for ((n, line) in hint.withIndex()) c.text(line, (left + right) / 2, bottom - 26f - (hint.size - 1 - n) * HINT_PITCH, white, VmsLabel.CENTRE, body)
     }
 
     /**
-     * Knob [n] in one of the knobs' banks, from [x] on the line through [cy]: its number, in a disc filled with the
-     * bank's [color] when the knobs are [on] that bank and in an outline when they are on the other, then what it turns.
+     * The sixteen pads as they lie from ([x], [top]), [pw] wide and [pitch] apart down (pad 13 top left, pad 1 bottom
+     * left), each outlined in its own colour and saying what it does: a drum, a drum's switch (the drum's name under a
+     * crossed ring), a step's number (the four beats of the bar, the first pad of each row, in a heavier outline), a
+     * note, a pattern, a song, a sound by its name (an empty place for one: a ring, as Record). The pad a finger is on
+     * is filled. Pad 16 wears a dot: with the instructions up it starts the lesson.
      */
-    private fun knobLine(c: VmsCanvas, n: Int, name: String, x: Float, cy: Float, w: Float, color: Int, on: Boolean, a: Float) {
-        val body = Design.BODY.toFloat(); val base = cy + body * 0.36f
-        val ink = c.scale(color, a)
-        if (on) c.rects.disc(x + BADGE, cy, BADGE, ink) else c.rects.ring(x + BADGE, cy, BADGE, 3f, ink)
-        c.text("$n", x + BADGE, base, if (on) Design.BLACK else ink, VmsLabel.CENTRE, body)
-        c.text(fit(name, w, body), x + 2 * BADGE + 10f, base, ink, VmsLabel.LEFT, body)
-    }
-
-    /**
-     * [t] for a place [w] wide at [size]: as it is when it fits; else on two lines, cut at the " · " nearest its middle
-     * (at the space nearest when it has none); with [max] 3, a half still too long is cut in two once more. What does
-     * not fit even then ends in an ellipsis.
-     */
-    private fun lines(t: String, w: Float, size: Float, max: Int = 2): List<String> {
-        if (t.isEmpty()) return emptyList()
-        if (max < 2 || width(t, size) <= w) return listOf(fit(t, w, size))
-        val mid = t.length / 2
-        val cut = t.indices.filter { t.startsWith(" · ", it) }.ifEmpty { t.indices.filter { t[it] == ' ' } }.minByOrNull { Math.abs(it - mid) }
-            ?: return listOf(fit(t, w, size))
-        val one = t.substring(0, cut).trim(); val two = t.substring(cut).trim().removePrefix("·").trim()
-        val first = lines(one, w, size, if (width(two, size) <= w) max - 1 else 1)
-        return first + lines(two, w, size, max - first.size)
+    private fun pads(c: VmsCanvas, v: SurfaceView, x: Float, top: Float, pw: Float, pitch: Float) {
+        val body = Design.BODY.toFloat()
+        val white = Design.TEXT
+        val ph = pitch - GAP_PAD
+        val steps = writes(v)
+        val sampler = modeId(v) == "sampler"
+        for (row in 0 until 4) for (col in 0 until 4) {
+            val i = (3 - row) * 4 + col
+            val p = v.pads.getOrNull(i) ?: continue
+            val cx = x + col * (pw + GAP_PAD) + pw / 2; val cy = top + row * pitch + ph / 2
+            val mute = p.label.startsWith("pad_v_mute_")
+            val held = i in v.held
+            val color = if (p.color == 0) white else (0xFF000000.toInt() or p.color)
+            val ink = if (held) Design.BLACK else white
+            val room = pw - 14f
+            // a drum's switch: a crossed ring under the drum's name where the pad is high enough for both; in a low pad in
+            // its corner, where a name of one line leaves it room
+            val over = mute && ph >= 2 * LINE + 24f
+            // ([given]: a name a person or a kit gave, cut when a word of it is wider than the pad; the wall's own words are never cut)
+            fun lines(t: String, given: Boolean = false) = wrap(t, room, body).let { if (it.size * LINE > ph - (if (over) 24f else 6f) || (given && it.any { l -> width(l, body) > room })) listOf(fit(t, room, body)) else it }
+            val ls = when {
+                steps -> listOf("${i + 1}")
+                mute -> lines(words(strings("vms_" + p.label.removePrefix("pad_v_mute_"))))
+                // (a name a person or a kit gave: a sound, behind its place's number)
+                p.label.isNotEmpty() && p.text.isNotEmpty() -> lines(p.label, given = true)
+                p.text.isNotEmpty() -> listOf(fit(p.text, room, body))
+                p.label.isNotEmpty() -> lines(words(strings(p.label)))
+                else -> emptyList()
+            }
+            val empty = sampler && p.color == 0 && p.label.isEmpty()
+            when {
+                // an empty place of the sampler: Record's ring
+                empty -> { c.rects.box(cx, cy, pw - 4f, ph - 4f, 10f, white, if (held) 0f else 3f); c.rects.ring(cx, cy, 11f, 3f, ink) }
+                // a pad that does nothing here: a thin outline and a dash
+                ls.isEmpty() -> { c.rects.box(cx, cy, pw - 4f, ph - 4f, 10f, white, 1.5f); c.text("–", cx, cy + body * 0.36f, white, VmsLabel.CENTRE, body) }
+                else -> {
+                    c.rects.box(cx, cy, pw - 4f, ph - 4f, 10f, color, if (held) 0f else if (steps && i % 4 == 0) 7f else 3f)
+                    val down = if (over) -11f else 0f
+                    if (over) { val sy = cy + ph / 2 - 15f; c.rects.ring(cx, sy, 8f, 3f, ink); c.line(cx - 8f, sy + 8f, cx + 8f, sy - 8f, 3f, ink) }
+                    else if (mute && ls.size == 1) { val sx = cx - pw / 2 + 17f; val sy = cy - ph / 2 + 17f; c.rects.ring(sx, sy, 7f, 3f, ink); c.line(sx - 7f, sy + 7f, sx + 7f, sy - 7f, 3f, ink) }
+                    for ((n, l) in ls.withIndex()) c.text(l, cx, cy + down + body * 0.36f + (n - (ls.size - 1) / 2f) * LINE, ink, VmsLabel.CENTRE, body)
+                }
+            }
+            if (i == 15 && !empty) c.rects.disc(cx + pw / 2 - 16f, cy - ph / 2 + 16f, MARK, ink)
+        }
     }
 
     companion object {
@@ -407,32 +604,35 @@ class VmsPadHud {
         private const val SAY_GAP = 16f
         private const val RING_ROOM = 44f
         private const val ACCENT_ROOM = 22f
-        /** The picture's brightness under the cheat sheet. */
-        const val QUIET = 0.08f
-        /** The cheat sheet: at most this wide (the frame less its safe margins), and from this width on the knobs lie beside the pads. */
-        const val SHEET_W = Design.W - 2 * Design.SAFE
+        /** The instructions: from this width on the knobs and the buttons lie beside the pads. */
         private const val SHEET_BESIDE = 1000f
-        /** Inside the card: its margin, the room of the mode's name above the knobs and pads, and of the hint's first line under them. */
-        private const val SHEET_PAD = 20f
-        private const val SHEET_HEAD = 92f
-        private const val SHEET_FOOT = 64f
-        /** From one line of the hint to the next. */
-        private const val HINT_PITCH = 36f
-        /** A row of the sheet with the knobs beside the pads (a pad, a knob's two names); with the knobs above the pads, a row of knobs and a row of pads. */
-        private const val ROW = 92f
-        private const val KNOB_ROW = 84f
-        private const val PAD_ROW = 110f
-        /** Between two pads; between the two columns of knobs; between the knobs and the pads. */
+        /** A button's box and a chip: how high; a button's box: how wide; a chip's margin; between two answers; from one of the three lines to the next. */
+        private const val CAP_H = 38f
+        private const val CAP_W = 196f
+        private const val CAP_NARROW = 172f
+        private const val CHIP = 12f
+        private const val OPT_GAP = 28f
+        private const val ROW_PITCH = 46f
+        private const val ROW_NARROW = 39f
+        /** A small button before an answer; a gesture's sign and what it takes of a line; the pad's `<` as a key; between two tips; pad 16's dot. */
+        private const val MINI_W = 30f
+        private const val MINI_H = 20f
+        private const val SIGN = 38f
+        private const val KEY_W = 36f
+        private const val TIP_GAP = 34f
+        private const val MARK = 6f
+        /** Where the instructions begin on a wall, from its top (the rail is not drawn under them). */
+        const val SHEET_TOP = 40f
+        /** From one line of words to the next. */
+        private const val LINE = 31f
+        /** A knob's column and a pad, with the knobs and buttons beside the pads. */
+        private const val KNOB_W = 210f
+        private const val PAD_W = 100f
+        /** Between two pads; between the knobs, the pads and the buttons. */
         private const val GAP_PAD = 8f
-        private const val KNOB_GAP = 12f
-        private const val BLOCK_GAP = 32f
-        /** From one line of a pad's name to the next. */
-        private const val PAD_LINE = 30f
+        private const val BLOCK_GAP = 24f
         /** A knob's number: its disc's radius. */
         private const val BADGE = 20f
-        /** The room for a knob's name beside the pads: as wide as the longest name needs, between these. */
-        private const val NAME_MIN = 104f
-        private const val NAME_MAX = 232f
         /** A knob's name and value stay this long after it last moved. */
         const val KNOB_MS = 1500L
         /** The knobs' second bank: amber, as the SMC-PAD's own KNOB BANK button lights (owner 2026-12-20: "I'd keep orange"). */

@@ -13,8 +13,10 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-21
 - en: On the SMC-PAD, knob 1 is the volume everywhere, in both knob banks: the room's in the menus and in VMS-1's Session and Songs, the instrument's own in Drums, Bass and the synth; the other knobs moved up to make room
   ro: Pe SMC-PAD, knobul 1 e volumul peste tot, în ambele bănci de knoburi: al camerei în meniuri și în Session și Songs din VMS-1, al instrumentului în Tobe, Bas și sintetizator; celelalte knoburi s-au mutat ca să-i facă loc
-- en: The pad's help (< and > together) shows the pads with PAD BANK off and on at the same time, on a black background
-  ro: Ajutorul padului (< și > împreună) arată padurile cu PAD BANK stins și aprins în același timp, pe fundal negru
+- en: VMS-1's instructions (< and > together on the pad) are new: the three buttons and what each answers, then the pad as it lies with what every knob and pad does, white on black; they stay until closed, a pad you hold lights up on them and a knob you turn says its value. Nothing covers the picture by itself any more: a new mode or PAD BANK is said in the strip
+  ro: Instrucțiunile VMS-1 (< și > împreună pe pad) sunt noi: cele trei butoane și la ce răspunde fiecare, apoi padul cum stă, cu ce face fiecare knob și pad, alb pe negru; rămân până le închizi, padul pe care îl ții se aprinde pe ele, iar knobul pe care îl rotești își spune valoarea. Nimic nu mai acoperă singur desenul: un mod nou sau PAD BANK se spune în banda de jos
+- en: In Romanian, VMS-1's sounds and modes keep the names every instrument prints (Kick, Snare, Decay, Cutoff; Drums, Bass, Session, Songs)
+  ro: În română, sunetele și modurile din VMS-1 păstrează numele de pe orice instrument (Kick, Snare, Decay, Cutoff; Drums, Bass, Session, Songs)
 - en: VMS-1's Mix: where an instrument sounds and how wide are set right in the drawing of the room, and said in words (front, front right, behind) instead of degrees
   ro: Mix-ul din VMS-1: unde se aude un instrument și cât de larg se reglează direct în desenul camerei, spuse în cuvinte (față, față-dreapta, spate) în loc de grade
 - en: VMS-1's drum Decay ends at 1 s

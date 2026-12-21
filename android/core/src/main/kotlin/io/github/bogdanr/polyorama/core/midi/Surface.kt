@@ -394,6 +394,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             knobsOther = otherKnobs(t, mode),
             hold = hold?.let { SurfaceView.Hold(it.control, ((now - it.since).toDouble() / it.ms).coerceIn(0.0, 1.0)) },
             modeAt = modeAt,
+            help = helpOpen,
+            held = if (helpOpen) padBank.keys.toSet() else emptySet(),
         )
     }
 
@@ -434,7 +436,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
          */
         const val CHORD_WAIT_MS = CHORD_MS
         /** The help closes after this long with no input. */
-        const val HELP_IDLE_MS = 20_000L
+        const val HELP_IDLE_MS = 120_000L
         /** Pad 16 (index 15, top-right) starts the lesson while the help is up. */
         const val HELP_LESSON_PAD = 15
         /** The button role that opens the help by itself (a pad with a button that sends something for it). */
