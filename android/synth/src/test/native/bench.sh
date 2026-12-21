@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds pse_test for the unit (NDK, armeabi-v7a) and runs it there over adb:
 #   HY300_UNIT=p2 bench.sh            correctness test + polyphony bench (silent, offline)
+#   HY300_UNIT=p2 bench.sh sampler    the sampler's engine test + the cost of 16 pads (silent, offline)
 #   HY300_UNIT=p2 bench.sh live 5 [vel]   also plays a piano arpeggio through AAudio
 #                                     (vel 0.05-1, default 0.25 = quiet)
 #   HY300_UNIT=p2 bench.sh only-live 5 [vel]   the same, without the offline test and bench
@@ -16,6 +17,20 @@ srcs=""
 for f in algorithms amy api custom cv_trigger note_output delay envelope examples filters \
          instrument interp_partials log2_exp2 midi_mappings oscillators parse patches pcm \
          sequencer transfer amy_midi; do srcs="$srcs $amy/$f.c"; done
+if [ "${1:-}" = sampler ]; then
+  # The sampler's engine test and the cost of 16 pads on the unit (silent, offline).
+  out=${TMPDIR:?}/pse_sampler_arm
+  "$cc" -std=gnu11 -O2 -DAMY_SAMPLE_RATE=48000 -DBLOCK_SIZE_BITS=7 -DAMY_NO_MINIAUDIO \
+      -w -I"$amy" -I"$cpp" -o "$out" "$here/sampler_test.c" "$cpp/pse.c" "$cpp/pse_platform.c" \
+      "$cpp/pse_aaudio.c" $srcs -laaudio -llog -lm
+  export ANDROID_SERIAL=$(awk -v u="${HY300_UNIT:?}" '!/^#/ { n = split($1, a, ","); for (i = 1; i <= n; i++) if (a[i] == u) { print $2; exit } }' \
+      /mnt/nvme0n1p6/hy300/units.conf)
+  adb connect "$ANDROID_SERIAL" >/dev/null
+  adb push -q "$out" /data/local/tmp/pse_sampler >/dev/null
+  adb shell chmod 755 /data/local/tmp/pse_sampler
+  timeout 180 adb shell /data/local/tmp/pse_sampler 2>/dev/null
+  exit
+fi
 "$cc" -std=gnu11 -O2 -DAMY_SAMPLE_RATE=48000 -DBLOCK_SIZE_BITS=7 -DAMY_NO_MINIAUDIO \
     -w -I"$amy" -I"$cpp" -o "$out" "$here/pse_test.c" "$cpp/pse.c" "$cpp/pse_platform.c" \
     "$cpp/pse_aaudio.c" $srcs -laaudio -llog -lm

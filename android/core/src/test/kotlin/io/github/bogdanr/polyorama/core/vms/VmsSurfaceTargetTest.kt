@@ -66,7 +66,7 @@ class VmsSurfaceTargetTest {
     private fun stepPad(s: Int) = VmsSurfaceTarget.stepOfPad(s)
 
     @Test fun theRingOfModesAndWhatLiesWhere() {
-        assertEquals(listOf("pad_v_drums", "pad_v_bass", "pad_v_session", "pad_v_songs"), view().modes)
+        assertEquals(listOf("pad_v_drums", "pad_v_bass", "pad_v_session", "pad_v_songs", "pad_v_sampler"), view().modes)
         assertEquals("pad_v_title", view().target)
         val hints = HashSet<String>()
         for (m in VmsSurfaceTarget.Mode.values()) {
@@ -74,7 +74,8 @@ class VmsSurfaceTargetTest {
             assertEquals(m.label, view().mode)
             hints += target.view(m.ordinal, 0, 0).hint; hints += target.view(m.ordinal, 1, 0).hint
         }
-        assertEquals(8, hints.size, "one hint line per mode and pads' bank: $hints")
+        // (the sampler's pads play in both banks: one line)
+        assertEquals(10, hints.size, "one hint line per mode and pads' bank: $hints")
         // the steps read from the top-left pad, and back
         assertEquals(0, stepPad(0)); assertEquals(15, stepPad(15)); for (i in 0 until 16) assertEquals(i, VmsSurfaceTarget.stepOfPad(stepPad(i)))
         // Session: a row per instrument from the top, four patterns each, the next four on the pads' second bank

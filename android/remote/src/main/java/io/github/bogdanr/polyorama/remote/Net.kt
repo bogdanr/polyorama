@@ -135,6 +135,25 @@ object Net {
         }
     }
 
+    /** A POST with a body (a recording for the sampler); the callback gets the status (0 = no answer). Fails over across walls. */
+    fun postBody(path: String, body: ByteArray, type: String, cb: (Int, JSONObject?) -> Unit) {
+        io.execute {
+            var res: Pair<Int, JSONObject?> = 0 to null
+            for (at in bases()) {
+                val c = open(at, "POST", path, 4000, 20000) ?: continue
+                res = try {
+                    c.doOutput = true; c.setRequestProperty("Content-Type", type); c.setFixedLengthStreamingMode(body.size)
+                    c.outputStream.use { it.write(body) }
+                    val code = c.responseCode
+                    val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+                    code to (if (text.isBlank()) JSONObject() else runCatching { JSONObject(text) }.getOrNull())
+                } catch (e: Exception) { 0 to null } finally { c.disconnect() }
+                if (!shouldFailOver(res.first)) break
+            }
+            main.post { cb(res.first, res.second) }
+        }
+    }
+
     /** A POST to the wall at [at] alone (`http://ip:port`), no failover; the callback gets the status (0 = no answer). */
     fun postAt(at: String, path: String, cb: (Int, JSONObject?) -> Unit) {
         io.execute {

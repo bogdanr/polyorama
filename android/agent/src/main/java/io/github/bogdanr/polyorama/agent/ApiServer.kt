@@ -1014,6 +1014,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // VMS-1's songs (pad layout plan VP3): the list, a song's file, and what is done to them (VmsSongsHost).
             p == "/api/vms/songs" || p == "/api/vms/songs/file" ->
                 io.github.bogdanr.polyorama.agent.vms.VmsSongsHost.handle(svc, m, p, q, r.body)!!.let { o -> Reply("${o.code} ${reason(o.code)}", o.body, o.type, headers = o.headers) }
+            // The sampler's pads (plan sampler v1): what is on them, a take's file, and what is done to them (SamplerHost).
+            p == "/api/sampler" || p == "/api/sampler/take" ->
+                io.github.bogdanr.polyorama.agent.vms.SamplerHost.handle(svc, m, p, q, r.body).let { o -> Reply("${o.code} ${reason(o.code)}", o.body, o.type, headers = o.headers) }
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())
             m == "POST" && p == "/api/scene" -> setScene(q)
@@ -3798,7 +3801,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
             if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit", "cue", "cue_at", "cue_value")) continue
-            if (d == Scenes.VMS && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
+            if (Scenes.isVms(d.id) && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
@@ -3809,7 +3812,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val lab = io.github.bogdanr.polyorama.agent.mood.MoodLab.start(svc)
         // VMS-1: a test frame of one picture with its sound going, silently (VmsHost.demo lists the keys).
         // (always through VmsHost.demo: it also holds the place the frame is drawn for, so the wall's own picture is not disturbed)
-        val vms = d == Scenes.VMS
+        val vms = Scenes.isVms(d.id)
         if (vms) io.github.bogdanr.polyorama.agent.vms.VmsHost.demo(q)
         // A Snow Globe cue at scene second cue_at (what the pad or the Kinect would send): cue=shake&cue_at=20.
         val pace = io.github.bogdanr.polyorama.core.snowglobe.SnowGlobe.Cue.of(q["cue"].orEmpty())?.let { c ->

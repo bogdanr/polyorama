@@ -39,6 +39,8 @@ class VmsEngine(ctx: Context) {
         override fun tapsRead(stage: Int, dst: FloatArray, frames: Int, end: LongArray) = Synth.tapsRead(stage, dst, frames, end)
         override fun tapsSelect(bus: Int) { Synth.tapsSelect(bus) }
         override val sampleRate get() = Synth.stats().sampleRate
+        override fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopEnd: Int) = Synth.loadSample(pcm, frames, channels, rate, 0, loopEnd)
+        override fun unloadSample(preset: Int) { Synth.unloadSample(preset) }
     }
     /** The instrument. Replaced by a fresh one (with everything made so far) each time the sound starts. */
     @Volatile var vms = VmsInstrument(port)

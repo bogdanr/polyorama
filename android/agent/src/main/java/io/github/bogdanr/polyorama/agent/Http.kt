@@ -52,6 +52,8 @@ class Request(
     companion object {
         const val MAX_HEADER = 8 * 1024
         const val MAX_BODY = 16 * 1024
+        /** A WAV for the sampler: a minute of 48 kHz stereo. */
+        const val MAX_SAMPLE_BODY = 12 * 1024 * 1024
         /** Signed peer calls (cluster document sync, proxied writes) may carry more (cluster plan C3.1). */
         const val MAX_PEER_BODY = 512 * 1024
         /** A streamed upload (a clip for the video player): 512 MB, the unit's free space is the real limit. */
@@ -126,6 +128,8 @@ class Request(
                 target.startsWith("/api/music/file") -> MAX_MUSIC_FILE.toLong()
                 // a VMS-1 song's file (`do=import`): every pattern of both machines and the bass's movements
                 target.startsWith("/api/vms/songs") -> MAX_PLAN_BODY.toLong()
+                // a sound for a pad of the sampler (plan sampler v1): a minute of stereo at most
+                target.startsWith("/api/sampler") -> MAX_SAMPLE_BODY.toLong()
                 headers.containsKey("x-polyorama-peer") -> MAX_PEER_BODY.toLong()
                 else -> MAX_BODY.toLong()
             }
@@ -142,7 +146,7 @@ class Request(
                 raw = buf
                 val type = headers["content-type"].orEmpty()
                 // A pack (zip) or a big JSON body is read from [body] by its route, not merged into args.
-                val opaque = type.startsWith("application/zip") || type.startsWith("application/octet-stream") || (bigPath && len > MAX_BODY)
+                val opaque = type.startsWith("application/zip") || type.startsWith("application/octet-stream") || type.startsWith("audio/") || (bigPath && len > MAX_BODY)
                 val body = if (opaque) "" else String(buf, Charsets.UTF_8)
                 when {
                     opaque -> {}

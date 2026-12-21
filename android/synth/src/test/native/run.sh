@@ -6,6 +6,7 @@
 #   run.sh journey  the journey observer leaves the audio bit-identical
 #   run.sh vms [cost]  VMS-1 voice recipes (vms_recipes.h): parse, sound, parameters, effects, cost
 #   run.sh taps     VMS-1 taps (pse_taps_*): passive, whole blocks, the right sound at each stage
+#   run.sh sampler [cost]  the sampler: samples in memory (load, swap, free under sound), pad recipes, cost of 16 pads
 #   run.sh roomfx [bench]  the room receiver effect: channels, crossover, spread, limiter, what passes untouched
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,7 @@ out=${TMPDIR:-/tmp}/pse_test
 test_source="$here/pse_test.c"
 if [ "${1:-}" = journey ]; then test_source="$here/journey_tap_test.c";out=${TMPDIR:-/tmp}/pse_journey_test;shift;fi
 if [ "${1:-}" = vms ]; then test_source="$here/vms_recipe_test.c";out=${TMPDIR:-/tmp}/pse_vms_test;shift;fi
+if [ "${1:-}" = sampler ]; then test_source="$here/sampler_test.c";out=${TMPDIR:-/tmp}/pse_sampler_test;shift;fi
 if [ "${1:-}" = taps ]; then test_source="$here/vms_tap_test.c";out=${TMPDIR:-/tmp}/pse_vms_tap_test;shift;fi
 srcs=""
 for f in algorithms amy api custom cv_trigger note_output delay envelope examples filters \

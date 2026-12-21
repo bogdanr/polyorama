@@ -71,6 +71,30 @@ assert s.count(old) == 1, "AMY all_notes_off moved upstream; update this patch"
 open(p, "w").write(s.replace(old, new))
 EOF
 
+# HY300 PATCH: pcm_load() links a new memory preset into the list last, when it is whole: the sampler loads
+# samples from another thread than the renderer (pse_sample_load).
+python3 - "$tp/amy/src/pcm.c" <<'EOF'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = ("    new_preset_pointer->next = memorypcm_ll_start;\n"
+       "    memorypcm_ll_start = new_preset_pointer;\n"
+       "    new_preset_pointer->preset_number = preset_number;\n"
+       "    memorypcm_preset_t *memory_preset = (memorypcm_preset_t *)(((uint8_t *)new_preset_pointer) + sizeof(memorypcm_ll_t));\n")
+new = ("    // HY300 PATCH: the new preset joins the list only once it is whole (below), so a loader on another\n"
+       "    // thread than the renderer never shows it a half-made entry.\n"
+       "    new_preset_pointer->next = memorypcm_ll_start;\n"
+       "    new_preset_pointer->preset_number = preset_number;\n"
+       "    memorypcm_preset_t *memory_preset = (memorypcm_preset_t *)(((uint8_t *)new_preset_pointer) + sizeof(memorypcm_ll_t));\n")
+assert s.count(old) == 1, "AMY pcm_load moved upstream; update this patch"
+s = s.replace(old, new)
+old = "    new_preset_pointer->preset = memory_preset;\n    return memory_preset->sample_ram;\n"
+new = ("    new_preset_pointer->preset = memory_preset;\n"
+       "    __atomic_store_n(&memorypcm_ll_start, new_preset_pointer, __ATOMIC_RELEASE);  // HY300 PATCH: linked last.\n"
+       "    return memory_preset->sample_ram;\n")
+assert s.count(old) == 1, "AMY pcm_load moved upstream; update this patch"
+open(p, "w").write(s.replace(old, new))
+EOF
+
 # HY300 PATCH: read-only pre/post-filter observation for instrument light-flow visuals.
 patch -d "$tp/amy" -p1 < "$here/tools/patches/amy-light-observer.patch"
 # HY300 PATCH: opt-in pre-root-envelope and per-bus effect-stage PCM observation.

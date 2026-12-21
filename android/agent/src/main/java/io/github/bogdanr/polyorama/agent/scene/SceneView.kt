@@ -217,7 +217,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         /** The bench's render scale (snappy plan v1, `POST /api/perf?action=scale&k=`); null = automatic. */
         @Volatile var forceScale: Double? = null
         /** Scenes drawn at 1280x720 on a bigger panel ([fitSurface]). */
-        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "timemachine")
+        private val SCALED_720 = setOf("cemetery", "jungle", "vms", "sampler", "timemachine")
         /** Scenes drawn at the panel's size while they keep their frame rate there, at 1280x720 once they do not ([adapt]). */
         private val ADAPTIVE = setOf("snowglobe")
         /** The sizes an adaptive scene goes down through (pixels): the panel's own, 1600x900, 1280x720. */
@@ -263,7 +263,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
             "archeology" to 30,
             // VMS-1: every motion is designed for 30 (plan VMS-1 v1, 6.8).
-            "vms" to 30,
+            "vms" to 30, "sampler" to 30,
             // The stereo test card (plan stereo-test-card v1): its swinging dots step visibly below 60.
             "stereo" to 60,
             // Solids: slow turning lines; 30 is smooth and cheap.
@@ -292,7 +292,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "jungle" -> io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx)
     "travellers" -> TravellersDraw()
     "archeology" -> ArcheologyDraw(ctx, sync = true)
-    "vms" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
+    "vms", "sampler" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
     "stereo" -> StereoDraw(ctx)
     "solids" -> SolidsDraw(ctx)
     "chroma" -> ChromaDraw(ctx)
@@ -313,6 +313,7 @@ internal class SceneRenderer(private val ctx: Context, private val snap: () -> S
         "travellers" to TravellersDraw(),
         "archeology" to ArcheologyDraw(ctx),
         "vms" to io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw(),
+        "sampler" to io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw(),
         "stereo" to StereoDraw(ctx),
         "solids" to SolidsDraw(ctx),
         "chroma" to ChromaDraw(ctx),

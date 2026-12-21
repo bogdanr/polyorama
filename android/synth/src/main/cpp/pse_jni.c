@@ -106,6 +106,28 @@ JNIEXPORT jint JNICALL FN(tapRead)(JNIEnv *env, jclass cls, jfloatArray dst, jin
 }
 
 /* Layout: SynthNative.ST_* (doubles; counters fit exactly below 2^53). */
+/* Samples: see pse.h. The array is copied into the engine's own memory. */
+JNIEXPORT jint JNICALL FN(sampleLoad)(JNIEnv *env, jclass cls, jint preset, jshortArray pcm, jint frames,
+                                      jint channels, jint rate, jfloat midinote, jint loopStart, jint loopEnd) {
+    (void)cls;
+    if (!pcm || frames < 1 || channels < 1 || (*env)->GetArrayLength(env, pcm) < frames * channels) return -1;
+    jshort *p = (*env)->GetPrimitiveArrayCritical(env, pcm, NULL);
+    if (!p) return -1;
+    int r = pse_sample_load(preset, p, frames, channels, rate, midinote, loopStart, loopEnd);
+    (*env)->ReleasePrimitiveArrayCritical(env, pcm, p, JNI_ABORT);
+    return r;
+}
+
+JNIEXPORT jint JNICALL FN(sampleUnload)(JNIEnv *env, jclass cls, jint preset) {
+    (void)env; (void)cls;
+    return pse_sample_unload(preset);
+}
+
+JNIEXPORT jint JNICALL FN(sampleBytes)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return pse_sample_bytes();
+}
+
 JNIEXPORT void JNICALL FN(stats)(JNIEnv *env, jclass cls, jdoubleArray out, jboolean reset) {
     (void)cls;
     pse_stats_t s;

@@ -583,4 +583,5 @@
     <string name="vms_songs_bin">Aruncă la coș</string>
     <string name="vms_songs_bin_title">Coș</string>
     <string name="vms_songs_bin_hint">Atinge o melodie ca s-o aduci înapoi</string>
+    <string name="vms_sampler_not_kept">Înregistrarea nu a fost păstrată pe perete</string>
 </resources>

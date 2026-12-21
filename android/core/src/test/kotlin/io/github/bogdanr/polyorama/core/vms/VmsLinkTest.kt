@@ -470,7 +470,7 @@ class VmsLinkTest {
         val port = Fake(5000)
         val v = VmsInstrument(port).also { it.init() }
         fun pictures(n: Int) = (0 until n).map { v.place(it, n); v.shown }
-        val all = VmsView.values().toList()
+        val all = VmsView.values().filter { it != VmsView.PADS }      // (the sampler's pads are dealt no wall: SamplerEngineTest)
         assertEquals(all, pictures(8), "the eight pictures in their order")
         assertEquals(all + VmsView.VOICE, pictures(9), "a ninth wall starts the machines' pictures again")
         assertEquals(all + listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE, VmsView.VOICE), pictures(15), "and so on in turn, the Mix and the Songs once")

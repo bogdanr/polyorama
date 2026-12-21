@@ -56,5 +56,8 @@ object SynthNative {
     @JvmStatic external fun busRead(bus: Int, dst: FloatArray, frames: Int, cursor: LongArray): Int
     @JvmStatic external fun tapsSelect(bus: Int)
     @JvmStatic external fun tapsRead(stage: Int, dst: FloatArray, frames: Int, endFrame: LongArray?): Int
+    @JvmStatic external fun sampleLoad(preset: Int, pcm: ShortArray, frames: Int, channels: Int, rate: Int, midinote: Float, loopStart: Int, loopEnd: Int): Int
+    @JvmStatic external fun sampleUnload(preset: Int): Int
+    @JvmStatic external fun sampleBytes(): Int
     @JvmStatic external fun stats(out: DoubleArray, reset: Boolean)
 }

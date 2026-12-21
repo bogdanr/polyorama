@@ -660,9 +660,10 @@ class RoomAudio(private val svc: AgentService) {
             val dev = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { if (outKind == Out.USB) isUsb(it) else isJack(it) }
             if (outKind == Out.USB && dev == null) throw IllegalStateException("no USB sound card")
             val n = if (outKind == Out.JACK) 2 else {
-                // The fewest channels the card takes that reach every output in use; a probe opens them all.
+                // The fewest channels the card takes that reach every output in use, or the one a probe asks for: never
+                // more. A full-speed USB card's eight channels fill its bus (784 of ~1000 bytes a millisecond); six leave room.
                 val counts = dev?.channelCounts?.filter { it in 2..Out.USB.maxChannels }.orEmpty().sorted()
-                val need = maxOf(2, (feeds.maxOfOrNull { it.second.index } ?: 1) + 1, if (pr0 != null) counts.lastOrNull() ?: (pr0.index + 1) else 0)
+                val need = maxOf(2, (feeds.maxOfOrNull { it.second.index } ?: 1) + 1, if (pr0 != null) pr0.index + 1 else 0)
                 counts.firstOrNull { it >= need } ?: need
             }
             val fmt = AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)

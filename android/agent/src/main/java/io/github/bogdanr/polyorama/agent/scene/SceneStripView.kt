@@ -25,6 +25,7 @@ object SceneText {
     fun title(ctx: Context, d: SceneDef): String = mood(d.id)?.title(lang(ctx)) ?: when (d.id) {
         "travellers" -> ctx.getString(R.string.scene_travellers)
         "vms" -> ctx.getString(R.string.scene_vms)
+        "sampler" -> ctx.getString(R.string.scene_sampler)
         "stereo" -> ctx.getString(R.string.scene_stereo)
         "solids" -> ctx.getString(R.string.scene_solids)
         "chroma" -> ctx.getString(R.string.scene_chroma)
@@ -441,7 +442,7 @@ class SceneStripView(ctx: Context) : View(ctx) {
             if (hinting()) {
                 pHintC.color = dimText
                 // Up/Down are the scene's (owner 2026-12-04): no hint names them. Archaeology and VMS-1 keep Left/Right too.
-                val side = walls > 1 && d.id != Scenes.ARCHEOLOGY.id && d.id != Scenes.VMS.id
+                val side = walls > 1 && d.id != Scenes.ARCHEOLOGY.id && !Scenes.isVms(d.id)
                 val shape = d.id in Scenes.UP_DOWN_SHAPE
                 val keys = context.getString(when {
                     side && shape -> R.string.scene_start_hint_walls_shape

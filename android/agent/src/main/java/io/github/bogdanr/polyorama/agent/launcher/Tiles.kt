@@ -107,6 +107,7 @@ object Tiles {
                     Catalog.WINDOWS -> Triple(Icon.WINDOW, R.string.scene_windows, R.string.item_windows_hint)
                     Catalog.INSTRUMENT -> Triple(Icon.PULSE, R.string.instrument_title, R.string.instrument_card_hint)
                     "vms" -> Triple(Icon.WAVES, R.string.scene_vms, R.string.item_vms_hint)
+                    Catalog.SAMPLER -> Triple(Icon.PULSE, R.string.scene_sampler, R.string.item_sampler_hint)
                     Catalog.MUSIC -> Triple(Icon.PULSE, R.string.item_music, R.string.item_music_hint)
                     Catalog.CONSTELLATION -> Triple(Icon.SPARK, R.string.scene_constellation, R.string.item_constellation_hint)
                     Catalog.VARMINTS -> Triple(Icon.BUG, R.string.scene_varmints, R.string.item_varmints_hint)

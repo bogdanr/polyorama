@@ -539,6 +539,10 @@ class HomeActivity : Activity(), Cluster.Listener {
                 return true
             }
         }
+        // The sampler (plan sampler v1): a gamepad's red circle, held, records onto the cursor's pad. Only while the
+        // instrument is what this wall shows with its menu closed; elsewhere the circle is Back as ever.
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_B && cluster?.view()?.state?.let { s -> s.overlay == Overlay.SCENE && !s.menu && Scenes.isVms(s.scene) } == true &&
+            io.github.bogdanr.polyorama.agent.vms.VmsHost.samplerCircle(e.action == KeyEvent.ACTION_DOWN, e.repeatCount)) return true
         val k = KeyLog.map(e.keyCode)
         KeyLog.add(e, showMs(), k)
         if (e.action == KeyEvent.ACTION_DOWN) AgentService.instance?.lamp?.touch("key") // lamp auto-off
@@ -773,7 +777,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         CrashLog.context = "${s.overlay.name.lowercase()}:${s.scene}"
         // VMS-1 plays only while it is what the room runs: Home stops it on every wall at once, and the menu's
         // preview of it on the other walls is a still picture.
-        io.github.bogdanr.polyorama.agent.vms.VmsHost.live((sceneTrial?.def ?: sceneDef)?.id == Scenes.VMS.id)
+        (sceneTrial?.def ?: sceneDef)?.id.let { id -> io.github.bogdanr.polyorama.agent.vms.VmsHost.live(Scenes.isVms(id), sampler = id == Scenes.SAMPLER.id) }
         // A scene that fails to start must not take the launcher down (and with it every unit
         // sharing the state): record it, stop it, keep the menu.
         try {
@@ -1346,7 +1350,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             is Effect.Activate -> menu.rows.getOrNull(e.page)?.getOrNull(e.card)?.let { act(it) }
             is Effect.Start -> startItem(e.id)
             is Effect.SceneKey -> {
-                if (e.scene == Scenes.VMS.id) io.github.bogdanr.polyorama.agent.vms.VmsHost.key(e.key, e.repeat)
+                if (Scenes.isVms(e.scene)) io.github.bogdanr.polyorama.agent.vms.VmsHost.key(e.key, e.repeat)
                 else if (e.scene == Scenes.WINDOWS.id) {
                     val on = when (e.key) { Key.UP -> "1"; Key.DOWN -> "0"; else -> "toggle" }
                     AgentService.instance?.let { svc ->

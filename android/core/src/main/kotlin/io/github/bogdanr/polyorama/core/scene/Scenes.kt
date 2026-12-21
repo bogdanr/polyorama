@@ -436,6 +436,14 @@ object Scenes {
     val VMS = SceneDef("vms", Section.PLAY, emptyList())
 
     /**
+     * The Sampler (plan sampler v1): VMS-1 again, with only its sampler's pads on show, for whoever wants nothing but
+     * to play with sounds. The same instrument, the same kit: what is recorded here is on the pads in VMS-1.
+     */
+    val SAMPLER = SceneDef("sampler", Section.PLAY, emptyList())
+    /** True for the scenes that are VMS-1 ([VMS], [SAMPLER]): its keys, its sound, its pad. */
+    fun isVms(id: String?): Boolean = id == VMS.id || id == SAMPLER.id
+
+    /**
      * The calibration of red-blue glasses (plans stereo-test-card v1, 3d-glasses v1): what this room,
      * its projectors and a pair of glasses can do in 3D. Opened from Settings, Room, 3D glasses (or
      * by id); every wall shows the same page, each with its own hidden numbers.
@@ -561,7 +569,7 @@ object Scenes {
     val UP_DOWN_SHAPE = setOf("prism", "solids")
 
     /** Scenes that start by id and are in no list yet. */
-    private val unlisted = listOf(VMS, STEREO, CHROMA)
+    private val unlisted = listOf(VMS, SAMPLER, STEREO, CHROMA)
 
     /** The scenes compiled into this APK. */
     val builtIn = listOf(GHOSTS, CEMETERY, SUN, MOON, GALLERY, VIDEO, WINDOWS, MUSIC, CONSTELLATION, JUNGLE, VARMINTS, TRAVELLERS, ARCHEOLOGY, SOLIDS, PRISM, TIMEMACHINE, SNOWGLOBE)

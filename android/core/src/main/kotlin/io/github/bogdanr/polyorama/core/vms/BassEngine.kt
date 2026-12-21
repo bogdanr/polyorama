@@ -19,6 +19,13 @@ interface SynthPort {
     /** Which bus the taps watch from now on. Frames are the engine's own count: frame = engine ms x rate / 1000. */
     fun tapsSelect(bus: Int)
     val sampleRate: Int
+    /**
+     * A recording into the engine's memory, to be played as PCM preset (the answer; -1 = this device has no engine
+     * for it): mono or interleaved, any rate; [loopEnd] -1 = it never goes round, 0 = all of it does. The sampler's.
+     */
+    fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopEnd: Int): Int = -1
+    /** Frees what [loadSample] gave. */
+    fun unloadSample(preset: Int) {}
 }
 
 /** The points of a bus's way the engine can be heard at. */

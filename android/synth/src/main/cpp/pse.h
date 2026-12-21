@@ -73,6 +73,22 @@ int pse_send(const char *wire);           /* AMY wire message(s), e.g. "i1n60l0.
 int pse_send_at(uint64_t at_ms, const char *wire);
 int pse_midi_in(const uint8_t *bytes, int len); /* raw MIDI 1.0 bytes, parsed by AMY */
 
+/* Samples (the sampler): mono or stereo int16 PCM kept in memory as AMY PCM preset `preset`, played by an
+ * oscillator "w7p<preset>". Any thread but the renderer; the engine must run (a stop forgets every sample).
+ *  - load: `preset` must be a number nothing plays (use a new number for every load, PSE_SAMPLE_FIRST up; the
+ *    built-in drum samples are below it). The data is copied; the sample may be played once this returns 0.
+ *    midinote = the pitch the recording is heard at as recorded. A sample goes round from loop_end back to
+ *    loop_start for as long as its note is held: loop_end 0 = the whole sample, -1 = it never goes round.
+ *  - unload: done by the renderer at its next block: oscillators still playing it are stopped, then it is
+ *    freed. Point the oscillators at their new preset before this (the queue keeps the order).
+ * -1 = not running, bad arguments or no memory. */
+#define PSE_SAMPLE_FIRST 1000
+#define PSE_SAMPLE_MAX_FRAMES (48000 * 60)
+int pse_sample_load(int preset, const int16_t *pcm, int frames, int channels, int sample_rate,
+                    float midinote, int loop_start, int loop_end);
+int pse_sample_unload(int preset);
+int pse_sample_bytes(void);               /* memory held by loaded samples */
+
 /* Render frames of interleaved stereo int16 (offline mode, or by the output callback). */
 int pse_render(int16_t *out, int frames);
 /* Room redirect (room sound v2, RS4): the final stereo mix goes to a ring that the room mixer reads and

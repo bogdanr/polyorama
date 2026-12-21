@@ -15,6 +15,7 @@
 #define Q_WIRE 0
 #define Q_MIDI 1
 #define Q_WIRE_AT 2                 /* [u64 LE ms][wire NUL] */
+#define Q_UNLOAD 3                  /* [u16 LE preset] */
 
 static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t qbuf[QBYTES];        /* entries: [kind u8][len u16 LE][bytes] */
@@ -339,8 +340,75 @@ static void play_wire_at(char *msg, uint64_t at_ms) {
     } while (pos > 0);
 }
 
+/* ---- samples ---------------------------------------------------------------------------------
+ * AMY keeps memory presets in a list. A load (any thread) adds a whole entry at its head (HY300 PATCH in
+ * pcm_load); an unload is the renderer's, which is the only one that takes entries out. smu keeps a load's
+ * walk of the list and an unload apart; the renderer only try-locks it and puts a busy unload off a block. */
+static pthread_mutex_t smu = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int sample_bytes;
+#define UNLOAD_LATER 64
+static uint16_t unload_later[UNLOAD_LATER];
+static int unload_later_n;              /* render thread only */
+
+int pse_sample_load(int preset, const int16_t *pcm, int frames, int channels, int sample_rate,
+                    float midinote, int loop_start, int loop_end) {
+    if (!pcm || preset < PSE_SAMPLE_FIRST || preset > 0xfffe || frames < 1 || frames > PSE_SAMPLE_MAX_FRAMES
+        || channels < 1 || channels > 2 || sample_rate < 4000 || sample_rate > 192000
+        || loop_start < 0 || loop_start >= frames || loop_end < -1 || loop_end >= frames) return -1;
+    pthread_mutex_lock(&ctlmu);
+    int r = -1;
+    if (running) {
+        pthread_mutex_lock(&smu);
+        uint32_t have = 0;
+        if (pcm_get_memory_preset((uint16_t)preset, &have, NULL, NULL, NULL) == NULL) { /* never over a live one */
+            int16_t *ram = pcm_load((uint16_t)preset, (uint32_t)frames, (uint32_t)sample_rate, (uint8_t)channels,
+                                    midinote, (uint32_t)loop_start, loop_end < 0 ? 0xffffffffu : (uint32_t)loop_end);
+            if (ram) {
+                memcpy(ram, pcm, (size_t)frames * channels * sizeof(int16_t));
+                atomic_fetch_add(&sample_bytes, frames * channels * (int)sizeof(int16_t));
+                r = 0;
+            }
+        }
+        pthread_mutex_unlock(&smu);
+    }
+    pthread_mutex_unlock(&ctlmu);
+    return r;
+}
+
+int pse_sample_unload(int preset) {
+    if (preset < PSE_SAMPLE_FIRST || preset > 0xfffe) return -1;
+    uint8_t b[2] = { (uint8_t)(preset & 0xff), (uint8_t)(preset >> 8) };
+    return q_push(Q_UNLOAD, b, 2);
+}
+
+int pse_sample_bytes(void) { return atomic_load(&sample_bytes); }
+
+static int sample_unload_try(uint16_t preset) {
+    if (pthread_mutex_trylock(&smu) != 0) return 0;
+    uint32_t frames = 0; uint8_t ch = 1;
+    if (pcm_get_memory_preset(preset, &frames, &ch, NULL, NULL) != NULL) {
+        for (int i = 0; i < AMY_OSCS; i++)
+            if (synth[i] != NULL && synth[i]->wave == PCM && synth[i]->preset == preset) synth[i]->status = SYNTH_OFF;
+        pcm_unload_preset(preset);
+        atomic_fetch_sub(&sample_bytes, (int)(frames * ch * sizeof(int16_t)));
+    }
+    pthread_mutex_unlock(&smu);
+    return 1;
+}
+
+static void sample_unload_now(uint16_t preset) {
+    if (!sample_unload_try(preset) && unload_later_n < UNLOAD_LATER) unload_later[unload_later_n++] = preset;
+}
+
+static void sample_unload_pending(void) {
+    int n = unload_later_n, kept = 0;
+    for (int i = 0; i < n; i++) if (!sample_unload_try(unload_later[i])) unload_later[kept++] = unload_later[i];
+    unload_later_n = kept;
+}
+
 /* Render thread: hand queued input to AMY. Never blocks on producers. */
 static void q_drain(void) {
+    if (unload_later_n) sample_unload_pending();
     if (pthread_mutex_trylock(&qmu) != 0) {
         atomic_fetch_add(&st_deferred, 1);
         return;
@@ -361,6 +429,8 @@ static void q_drain(void) {
             play_wire_at((char *)d + 8, at);
         } else if (kind == Q_MIDI) {
             convert_midi_bytes_to_messages(d, (size_t)len, 0);
+        } else if (kind == Q_UNLOAD && len == 2) {
+            sample_unload_now((uint16_t)(d[0] | (d[1] << 8)));
         }
         p += 3 + len;
     }
@@ -517,6 +587,8 @@ int pse_start(const pse_config *cfg) {
     atomic_store(&tap_frames_written, 0);
     atomic_store(&st_blocks, 0);
     atomic_store(&st_frames, 0);
+    atomic_store(&sample_bytes, 0);
+    unload_later_n = 0;
     load_avg = load_max = 0;
     ts_frame = -1;
     left_pos = AMY_BLOCK_SIZE;
@@ -542,6 +614,7 @@ int pse_start(const pse_config *cfg) {
     for (int b=0; b<4; ++b) atomic_store(&bus_written[b], 0);
     /* Four instrument buses (4..7), isolated from existing apps on 0..3. */
     c.max_buses = 12;
+    c.max_synths = 96;      /* AMY's own 64 are all spoken for; 80..95 are the sampler's pads */
     c.platform.multicore = 0;
     c.platform.multithread = 0;
     if (cfg->max_oscs > 0) c.max_oscs = (uint16_t)cfg->max_oscs;

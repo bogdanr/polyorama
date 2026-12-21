@@ -43,6 +43,13 @@ object RoomSound {
         object Nobody : From()
     }
 
+    /** True when a USB audio device (a sound card) is on this wall: no microphone of Android's choosing may be opened then. */
+    fun usbAudio(svc: AgentService): Boolean {
+        val am = svc.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        return am.getDevices(android.media.AudioManager.GET_DEVICES_ALL).any {
+            it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET || it.type == android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY }
+    }
+
     fun micAllowed(svc: AgentService) =
         svc.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -54,6 +61,9 @@ object RoomSound {
      * member's). All-zero reads for 3 s = SILENT (a device without a real mic gives zeros).
      */
     private fun builtin(svc: AgentService, on: AtomicBoolean, onPcm: (ShortArray, Int) -> Unit, onState: (KinectLink.AudioState) -> Unit) {
+        // Never on a wall with a USB audio device: Android's default input there is the sound card's own, and with it
+        // open the card's output loses its USB bandwidth and the room's speakers go silent (p3, 2026-12-21).
+        if (usbAudio(svc)) { onState(KinectLink.AudioState.DOWN); SystemClock.sleep(3000); return }
         val rate = KinectAudio.RATE
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {

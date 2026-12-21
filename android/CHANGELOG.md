@@ -11,6 +11,12 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-21
+- en: Sampler: a new app in the menu, and a machine of VMS-1. Sixteen pads, each sound a creature; hold an empty pad to record the room (a wall's Kinect, or the phone's microphone), Rec + pad records over
+  ro: Sampler: o aplicație nouă în meniu și o mașină a lui VMS-1. Șaisprezece pad-uri, fiecare sunet o creatură; ține un pad gol ca să înregistrezi camera (Kinect-ul unui perete sau microfonul telefonului), Rec + pad înregistrează peste
+- en: Sampler, tape machine: PAD BANK on the SMC-PAD puts the last pad's sound on a tape machine. Knobs cut it (3 4 marks, 5 6 finely), wind the tape (7) and set its speed (2); hold Rec to record on it; the numbers on the wall say which knob and pad
+  ro: Sampler, magnetofon: PAD BANK pe SMC-PAD pune sunetul ultimului pad pe un magnetofon. Knob-urile îl taie (3 4 semnele, 5 6 fin), derulează banda (7) și îi dau viteza (2); ține Rec ca să înregistrezi pe el; numerele de pe perete spun ce knob și ce pad
+- en: Sampler: several kits on a wall (Up past the top row and Down past the bottom row change the kit)
+  ro: Sampler: mai multe kituri pe un perete (Sus peste rândul de sus și Jos sub rândul de jos schimbă kitul)
 - en: On the SMC-PAD, knob 1 is the volume everywhere, in both knob banks: the room's in the menus and in VMS-1's Session and Songs, the instrument's own in Drums, Bass and the synth; the other knobs moved up to make room
   ro: Pe SMC-PAD, knobul 1 e volumul peste tot, în ambele bănci de knoburi: al camerei în meniuri și în Session și Songs din VMS-1, al instrumentului în Tobe, Bas și sintetizator; celelalte knoburi s-au mutat ca să-i facă loc
 - en: VMS-1's instructions (< and > together on the pad) are new: the three buttons and what each answers, then the pad as it lies with what every knob and pad does, white on black; they stay until closed, a pad you hold lights up on them and a knob you turn says its value. Nothing covers the picture by itself any more: a new mode or PAD BANK is said in the strip

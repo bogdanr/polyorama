@@ -126,10 +126,12 @@ class NavTest {
         assertEquals(learn to 1, typing.let { it.page to it.focusOn(learn) })
         val instrument = press(typing, Key.RIGHT).state
         assertEquals(create to 0, instrument.let { it.page to it.focusOn(create) })
-        // Create now holds two: the Instrument, then VMS-1 (plan VMS-1 v1), which goes on into Play
+        // Create holds three: the Instrument, VMS-1 (plan VMS-1 v1), then the Sampler (plan sampler v1), which goes on into Play
         val vms = press(instrument, Key.RIGHT).state
         assertEquals(create to 1, vms.let { it.page to it.focusOn(create) })
-        assertEquals(play to 0, press(vms, Key.RIGHT).state.let { it.page to it.focusOn(play) })
+        val sampler = press(vms, Key.RIGHT).state
+        assertEquals(create to 2, sampler.let { it.page to it.focusOn(create) })
+        assertEquals(play to 0, press(sampler, Key.RIGHT).state.let { it.page to it.focusOn(play) })
         // Play: the time machine (no camera needed) first, then Pong, Stick Fight, Light painting
         val machine = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(play to 1, press(machine, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Pong

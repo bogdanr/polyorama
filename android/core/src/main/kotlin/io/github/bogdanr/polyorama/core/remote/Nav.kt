@@ -353,7 +353,7 @@ object Nav {
             (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN)
         ) return Result(s, Effect.SceneKey(p.key, p.repeat), changed = false)
         // VMS-1 (plan VMS-1 v1): the arrows are its cursor and OK plays the note, held keys too. Back, Menu and Home stay the room's.
-        if (def?.id == Scenes.VMS.id && (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN || p.key == Key.OK))
+        if (def != null && Scenes.isVms(def.id) && (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN || p.key == Key.OK))
             return Result(s, Effect.SceneKey(p.key, p.repeat, def.id), changed = false)
         if (p.repeat != 0) return none
         // Ferestre (owner 2026-12-12: "să deschidem fereastra cu telecomanda"): OK opens or shuts the room's windows, Up

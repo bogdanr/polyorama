@@ -16,10 +16,10 @@ class SheetsTest {
         assertEquals(listOf("remote", "vms", "synth"), all.keys.toList())
         // VMS-1 (pad layout plan VP2): each mode played, then what PAD BANK makes of the pads
         assertEquals(listOf("pad_v_drums" to 0, "pad_v_drums" to 1, "pad_v_bass" to 0, "pad_v_bass" to 1, "pad_v_session" to 0, "pad_v_session" to 1,
-            "pad_v_songs" to 0, "pad_v_songs" to 1), all["vms"]!!.map { it["mode"] to it["bank"] })
+            "pad_v_songs" to 0, "pad_v_songs" to 1, "pad_v_sampler" to 0, "pad_v_sampler" to 1), all["vms"]!!.map { it["mode"] to it["bank"] })
         assertEquals(listOf("pad_v_hint_drums", "pad_v_hint_drum_steps", "pad_v_hint_bass", "pad_v_hint_bass_steps", "pad_v_hint_session", "pad_v_hint_session_b",
-            "pad_v_hint_songs", "pad_v_hint_songs_b"), all["vms"]!!.map { it["hint"] })
-        assertEquals(listOf("", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2"), all["vms"]!!.map { it["bank_name"] })
+            "pad_v_hint_songs", "pad_v_hint_songs_b", "pad_v_hint_sampler", "pad_v_hint_deck"), all["vms"]!!.map { it["hint"] })
+        assertEquals(listOf("", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2"), all["vms"]!!.map { it["bank_name"] })
         // the synth: Keys has a function layer and Session four more patterns after PAD BANK
         assertEquals(listOf("pad_s_drums" to 0, "pad_s_keys" to 0, "pad_s_keys" to 1, "pad_s_session" to 0, "pad_s_session" to 1, "pad_s_mix" to 0),
             all["synth"]!!.map { it["mode"] to it["bank"] })

@@ -193,13 +193,15 @@ class VmsMixTest {
         assertEquals(drums, VmsView.MIX.machine, "whoever must have a machine is answered the drums"); assertEquals(drums, VmsView.SONGS.machine)
         assertEquals(listOf(VmsView.VOICE, VmsView.PATTERN), VmsView.of(drums))
         assertEquals(listOf(VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE), VmsView.of(bass))
-        assertEquals(listOf(VmsView.MIX, VmsView.SONGS), VmsView.values().drop(6), "the new pictures come last: the others keep their numbers")
+        assertEquals(listOf(VmsView.MIX, VmsView.SONGS, VmsView.PADS), VmsView.values().drop(6), "the new pictures come last: the others keep their numbers")
         // the Mix's handles: each machine's three, the last of the cursor's walk
         val handles = VmsView.MIX.handles
         assertEquals(listOf("Drums volume", "Drums where", "Drums how wide", "Bass volume", "Bass where", "Bass how wide"), handles.map { it.second })
-        assertEquals(VmsFocus.WALK.takeLast(6), handles.map { it.first })
+        // (after them, since the sampler: its pads)
+        assertEquals(VmsFocus.WALK.dropLast(1).takeLast(6), handles.map { it.first })
+        assertEquals(VmsFocus.Pads, VmsFocus.WALK.last())
         assertSame(VmsFocus.mix(bass, MixParam.WHERE), handles[4].first, "one object per handle")
-        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 7], "after everything that was there")
+        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 8], "after everything that was there")
         assertTrue(VmsView.SONGS.handles.isEmpty())
 
         val port = Fake()
@@ -245,10 +247,11 @@ class VmsMixTest {
         v.key(Key.OK, 0); assertTrue(v.machineMuted(drums)); v.key(Key.OK, 1); assertTrue(v.machineMuted(drums))
         v.key(Key.OK, 0); assertFalse(v.machineMuted(drums))
         assertFalse(v.history.canUndo && v.history.undoCount > 1, "of all that, only the volume was an edit")
-        // on through the six handles, and no further
+        // on through the six handles; past them are the sampler's pads, and back
         repeat(5) { v.key(Key.RIGHT, 0) }
         assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus)
-        v.key(Key.RIGHT, 0); assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus)
+        v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Pads, v.focus); assertEquals(VmsView.PADS, v.view)
+        v.key(Key.LEFT, 0); assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus); assertEquals(VmsView.MIX, v.view)
         v.key(Key.UP, 0); assertEquals(0.72, v.width(bass), 1e-9)
         v.key(Key.LEFT, 0); v.key(Key.DOWN, 3); assertEquals(0.47, v.where(bass), 1e-9, "a held key goes faster")
         // and back out into the bass's pattern

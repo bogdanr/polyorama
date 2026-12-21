@@ -104,6 +104,32 @@ class VmsActivity : Activity() {
 
     private val vms get() = engine.vms
 
+    // ---- the sampler's microphone (plan sampler v1): the phone's own, while the pads are on its screen ----
+    private val mic = PhoneMic { pad, take ->
+        val wav = io.github.bogdanr.polyorama.core.sampler.Wav.write(take.pcm, 1, take.rate)
+        if (engine.room) io.github.bogdanr.polyorama.remote.Net.postBody("/api/sampler?do=put&pad=$pad", wav, "audio/wav") { code, o ->
+            if (code !in 200..299) android.widget.Toast.makeText(this, o?.optString("error")?.takeIf { it.isNotEmpty() } ?: getString(R.string.vms_sampler_not_kept), android.widget.Toast.LENGTH_LONG).show()
+        } else runCatching {
+            // the phone alone: the take is the phone's own
+            val e = vms.sampler
+            val store = e.store ?: io.github.bogdanr.polyorama.core.sampler.SamplerStore(java.io.File(filesDir, "sampler")).also { e.open(it) }
+            e.put(pad, store.put(take.pcm, 1, take.rate)); e.settle(3000); vms.sampleHit(pad, 100)
+        }
+    }
+    private var micAsked = false
+    @Volatile private var micOpening = false
+
+    /** True when a hold can be recorded: opens the microphone on the way, and asks for it once. */
+    private fun micReady(): Boolean {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!micAsked) { micAsked = true; requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 74) }
+            return false
+        }
+        if (vms.sampler.mic !== mic) vms.sampler.mic = mic
+        if (!mic.live) { mic.start(); return false }      // the first hold opens it: the next one records
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -321,6 +347,7 @@ class VmsActivity : Activity() {
 
     override fun onPause() {
         resumed = false
+        micOpening = false; mic.stop()
         gl?.onPause()
         engine.stop()
         super.onPause()
@@ -333,6 +360,9 @@ class VmsActivity : Activity() {
         override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) { pic.created() }
         override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES30.glViewport(0, 0, width, height) }
         override fun onDrawFrame(g: GL10?) {
+            // the sampler's pads are on the screen: its microphone is open (so a hold has what came just before it), else closed
+            if (vms.view == VmsView.PADS) { if (!mic.live && !micOpening && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { micOpening = true; vms.sampler.mic = mic; mic.start() } }
+            else if (mic.live || micOpening) { micOpening = false; mic.stop() }
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             try {
@@ -405,6 +435,18 @@ class VmsActivity : Activity() {
                     release()
                     downX = x; downY = y
                     picture.targets.firstOrNull { it.hold && hypot(it.x - x, it.y - y) < MARK_REACH }?.let { v.clearHold(it.id); clearing = true; return true }
+                    // the sampler's pads: a touch strikes the pad under it, and lets it go when it lifts
+                    if (v.view == VmsView.PADS) {
+                        val first = io.github.bogdanr.polyorama.agent.scene.vms.SamplerPicture.PAD_ID
+                        picture.targets.firstOrNull { !it.hold && it.id in first until first + io.github.bogdanr.polyorama.core.vms.VmsInstrument.SAMPLER_PADS && Math.abs(it.x - x) <= it.halfW && Math.abs(it.y - y) <= it.halfH }
+                            ?.let { t ->
+                                struck = t.id - first
+                                // an empty pad held records with the phone's own microphone; one that holds a sound is struck
+                                if (!v.sampler.pads[struck].full && micReady()) { recording = true; v.sampleRec(struck, true, own = true) }
+                                else v.sampleHit(struck, 100)
+                            }
+                        return true
+                    }
                     // a pattern's steps, but only of the picture that is on show: another picture has none
                     val g = picture.grid.takeIf { picture.gridView == v.view }
                     val cell = g?.cellAt(x, y) ?: -1
@@ -441,8 +483,13 @@ class VmsActivity : Activity() {
             return true
         }
 
+        /** The sampler's pad a finger holds; -1 = none. [recording]: the hold is a take. */
+        private var struck = -1
+        private var recording = false
+
         private fun release() {
             held?.let { vms.hold(it.focus, false) }
+            if (struck >= 0) { if (recording) { recording = false; vms.sampleRec(struck, false) } else vms.sampleOff(struck); struck = -1 }
             if (clearing) vms.clearRelease()
             held = null; drawing = false; clearing = false; dragged = false; pressed = null
         }

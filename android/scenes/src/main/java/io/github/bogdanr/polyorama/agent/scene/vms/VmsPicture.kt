@@ -15,6 +15,8 @@ class VmsPicture {
     private val drums = DrumPicture(c)
     private val mix = MixPicture(c)
     private val songList = SongsPicture(c)
+    /** The sampler's pads; a finger asks it where they are. */
+    val pads = SamplerPicture(c)
 
     val labels: List<VmsLabel> get() = c.labels
     val handles: List<VmsHandle> get() = c.handles
@@ -76,6 +78,7 @@ class VmsPicture {
                 bass.draw(BassPicture.Station.values()[view.ordinal - VmsView.SOURCE.ordinal], vms.bass.signal, vms.bass.settings, (focus as? VmsFocus.Bass)?.param, now.bass, w, h, vms.bass.pattern)
             VmsView.MIX -> mix.draw(vms, now, focus, room, w, h)
             VmsView.SONGS -> songList.draw(vms, songs, w, h)
+            VmsView.PADS -> if (!pads.deck(vms, w, h)) pads.draw(vms, focus, w, h)
         }
         grid = when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
         gridView = view

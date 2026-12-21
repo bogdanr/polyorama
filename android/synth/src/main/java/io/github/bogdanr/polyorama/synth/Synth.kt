@@ -106,6 +106,34 @@ object Synth {
 
     val running: Boolean get() = synchronized(lock) { users > 0 }
 
+    // ---- samples (the sampler) -------------------------------------------------------------------------------
+    /** The first PCM preset number a loaded sample may take; the engine's built-in drum samples are below it. */
+    const val SAMPLE_FIRST = 1000
+    private var samplePreset = SAMPLE_FIRST
+
+    /**
+     * Puts a recording into the engine's memory (mono or interleaved stereo, any rate) and returns the PCM preset
+     * it can be played as (an oscillator "w7p<preset>"), or -1 (engine not running, no memory). Every load gets a
+     * number of its own, so one that still sounds is never replaced under its oscillator: point the oscillator at
+     * the new number, then [unloadSample] the old. The sound goes round from [loopEnd] back to [loopStart] for as
+     * long as its note is held; [loopEnd] 0 = the whole sample, -1 = it never goes round.
+     * An engine that stops forgets its samples ([onRunning]): load them again.
+     */
+    fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopStart: Int = 0, loopEnd: Int = -1): Int {
+        val preset = synchronized(lock) {
+            if (users == 0) return -1
+            if (samplePreset >= 0xFFFE) samplePreset = SAMPLE_FIRST
+            samplePreset++
+        }
+        return if (SynthNative.sampleLoad(preset, pcm, frames, channels, rate, 60f, loopStart, loopEnd) == 0) preset else -1
+    }
+
+    /** Frees a loaded sample at the engine's next block; whatever still plays it is stopped. */
+    fun unloadSample(preset: Int) { if (preset >= SAMPLE_FIRST) SynthNative.sampleUnload(preset) }
+
+    /** The memory loaded samples hold, in bytes. */
+    val sampleBytes: Int get() = SynthNative.sampleBytes()
+
     /** Plays the wire message as soon as possible (next block, ~2.7 ms). False if the queue is full. */
     fun send(wire: String): Boolean = SynthNative.send(wire) == 0
 

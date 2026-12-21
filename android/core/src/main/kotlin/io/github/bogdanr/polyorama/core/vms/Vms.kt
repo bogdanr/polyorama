@@ -38,7 +38,12 @@ enum class VmsView(
     /** Session's own picture (pad layout plan VP6): every machine's volume, and where in the room it sounds. */
     MIX(null, "Mix"),
     /** The songs, to pick one from (pad layout plan VP3). */
-    SONGS(null, "Songs");
+    SONGS(null, "Songs"),
+    /**
+     * The sampler's sixteen pads, each sound a creature (plan sampler v1). No machine's own among the walls' pictures
+     * (it has no pattern and no place in the mix yet): it is dealt out as the Songs are.
+     */
+    PADS(null, "Sampler");
 
     /**
      * The picture's machine, for whoever must have one (the pads a phone shows under it, the colour of a rail): the
@@ -54,7 +59,7 @@ enum class VmsView(
         LINE -> emptyList()
         // each machine's three, in the machines' order: "Drums volume", "Drums where", "Drums how wide", "Bass volume"…
         MIX -> VmsMachine.values().flatMap { m -> MixParam.values().map { VmsFocus.mix(m, it) to "${m.label} ${it.label.lowercase()}" } }
-        SONGS -> emptyList()
+        SONGS, PADS -> emptyList()
     }
 
     companion object {
@@ -92,6 +97,8 @@ sealed class VmsFocus {
     object Lane : VmsFocus()
     /** A handle of the Mix picture: one of what [machine]'s place in the mix is made of ([MixParam]). */
     class Mix internal constructor(val machine: VmsMachine, val param: MixParam) : VmsFocus()
+    /** The sampler's pads: the cursor's pad is [VmsInstrument.padCell] (0-15, read like a page). */
+    object Pads : VmsFocus()
 
     companion object {
         private val drums = DrumParam.values().map { Drum(it) }
@@ -106,7 +113,7 @@ sealed class VmsFocus {
          * link ([VmsOp.SET]), so new ones go at the end. (Made on first use: the objects in it are not ready while this
          * class loads.)
          */
-        val WALK: List<VmsFocus> by lazy { listOf(Slot, Transport, Record, Voice) + drums + listOf(Grid, Tempo, Swing) + basses + listOf(Line, Lane) + mixes }
+        val WALK: List<VmsFocus> by lazy { listOf(Slot, Transport, Record, Voice) + drums + listOf(Grid, Tempo, Swing) + basses + listOf(Line, Lane) + mixes + listOf(Pads) }
     }
 }
 
@@ -173,6 +180,19 @@ object VmsOp {
     const val SONG_BACK = 43
     /** The song at place (a and 31), with the id in a and b as above, goes to the bin. */
     const val SONG_BIN = 44
+    /** The sampler's pad a is struck, (b and 0x7F) hard (a MIDI velocity); with more in b, pressed to record ([VmsInstrument.samplePress]). */
+    const val SAMPLE_HIT = 45
+    /** The sampler's pad a is let go, b ms ago: its sound ends if it is held or goes round; a hold to record ends. */
+    const val SAMPLE_OFF = 46
+    /** A hold on the sampler's pad a: it began (b and 1) or ended; (b shr 1) = how many ms ago the hand moved. The device that is heard records it. */
+    const val SAMPLE_REC = 47
+    /**
+     * A hand on the tape machine: a = the sampler's pad or (what shl 8), b = how far
+     * ([io.github.bogdanr.polyorama.core.sampler.SamplerEngine.Edit]). The device that is heard has the take: it cuts.
+     * **a and b cross between devices as 16 signed bits each** ([VmsLink]): on 2026-12-21 "what" went in b's upper half,
+     * was cut off on the way, and every knob turned on another wall moved the start mark, forwards only.
+     */
+    const val SAMPLE_EDIT = 48
 }
 
 /** What the instrument is doing right now. */
@@ -219,6 +239,8 @@ class VmsInstrument(private val port: SynthPort) {
     val clock = VmsClock()
     val bass = BassEngine(port, clock)
     val drums = DrumEngine(port, clock)
+    /** The sampler's sixteen pads (plan sampler v1). */
+    val sampler = io.github.bogdanr.polyorama.core.sampler.SamplerEngine(port)
     private val rate = port.sampleRate.takeIf { it > 0 } ?: 48000
     /** The picture the cursor is in (with one device: the picture on show). */
     @Volatile var view = VmsView.PATTERN
@@ -293,6 +315,28 @@ class VmsInstrument(private val port: SynthPort) {
     /** The slot the cursor is on, on [VmsFocus.Slot]: 0-7 the drums', 8-15 the bass's. */
     @Volatile var slotCell = 0
         private set
+    /**
+     * The one picture the instrument is, while it is opened as that alone (the Sampler, plan sampler v1: [VmsView.PADS]):
+     * every wall shows it, the cursor stays in it, nothing else can be put on show. Null = the whole instrument.
+     * Each device is told by whoever opened it ([alone]); it is not a thing done to the instrument.
+     */
+    @Volatile var only: VmsView? = null
+        private set
+
+    /** The instrument is [v] alone from now on (the cursor goes into it), or with null whole again. */
+    fun alone(v: VmsView?) {
+        val was = only
+        only = v
+        if (v == VmsView.PADS) { if (was == null) { wholeView = view; wholeFocus = focus }; view = v; focus = VmsFocus.Pads; looked(v) }
+        // whole again: where the cursor was before, so the sampler's pads (and its microphone) do not stay on show
+        else if (v == null && was != null) { wholeView?.let { view = it; looked(it) }; wholeFocus?.let { focus = it }; wholeView = null; wholeFocus = null; rewatch() }
+    }
+    private var wholeView: VmsView? = null
+    private var wholeFocus: VmsFocus? = null
+
+    /** The sampler pad the cursor is on, on [VmsFocus.Pads]: 0-15, read like a page. */
+    @Volatile var padCell = 0
+        private set
     /** What a held press is clearing: [NOTHING], [NOTES], a bass handle's place in [BassParam] (its movement), or [SLOT_MARK] + a slot cell. */
     @Volatile var clearing = NOTHING
         private set
@@ -306,6 +350,8 @@ class VmsInstrument(private val port: SynthPort) {
     @Volatile private var auditionUntil = 0L           // engine ms at which a bass note struck to be heard ends; 0 = none
     private val held = ArrayList<Int>()                 // MIDI keys down on the bass, oldest first
     private var warmed = false
+    private var shapeTurn = 0
+    @Volatile private var padKeyUntil = 0L             // engine ms at which a pad struck by a key is let go; 0 = none
     // a finger drawing on the bass's pattern
     private var strokeDraws = false
     private var strokeLo = 0
@@ -341,7 +387,7 @@ class VmsInstrument(private val port: SynthPort) {
 
     /** Sets everything up on a freshly started engine. */
     fun init() {
-        bass.init(); drums.init(); mixOut(always = true); watch()
+        bass.init(); drums.init(); sampler.init(); mixOut(always = true); watch()
         // A fresh engine's taps hold nothing from another bus. (And its clock may stand still for its first moments:
         // a hit struck then has the very time the taps were chosen at, and must not count as older than them.)
         watchFrom = 0
@@ -351,7 +397,7 @@ class VmsInstrument(private val port: SynthPort) {
     fun adopt(o: VmsInstrument) {
         bass.adopt(o.bass); drums.adopt(o.drums); clock.tempo(o.clock.bpm); clock.swing(o.clock.swing); clock.recording = o.clock.recording
         view = o.view; focus = o.focus; gridStep = o.gridStep; gridAccent = o.gridAccent; lineStep = o.lineStep; lineNote = o.lineNote; laneTarget = o.laneTarget
-        slotCell = o.slotCell
+        slotCell = o.slotCell; padCell = o.padCell; only = o.only; wholeView = o.wholeView; wholeFocus = o.wholeFocus; sampler.adopt(o.sampler)
         System.arraycopy(o.recent, 0, recent, 0, recent.size); placeIndex = o.placeIndex; placeCount = o.placeCount; sink = o.sink
         for (m in volumes.indices) { volumes[m] = o.volumes[m]; pushes[m] = o.pushes[m]; wheres[m] = o.wheres[m]; widths[m] = o.widths[m]; mutes[m] = o.mutes[m] }
         padMode = o.padMode; padPage = o.padPage; padBank = o.padBank
@@ -390,12 +436,14 @@ class VmsInstrument(private val port: SynthPort) {
 
     /** The picture this device shows. */
     val shown: VmsView get() {
+        only?.let { return it }
         val n = placeCount
         val v = view
         if (n <= 1) return v
-        val all = VmsView.values()
-        if (n >= all.size) return if (placeIndex < all.size) all[placeIndex] else all[(placeIndex - all.size) % MACHINE_VIEWS]
-        if (n > MACHINE_VIEWS) { if (placeIndex >= MACHINE_VIEWS) return if (v == VmsView.SONGS) v else VmsView.MIX; return all[placeIndex] }
+        // (the sampler's pads have no wall of their own: while the cursor is in them, the Songs' wall shows them)
+        val all = WALL_VIEWS
+        if (n >= all.size) return if (placeIndex < all.size) (if (v == VmsView.PADS && all[placeIndex] == VmsView.SONGS) v else all[placeIndex]) else all[(placeIndex - all.size) % MACHINE_VIEWS]
+        if (n > MACHINE_VIEWS) { if (placeIndex >= MACHINE_VIEWS) return if (v == VmsView.SONGS || v == VmsView.PADS) v else VmsView.MIX; return all[placeIndex] }
         val lo: Int; val hi: Int
         if (n == MACHINE_VIEWS) { lo = placeIndex; hi = lo + 1 }
         else { val g = GROUPS[n - 2]; lo = g[placeIndex]; hi = if (placeIndex + 1 < n) g[placeIndex + 1] else MACHINE_VIEWS }
@@ -427,7 +475,7 @@ class VmsInstrument(private val port: SynthPort) {
     private fun remember(op: Int, a: Int, b: Int) {
         val key: Long = when (op) {
             VmsOp.SHOW, VmsOp.FOCUS, VmsOp.PLAY, VmsOp.UNDO, VmsOp.REDO, VmsOp.NOTE_OFF, VmsOp.NOTE_BACK, VmsOp.CLEAR_RELEASE,
-            VmsOp.HOLD, VmsOp.CLEAR_HOLD, VmsOp.MUTE, VmsOp.SLOT, VmsOp.MACHINE_MUTE, VmsOp.PAD -> return
+            VmsOp.HOLD, VmsOp.CLEAR_HOLD, VmsOp.MUTE, VmsOp.SLOT, VmsOp.MACHINE_MUTE, VmsOp.PAD, VmsOp.SAMPLE_HIT, VmsOp.SAMPLE_OFF, VmsOp.SAMPLE_REC, VmsOp.SAMPLE_EDIT -> return
             // (a song that goes back to how it was loaded is an edit when it does, on the bar line: [songSettle])
             VmsOp.SONG_LOAD, VmsOp.SONG_NEW, VmsOp.SONG_BACK, VmsOp.SONG_BIN -> return
             VmsOp.RECORD -> { if (a == 0) history.close(); return }
@@ -435,11 +483,11 @@ class VmsInstrument(private val port: SynthPort) {
             VmsOp.PRESSURE -> if (clock.recording && clock.playing) VmsHistory.TAKE else return
             // what is played is kept only with Record on while the beat runs (or the first note of a take, which starts it)
             VmsOp.NOTE, VmsOp.MIDI, VmsOp.HIT, VmsOp.VOICE -> if (clock.recording && (op != VmsOp.VOICE || b != 0)) VmsHistory.TAKE else return
-            VmsOp.SET -> { val f = VmsFocus.WALK.getOrNull(a); if (f == null || f == VmsFocus.Grid || f == VmsFocus.Line || f == VmsFocus.Voice || f == VmsFocus.Slot || f == VmsFocus.Lane) return; op * 1000L + a }
+            VmsOp.SET -> { val f = VmsFocus.WALK.getOrNull(a); if (f == null || f == VmsFocus.Grid || f == VmsFocus.Line || f == VmsFocus.Voice || f == VmsFocus.Slot || f == VmsFocus.Lane || f == VmsFocus.Pads) return; op * 1000L + a }
             VmsOp.KEY -> {
                 val k = Key.values().getOrNull(a) ?: return
                 if (k != Key.UP && k != Key.DOWN && k != Key.OK) return
-                if (k == Key.OK && (focus == VmsFocus.Transport || focus == VmsFocus.Record || focus == VmsFocus.Slot || focus == VmsFocus.Voice || focus is VmsFocus.Drum || focus is VmsFocus.Mix)) return
+                if (k == Key.OK && (focus == VmsFocus.Transport || focus == VmsFocus.Record || focus == VmsFocus.Slot || focus == VmsFocus.Voice || focus is VmsFocus.Drum || focus is VmsFocus.Mix || focus == VmsFocus.Pads)) return
                 // a held key is one edit; each new press another
                 if (b == 0) history.close()
                 op * 1000L + WALK_KEY + VmsFocus.WALK.indexOf(focus)
@@ -464,8 +512,9 @@ class VmsInstrument(private val port: SynthPort) {
     private fun performed(op: Int, a: Int, b: Int, x: Double) {
         remember(op, a, b)
         when (op) {
-            VmsOp.SHOW -> VmsView.values().getOrNull(a)?.let { doShow(it) }
-            VmsOp.FOCUS -> VmsFocus.WALK.getOrNull(a)?.let { doFocus(it) }
+            // (opened as one picture alone, the instrument shows no other and the cursor does not leave it)
+            VmsOp.SHOW -> VmsView.values().getOrNull(a)?.let { if (only == null || it == only) doShow(it) }
+            VmsOp.FOCUS -> VmsFocus.WALK.getOrNull(a)?.let { if (only == null || viewOf(it) == only) doFocus(it) }
             VmsOp.SET -> VmsFocus.WALK.getOrNull(a)?.let { doSet(it, x) }
             VmsOp.HOLD -> (VmsFocus.WALK.getOrNull(a) as? VmsFocus.Bass)?.let { bass.hold(it.param, b != 0) }
             VmsOp.PRESS -> VmsFocus.WALK.getOrNull(a)?.let { doPress(it) }
@@ -509,6 +558,18 @@ class VmsInstrument(private val port: SynthPort) {
             VmsOp.SONG_BACK -> if (heard()) songQueue(Turn(songPlace, songId, asLoaded, true)) else songQueued = songPlace
             VmsOp.SONG_BIN -> doSongBin(a and SONG_PLACE, songIdOf(a, b))
             VmsOp.PRESSURE -> bass.pressure(x)
+            // (the device that is heard plays it; the others see it struck)
+            // A press may be one to record: always (Rec held), or if the pad is empty. Whether it is empty is for each
+            // device to say of its own pads; the one that is heard has them all, and it is the one that records.
+            VmsOp.SAMPLE_HIT -> if (a in 0 until SAMPLER_PADS) {
+                padCell = a
+                if (b and HIT_REC != 0 || (b and HIT_REC_IF_EMPTY != 0 && !sampler.pads[a].full)) sampler.recStart(a, b shr HIT_LAG_SHIFT, heard())
+                else if (heard()) sampler.hit(a, b and 0x7F) else sampler.heard(a, b and 0x7F)
+            }
+            VmsOp.SAMPLE_OFF -> if (sampler.recPad == a) sampler.recStop(b) else sampler.off(a)
+            // (recorded by the device that asked, with its own microphone, when it says so: a phone. Else by the one that is heard.)
+            VmsOp.SAMPLE_REC -> if (b and 1 != 0) { if (a in 0 until SAMPLER_PADS) { padCell = a; sampler.recStart(a, (b and REC_OWN.inv()) shr 1, if (b and REC_OWN != 0) recOwn else heard()) } } else sampler.recStop((b and REC_OWN.inv()) shr 1)
+            VmsOp.SAMPLE_EDIT -> { val pad = a and 0xFF; if (pad in 0 until SAMPLER_PADS) { padCell = pad; if (heard()) sampler.edit(pad, a shr 8 and 0x7F, b) } }
             VmsOp.LINE_STEP -> doLineStep(a, b and 0x7F, b shr 8)
             VmsOp.LINE_PITCH -> doLinePitch(a, b > 0)
             VmsOp.CLEAR -> when (VmsMachine.values().getOrNull(a)) {
@@ -732,6 +793,40 @@ class VmsInstrument(private val port: SynthPort) {
      */
     fun hit(v: DrumVoice, velocity: Int) = act(VmsOp.HIT, v.ordinal, velocity.coerceIn(1, 127))
 
+    /** The sampler's pad [pad] (0-15) struck with a MIDI [velocity]; the cursor goes to it. */
+    fun sampleHit(pad: Int, velocity: Int) { if (pad in 0 until SAMPLER_PADS) act(VmsOp.SAMPLE_HIT, pad, velocity.coerceIn(1, 127)) }
+    /**
+     * The sampler's pad [pad] is held to record ([on]), or let go: what the room sounds like in between is the pad's
+     * new sound (owner, 2026-12-20: it records only while something is held). [lagMs]: how long ago the hand moved.
+     */
+    fun sampleRec(pad: Int, on: Boolean, lagMs: Int = 0, own: Boolean = false) {
+        if (pad !in 0 until SAMPLER_PADS) return
+        // [own]: this device records it with its own microphone (a phone held to the mouth); the others only show it
+        recOwn = own
+        try { act(VmsOp.SAMPLE_REC, pad, (lagMs.coerceIn(0, 800) shl 1) or flag(on) or (if (own) REC_OWN else 0)) } finally { recOwn = false }
+    }
+    private var recOwn = false
+    /** A pad (the cursor's) on the tape machine: [what] of [io.github.bogdanr.polyorama.core.sampler.SamplerEngine.Edit], moved by [delta]. */
+    fun sampleEdit(what: Int, delta: Int = 0, pad: Int = padCell) { if (pad in 0 until SAMPLER_PADS) act(VmsOp.SAMPLE_EDIT, pad or (what shl 8), delta.coerceIn(-32767, 32767)) }
+
+    /**
+     * The tape machine is open: the sampler's pads are on show and the pad controller's pads are on their second bank
+     * ("cut", as a drum's second bank is "write"). The cursor's pad is the one on the machine.
+     */
+    val deckOpen: Boolean get() = view == VmsView.PADS && padBank == 1 && (only == VmsView.PADS || padMode == VmsSurfaceTarget.SAMPLER_MODE)
+
+    /** The sampler's pad let go: ends a sound that is held or goes round. */
+    fun sampleOff(pad: Int, lagMs: Int = 0) { if (pad in 0 until SAMPLER_PADS) act(VmsOp.SAMPLE_OFF, pad, lagMs.coerceIn(0, 800)) }
+
+    /**
+     * The sampler's pad pressed by something that can also be let go (a pad controller, a gamepad's button): a pad that
+     * holds a sound is struck; an empty one is recorded onto for as long as it is held, and so is any pad with [record]
+     * (Rec held). [sampleOff] is the let-go of both. [lagMs]: how long ago the hand moved.
+     */
+    fun samplePress(pad: Int, velocity: Int, record: Boolean = false, lagMs: Int = 0) {
+        if (pad in 0 until SAMPLER_PADS) act(VmsOp.SAMPLE_HIT, pad, velocity.coerceIn(1, 127) or (if (record) HIT_REC else HIT_REC_IF_EMPTY) or (lagMs.coerceIn(0, 800) shl HIT_LAG_SHIFT))
+    }
+
     /**
      * What the undo history keeps, and the saved session's core: tempo, swing, both machines' settings and every slot,
      * and of the mix each machine's volume, where it sounds and how wide. Not the cursor, what is on show, what is
@@ -782,7 +877,7 @@ class VmsInstrument(private val port: SynthPort) {
     private fun doShow(v: VmsView) {
         view = v; looked(v)
         // (a picture with nothing for the cursor, the Songs: the cursor waits on the rail)
-        if (viewOf(focus) != null && !lives(focus, v)) focus = when (v) { VmsView.PATTERN -> VmsFocus.Grid; VmsView.LINE -> VmsFocus.Line; else -> v.handles.firstOrNull()?.first ?: VmsFocus.Transport }
+        if (viewOf(focus) != null && !lives(focus, v)) focus = when (v) { VmsView.PATTERN -> VmsFocus.Grid; VmsView.LINE -> VmsFocus.Line; VmsView.PADS -> VmsFocus.Pads; else -> v.handles.firstOrNull()?.first ?: VmsFocus.Transport }
         rewatch()
     }
 
@@ -804,6 +899,7 @@ class VmsInstrument(private val port: SynthPort) {
         is VmsFocus.Bass -> VmsView.values()[VmsView.SOURCE.ordinal + f.param.ordinal / 4]
         VmsFocus.Line, VmsFocus.Lane -> VmsView.LINE
         is VmsFocus.Mix -> VmsView.MIX
+        VmsFocus.Pads -> VmsView.PADS
     }
 
     // ---- handles ---------------------------------------------------------------------------------
@@ -819,6 +915,7 @@ class VmsInstrument(private val port: SynthPort) {
         VmsFocus.Grid -> gridStep.coerceAtLeast(0) / (DrumPattern.STEPS - 1.0)
         VmsFocus.Line -> lineStep / (BassPattern.STEPS - 1.0)
         VmsFocus.Lane -> 0.0
+        VmsFocus.Pads -> padCell / (SAMPLER_PADS - 1.0)
         is VmsFocus.Mix -> f.machine.ordinal.let { m ->
             when (f.param) {
                 // the knob with two halves: turned down it stands on the left, pushed on the right, else in the middle of its rest
@@ -843,6 +940,7 @@ class VmsInstrument(private val port: SynthPort) {
             VmsFocus.Grid -> gridStep = Math.round(norm.coerceIn(-1.0 / (DrumPattern.STEPS - 1), 1.0) * (DrumPattern.STEPS - 1)).toInt()
             VmsFocus.Line -> lineTo(Math.round(norm.coerceIn(0.0, 1.0) * (BassPattern.STEPS - 1)).toInt())
             VmsFocus.Lane -> Unit
+            VmsFocus.Pads -> padCell = Math.round(norm.coerceIn(0.0, 1.0) * (SAMPLER_PADS - 1)).toInt()
             is VmsFocus.Mix -> doMix(f, norm)
         }
     }
@@ -887,6 +985,7 @@ class VmsInstrument(private val port: SynthPort) {
         VmsFocus.Tempo, VmsFocus.Transport, VmsFocus.Record -> "${clock.bpm.toInt()}"
         VmsFocus.Swing -> clock.swingText
         VmsFocus.Slot -> "${slotCell % DrumEngine.SLOTS + 1}"
+        VmsFocus.Pads -> sampler.pads[padCell].name.ifEmpty { "${padCell + 1}" }
         VmsFocus.Voice -> drums.voice.label
         VmsFocus.Grid -> if (gridStep < 0) (if (gridAccent) ACCENT_LABEL else drums.voice.label) else "${gridStep + 1}"
         VmsFocus.Line -> "${lineStep + 1}"
@@ -1407,6 +1506,9 @@ class VmsInstrument(private val port: SynthPort) {
         if (queued >= 0 && turning == null && songs != null && heard()) { doSongLoad(queued, 0); if (turning == null && songQueued == queued) songUnqueue() }
         val until = auditionUntil
         if (until != 0L && port.nowMs() >= until) { auditionUntil = 0; if (synchronized(held) { held.isEmpty() }) bass.noteOff() }
+        val keyed = padKeyUntil
+        if (keyed != 0L && port.nowMs() >= keyed) { padKeyUntil = 0; sampler.off(padCell) }
+        if (deckOpen && heard()) { sampler.deck(padCell); sampler.deckTick() } else if (sampler.deckPad >= 0) sampler.deck(-1)
         val c = clearing
         if (c != NOTHING) {
             val t = uptime()
@@ -1416,14 +1518,14 @@ class VmsInstrument(private val port: SynthPort) {
     }
 
     /** The instrument leaves the engine, which may go on for something else: its buses are the engine's own again. */
-    fun leave() { silence(); busesSent = ""; port.send(busVolumes(1.0, 1.0)) }
+    fun leave() { silence(); busesSent = ""; port.send(io.github.bogdanr.polyorama.core.sampler.SamplerVoice.busLevel(1f)); port.send(busVolumes(1.0, 1.0)) }
 
     /** The message that sets the volumes of the instrument's buses: the drums' two (the kit's, and the looked-at voice's) at [drums], the bass's at [bass]. */
     private fun busVolumes(drums: Double, bass: Double) =
         "y${DrumVoice.BUS}V${volumeText(drums)}Zy${BassVoice.BUS}V${volumeText(bass)}Zy${DrumVoice.FOCUS_BUS}V${volumeText(drums)}Z"
 
     /** Everything stops sounding; the beat stops. */
-    fun silence() { clock.stop(); bass.silence(); drums.silence(); synchronized(held) { held.clear() }; auditionUntil = 0 }
+    fun silence() { clock.stop(); bass.silence(); drums.silence(); sampler.silence(); synchronized(held) { held.clear() }; auditionUntil = 0 }
 
     // ---- the remote ------------------------------------------------------------------------------
 
@@ -1446,6 +1548,9 @@ class VmsInstrument(private val port: SynthPort) {
                 // (one place before the first step is the voice's name)
                 if (f == VmsFocus.Grid && gridStep + d in -1 until DrumPattern.STEPS) { gridStep += d; return }
                 if (f == VmsFocus.Slot && slotCell + d in 0 until SLOT_CELLS) { slotCell += d; return }
+                // (the pads are a page of four by four: Left and Right stay in the row, and leave the page at its ends)
+                if (f == VmsFocus.Pads && (padCell % 4) + d in 0..3) { padCell += d; return }
+                if (only != null) return
                 if (f == VmsFocus.Line && lineStep + d in 0 until BassPattern.STEPS) { lineTo(lineStep + d); return }
                 var i = VmsFocus.WALK.indexOf(f) + d
                 val targets = laneTargets()
@@ -1454,6 +1559,7 @@ class VmsInstrument(private val port: SynthPort) {
                 val to = VmsFocus.WALK[i]
                 if (to == VmsFocus.Grid) gridStep = if (d > 0) 0 else DrumPattern.STEPS - 1
                 if (to == VmsFocus.Slot) slotCell = if (d > 0) 0 else SLOT_CELLS - 1
+                if (to == VmsFocus.Pads) padCell = (padCell / 4) * 4 + if (d > 0) 0 else 3
                 if (to == VmsFocus.Line) lineTo(if (d > 0) 0 else BassPattern.STEPS - 1)
                 if (to == VmsFocus.Lane && laneTarget !in targets) laneTarget = targets[0]
                 focus = to; turnTo(to)                  // walking, every handle is met in its own picture
@@ -1461,6 +1567,8 @@ class VmsInstrument(private val port: SynthPort) {
             Key.UP, Key.DOWN -> {
                 val up = if (k == Key.UP) 1 else -1
                 when (f) {
+                    // (past the page's top or foot is the kit before or the next one: the device that is heard has them)
+                    VmsFocus.Pads -> { val to = padCell - up * 4; if (to in 0 until SAMPLER_PADS) padCell = to else if (repeat == 0 && heard()) sampler.stepKit(-up) }
                     VmsFocus.Transport, VmsFocus.Record, VmsFocus.Tempo, VmsFocus.Slot -> clock.tempo(clock.bpm + up * if (repeat > 6) 5 else 1)
                     VmsFocus.Swing -> clock.swing(clock.swing + up * if (repeat > 6) 0.02 else 0.01)
                     VmsFocus.Voice, VmsFocus.Grid -> {
@@ -1523,6 +1631,8 @@ class VmsInstrument(private val port: SynthPort) {
                     }
                 }
                 VmsFocus.Record -> if (repeat == 0) doRecord(!clock.recording)
+                // (a key has no let-go to be told of: a sound that is held or goes round is played for a moment)
+                VmsFocus.Pads -> if (repeat == 0) { if (heard()) sampler.hit(padCell, 100) else sampler.heard(padCell, 100); padKeyUntil = port.nowMs() + AUDITION_MS }
                 VmsFocus.Voice, is VmsFocus.Drum -> if (repeat == 0) { cue(); drums.play(drums.voice) }
                 VmsFocus.Grid -> if (repeat == 0) {
                     if (gridAccent) { if (gridStep < 0) drums.toggleAccents() else drums.toggleAccent(gridStep) }
@@ -1569,6 +1679,8 @@ class VmsInstrument(private val port: SynthPort) {
 
     private fun doMidi(status: Int, d1: Int, d2: Int, chromatic: Boolean = false) {
         val on = status and 0xF0 == 0x90 && d2 > 0
+        // the sampler's picture: sixteen notes from C2 are its pads, and so on up
+        if (view == VmsView.PADS) { val pad = padOfNote(d1 - 36); if (on) { padCell = pad; if (heard()) sampler.hit(pad, d2) else sampler.heard(pad, d2) } else sampler.off(pad); return }
         if (played() == VmsMachine.DRUMS) {
             if (on) drumOf(d1, chromatic)?.let { v -> drums.select(v); cue(); drums.play(v, velocity = d2) }
             return
@@ -1609,6 +1721,11 @@ class VmsInstrument(private val port: SynthPort) {
         }
         o.writeByte(off)
         o.writeByte(padMode + 1); o.writeByte(padPage); o.writeByte(padBank)
+        // the sampler: the cursor's pad, and two pads' creatures with each state, in turn
+        // (what is on the pads is told by one number, so a change of it is a change of the state; the creatures
+        // themselves go only with a state that is sent, [spare] given, so the same state is the same bytes)
+        o.writeByte(padCell); o.writeInt(sampler.revision)
+        if (spare >= 0) { o.writeByte(SHAPES_A_STATE); repeat(SHAPES_A_STATE) { val k = Math.floorMod(shapeTurn++, SAMPLER_PADS); o.writeByte(k); sampler.saveShape(o, k) } } else o.writeByte(0)
         // The slots that do not play travel one at a time ([spare]), so a device that joins late, or missed a copy, has them all within a few states.
         if (spare in 0 until DrumEngine.SLOTS) { o.writeByte(spare + 1); o.write(drums.slots[spare].bytes()); bass.slots[spare].save(o) } else o.writeByte(0)
     }
@@ -1648,6 +1765,8 @@ class VmsInstrument(private val port: SynthPort) {
         for (m in mutes.indices) mutes[m] = off and (1 shl m) != 0
         mixOut()
         padMode = (i.readUnsignedByte() - 1).coerceIn(-1, PAD_MAX); padPage = i.readUnsignedByte().coerceIn(0, PAD_MAX); padBank = i.readUnsignedByte().coerceIn(0, PAD_MAX)
+        padCell = i.readUnsignedByte().coerceIn(0, SAMPLER_PADS - 1); i.readInt()
+        repeat(i.readUnsignedByte()) { sampler.restoreShape(i, i.readUnsignedByte()) }
         val spare = i.readUnsignedByte() - 1
         if (spare in 0 until DrumEngine.SLOTS) {
             val b = ByteArray(DrumPattern.BYTES); i.readFully(b)
@@ -1706,9 +1825,23 @@ class VmsInstrument(private val port: SynthPort) {
          * [save]'s layout; a device that speaks another one is not followed. 2: slots, swing, per-voice accents (SMC-PAD
          * plan PD3). 3: how hard each drum step is struck (pad layout plan VP5), the Mix and the Songs among the pictures
          * and each machine's place in the mix (VP6), the pad's mode and its knobs' and pads' banks (VP4), how hard a held
-         * bass note is pressed (VP7), which song plays and which waits (VP3).
+         * bass note is pressed (VP7), which song plays and which waits (VP3). 4: the sampler's picture, its cursor and a
+         * pad's creature (plan sampler v1).
          */
-        const val STATE_VERSION = 3
+        const val STATE_VERSION = 4
+        const val SAMPLER_PADS = io.github.bogdanr.polyorama.core.sampler.SamplerEngine.PADS
+        /** How many pads' creatures travel with a state: all sixteen are across in eight. */
+        private const val SHAPES_A_STATE = 2
+        /** [VmsOp.SAMPLE_HIT]'s b beside the velocity: the pad is recorded onto; it is, if it is empty; and from [HIT_LAG_SHIFT] up, how many ms ago. */
+        private const val REC_OWN = 0x1000
+        private const val HIT_REC = 0x100
+        private const val HIT_REC_IF_EMPTY = 0x200
+        private const val HIT_LAG_SHIFT = 10
+        /**
+         * The sampler's pad (0-15, read like a page from the top left) that key or pad [i] plays: sixteen in a square
+         * counted from the bottom left, as a pad controller's pads lie, and round again above them.
+         */
+        fun padOfNote(i: Int): Int { val k = Math.floorMod(i, SAMPLER_PADS); return (3 - k / 4) * 4 + k % 4 }
         /** The highest mode and knob bank a pad can say ([pad]): each travels in a byte of the state. */
         const val PAD_MAX = 100
         /** [VmsOp.SLOT]'s b: an empty slot picked stays empty. */
@@ -1732,9 +1865,11 @@ class VmsInstrument(private val port: SynthPort) {
         private const val WALK_KEY = 100
         /** Until a picture has been looked at: each machine's pattern first, then its sound; the Mix and the Songs last. */
         private val DEFAULT_ORDER = intArrayOf(VmsView.PATTERN.ordinal, VmsView.LINE.ordinal, VmsView.FILTER.ordinal, VmsView.VOICE.ordinal, VmsView.ENVELOPE.ordinal, VmsView.SOURCE.ordinal,
-            VmsView.MIX.ordinal, VmsView.SONGS.ordinal)
+            VmsView.MIX.ordinal, VmsView.SONGS.ordinal, VmsView.PADS.ordinal)
         /** How many pictures are a machine's own: the first ones of [VmsView]. */
         private val MACHINE_VIEWS = VmsView.values().count { it.own != null }
+        /** The pictures that walls are dealt ([shown]), in [VmsView]'s order: all but the sampler's pads. */
+        private val WALL_VIEWS = VmsView.values().filter { it != VmsView.PADS }
         /**
          * How two to five walls share the machines' six pictures (in [VmsView]'s order: the drums' Voice and Pattern, the
          * bass's Source, Envelope, Filter and Pattern): the place of each wall's first picture. Two walls: a machine each.

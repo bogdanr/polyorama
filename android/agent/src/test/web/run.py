@@ -1462,11 +1462,11 @@ def help_tests(c, base, shots=None):
               and texts('.helpsheet .helppad')[1] == UP and 'pad_r_' not in ' '.join(texts('.helpsheet')), texts('.helpsheet .helppad'))
         check(f'{tag}: the remote: one sheet, no second knob bank', len(texts('.helpsheet')) == 1 and not c.eval("document.querySelector('.helpsheet .helpknob2')"))
         c.open(base + '/#/library/help?topic=vms', w, h)
-        # four modes (Drums, Bass, Session, Songs), each played and after PAD BANK
-        check(f'{tag}: VMS-1: both lessons, every mode\'s sheet in both of the pads\' banks', c.wait_for("document.querySelectorAll('.helplesson').length === 2 && document.querySelectorAll('.helpsheet').length === 8", 10),
+        # five modes (Drums, Bass, Session, Songs, Sampler), each played and after PAD BANK (the sampler's: its tape machine)
+        check(f'{tag}: VMS-1: both lessons, every mode\'s sheet in both of the pads\' banks', c.wait_for("document.querySelectorAll('.helplesson').length === 2 && document.querySelectorAll('.helpsheet').length === 10", 10),
               (len(texts('.helplesson')), len(texts('.helpsheet'))))
         heads = texts('.helpsheet h3')
-        check(f'{tag}: PAD BANK\'s sheets say so after their mode', len(heads) == 8 and heads[0] == 'Drums' and heads[1] == 'Drums · after PAD BANK' and heads[3] == 'Bass · after PAD BANK', heads)
+        check(f'{tag}: PAD BANK\'s sheets say so after their mode', len(heads) == 10 and heads[8] == 'Sampler' and heads[9] == 'Sampler · after PAD BANK' and heads[0] == 'Drums' and heads[1] == 'Drums · after PAD BANK' and heads[3] == 'Bass · after PAD BANK', heads)
         bass = c.eval("[...document.querySelectorAll('.helpsheet')][2].querySelector('.helpknobs').textContent.replace(/\\s+/g, ' ').trim()")
         check(f'{tag}: a knob is named for both knob banks (Bass: K7 Cutoff, Octave after KNOB BANK; K1 Volume in both)', 'K7 Cutoff Octave' in bass and 'K1 Volume' in bass and 'after KNOB BANK' in bass and 'vms_' not in bass and 'pad_' not in bass, bass)
         check(f'{tag}: the second bank\'s names are amber, a knob that is nothing stays faint', c.eval("getComputedStyle(document.querySelector('.helpsheet .helpknob2')).color") == 'rgb(255, 181, 74)'
@@ -1481,7 +1481,7 @@ def help_tests(c, base, shots=None):
         check(f'{tag}: Start the lesson on the wall opens VMS-1 there and starts it', len(sent) == 1 and 'id=vms_first_beat' in sent[0] and 'open=1' in sent[0], (sent, got))
         c.open(base + '/#/library/help?topic=synth', w, h)
         # Keys and Session have another sheet after PAD BANK (the function layer, patterns 5 to 8)
-        check(f'{tag}: the synth: its lesson (pad only), four modes, two with a second sheet', c.wait_for("document.querySelectorAll('.helpsheet').length === 6 && document.querySelectorAll('.helpsheet[data-bank=\"1\"]').length === 2 && !!document.querySelector('[data-lesson=synth_first_song]')", 10)
+        check(f'{tag}: the synth: its lesson (pad only), four modes, two with a second sheet', c.wait_for("document.querySelectorAll('.helpsheet').length === 6 && document.querySelectorAll('.helpsheet[data-bank=\"1\"]').length === 2 && !!document.querySelector('[data-lesson=synth_first_song]')", 25)
               and not c.eval("document.querySelector('[data-lesson=synth_first_song] .filterchip')"))
     c.open(base + '/#/library/instruments', 1440, 900)
     check('the synth\'s door links to its page', c.wait_for("document.querySelector('.helplink')?.getAttribute('href') === '#/library/help?topic=synth'", 8))

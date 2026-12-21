@@ -71,6 +71,8 @@ object VmsHost : VmsFeed {
         override fun tapsRead(stage: Int, dst: FloatArray, frames: Int, end: LongArray) = Synth.tapsRead(stage, dst, frames, end)
         override fun tapsSelect(bus: Int) { Synth.tapsSelect(bus) }
         override val sampleRate get() = Synth.stats().sampleRate
+        override fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopEnd: Int) = Synth.loadSample(pcm, frames, channels, rate, 0, loopEnd)
+        override fun unloadSample(preset: Int) { Synth.unloadSample(preset) }
     }
     @Volatile override var vms = VmsInstrument(port)
         private set
@@ -101,6 +103,8 @@ object VmsHost : VmsFeed {
      * when the instrument stops, so what is still to be written then is written by the wall that was heard only.
      */
     @Volatile private var heardHere = true
+    /** The picture the instrument is opened as alone (the Sampler's pads), or null: all of VMS-1. */
+    @Volatile private var door: VmsView? = null
 
     private fun sessionFile(): java.io.File? = ctx?.let { java.io.File(java.io.File(it.filesDir, "vms"), "session.json") }
 
@@ -139,9 +143,12 @@ object VmsHost : VmsFeed {
     }
 
     /** The launcher, on every change of what the room runs: [on] = VMS-1 is what runs. Leaving it stops the sound at once. */
-    fun live(on: Boolean) {
+    fun live(on: Boolean, sampler: Boolean = false) {
         val was = live
         live = on
+        // (the Sampler is this instrument with its pads alone; VMS-1 is all of it)
+        door = if (on && sampler) VmsView.PADS else null
+        if (vms.only != door) vms.alone(door)
         if (!on && was != false) stop()
     }
 
@@ -266,6 +273,8 @@ object VmsHost : VmsFeed {
         // a new instrument for the started synth (its rate is known now), with everything made so far
         val old = vms
         vms = VmsInstrument(port).also { it.adopt(old); it.init(); if (!loaded) { loaded = true; openSongs(it) } }
+        // (the sampler's kit: read once, then carried from instrument to instrument; a fresh engine gets its samples in init)
+        ctx?.let { c -> try { val s = SamplerHost.open(c); if (vms.sampler.store == null) vms.sampler.open(s) } catch (t: Throwable) { android.util.Log.e("vms", "sampler", t) } }
         connect()
         VmsSongsHost.started()
         running = true
@@ -273,6 +282,8 @@ object VmsHost : VmsFeed {
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (e: Throwable) { /* then at the usual priority */ }
             while (running) {
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
+                // the sampler's microphone: open only while its pads are on show on the wall that is heard
+                try { if (vms.sampler.mic == null) vms.sampler.mic = SamplerRec; SamplerRec.tick(heardHere && !testing && vms.view == VmsView.PADS) } catch (t: Throwable) { android.util.Log.e("vms", "mic", t) }
                 try { greet(); link?.tick() } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
                 try { if (!testing) autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
                 try { if (!testing) VmsSongsHost.tick(heardWall(), walls) } catch (t: Throwable) { android.util.Log.e("vms", "songs", t) }
@@ -288,6 +299,7 @@ object VmsHost : VmsFeed {
         try { if (!testing) autosave.tick(vms, force = true) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
         try { VmsSongsHost.stopped(heardWall()) } catch (t: Throwable) { android.util.Log.e("vms", "songs", t) }
         unplaceSound()
+        try { SamplerRec.tick(false) } catch (t: Throwable) { android.util.Log.e("vms", "mic", t) }
         vms.leave()
         link?.vms = null; link = null
         socket?.close(); socket = null
@@ -546,6 +558,21 @@ object VmsHost : VmsFeed {
         if (!running && (live != false || testing)) start()
         return if (running) vms.step() else vms.let { VmsMoment(it.bass.moment(), it.drums.moment(), -1.0) }
     }
+
+    /**
+     * A gamepad's red circle while the sampler's pads are on show (plan sampler v1): held, it records onto the
+     * cursor's pad if that is empty; let go, the take is the pad's sound. False = not the sampler's to take.
+     */
+    fun samplerCircle(down: Boolean, repeat: Int): Boolean {
+        if (!running || vms.view != VmsView.PADS) return false
+        val cell = vms.padCell
+        // (a pad that holds a sound is struck; an empty one is recorded onto while the circle is held)
+        if (down) { if (repeat == 0) { circlePad = cell; vms.samplePress(cell, 100, lagMs = GAMEPAD_LAG_MS) } }
+        else if (circlePad >= 0) { vms.sampleOff(circlePad, GAMEPAD_LAG_MS); circlePad = -1 }
+        return true
+    }
+    private const val GAMEPAD_LAG_MS = 15
+    private var circlePad = -1
 
     /** A key of the remote while the instrument is up. */
     fun key(k: Key, repeat: Int) { if (running) vms.key(k, repeat) }

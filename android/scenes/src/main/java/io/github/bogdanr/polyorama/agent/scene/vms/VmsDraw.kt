@@ -44,7 +44,9 @@ class VmsDraw : SceneDraw {
         val tall = h > w
         val fw = if (tall) Design.H else Design.W
         val fh = if (tall) Design.W else Design.H
-        val top = if (tall) RAIL + LINE2 else RAIL
+        // opened as one picture alone (the Sampler): no rail, the picture has the wall
+        val alone = vms.only != null
+        val top = if (alone) Design.SAFE * 0.5f else if (tall) RAIL + LINE2 else RAIL
         // a pad playing VMS-1 here (SMC-PAD plan PD4): the picture leaves it a strip at its foot, and goes quiet under its cheat sheet
         val pad = feed.pad()
         hud.strings = feed::string; hud.words = feed::word
@@ -58,7 +60,7 @@ class VmsDraw : SceneDraw {
         // the rail (the machines and their slots, the transport, the machine's pictures) is the picture's own: its words come with the picture's
         // (the pad's instructions take the rail's place too: the whole wall is theirs)
         val how = pad != null && hud.sheet > 0f
-        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, ph, VmsMetrics.WALL, TRANSPORT_X, if (how) Float.NaN else LINE - 10f - top, tall,
+        picture.draw(vms, now, w, h, fw, fh, 0f, top, fw, ph, VmsMetrics.WALL, TRANSPORT_X, if (how || alone) Float.NaN else LINE - 10f - top, tall,
             dim = hud.dim, overlay = if (pad == null && lesson == null) null else { c ->
                 if (pad != null) hud.draw(c, pad, fw, ph + band, ph + band, cursorHere = vms.cursor != null, above = top - VmsPadHud.SHEET_TOP)
                 if (lesson != null) card.draw(c, lesson, fw, ph + band, picture, vms, pad, ph + band, t)

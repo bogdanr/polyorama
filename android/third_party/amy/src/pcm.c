@@ -919,8 +919,9 @@ int16_t * pcm_load(uint16_t preset_number, uint32_t length, uint32_t samplerate,
         fprintf(stderr, "No RAM left for sample load\n");
         return NULL; // no ram for sample
     }
+    // HY300 PATCH: the new preset joins the list only once it is whole (below), so a loader on another
+    // thread than the renderer never shows it a half-made entry.
     new_preset_pointer->next = memorypcm_ll_start;
-    memorypcm_ll_start = new_preset_pointer;
     new_preset_pointer->preset_number = preset_number;
     memorypcm_preset_t *memory_preset = (memorypcm_preset_t *)(((uint8_t *)new_preset_pointer) + sizeof(memorypcm_ll_t));
     memory_preset->samplerate = samplerate;
@@ -940,6 +941,7 @@ int16_t * pcm_load(uint16_t preset_number, uint32_t length, uint32_t samplerate,
         memory_preset->loopend = loopend;
     }
     new_preset_pointer->preset = memory_preset;
+    __atomic_store_n(&memorypcm_ll_start, new_preset_pointer, __ATOMIC_RELEASE);  // HY300 PATCH: linked last.
     return memory_preset->sample_ram;
 }
 
