@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class PadTargets(private val svc: AgentService) {
     val targets = SurfaceTargets { _ -> RemoteSurfaceTarget(PadRemote(svc)) { System.currentTimeMillis() } }
+    /** The room's volume for VMS-1's K1 in Session and Songs: the remote's own way to it. */
+    private val room by lazy { PadRemote(svc) }
 
     init {
         // PD5: the Experimental synth's surface, one per device (its held notes, octaves and the source it plays as)
@@ -40,7 +42,7 @@ class PadTargets(private val svc: AgentService) {
         targets.perDevice(SurfaceTargets.Front.VMS) { _ ->
             io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget({
                 io.github.bogdanr.polyorama.agent.vms.VmsHost.let { if (it.active) it.vms else null }
-            }, { io.github.bogdanr.polyorama.agent.vms.VmsHost.speakers() }) { System.currentTimeMillis() }
+            }, { io.github.bogdanr.polyorama.agent.vms.VmsHost.speakers() }, { room.volume() }, { room.setVolume(it) }) { System.currentTimeMillis() }
         }
     }
 

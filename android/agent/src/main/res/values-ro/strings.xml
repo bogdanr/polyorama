@@ -3343,6 +3343,13 @@
     <string name="vms_mix_behind">spate</string>
     <string name="vms_mix_left">stânga</string>
     <string name="vms_mix_right">dreapta</string>
+    <string name="vms_mix_front_left">față-stânga</string>
+    <string name="vms_mix_front_right">față-dreapta</string>
+    <string name="vms_mix_behind_left">spate-stânga</string>
+    <string name="vms_mix_behind_right">spate-dreapta</string>
+    <string name="vms_mix_middle">mijloc</string>
+    <string name="vms_mix_spot">un punct</string>
+    <string name="vms_mix_around">de jur împrejur</string>
     <string name="vms_songs_page">Melodii VMS-1</string>
     <string name="vms_songs_sub">Fiecare pad din modul Melodii al padului e o melodie, cu tempoul ei. O copie își păstrează culoarea.</string>
     <string name="vms_songs_first">Padurile 1–16</string>
@@ -3375,6 +3382,7 @@
     <string name="pad_v_accent">Accent</string>
     <string name="pad_v_loudness">Tărie</string>
     <string name="pad_v_volume">Volum</string>
+    <string name="pad_v_room_volume">Volumul camerei</string>
     <string name="pad_v_where">Unde</string>
     <string name="pad_v_width">Cât de larg</string>
     <string name="pad_v_muted">Oprit · atinge-l din nou ca să revină</string>
@@ -3404,7 +3412,7 @@
     <string name="pad_v_hint_drum_steps">Atingi un pas: se aprinde cât de tare lovești · ții, K2: tăria</string>
     <string name="pad_v_hint_bass_keys">Două pad-uri ținute alunecă · KNOB BANK: anvelopa (A D S R)</string>
     <string name="pad_v_hint_bass_keys_b">Stânga jos: octava · sus: ritmurile de bas · KNOB BANK: A D S R</string>
-    <string name="pad_v_hint_bass_steps">Atingi: o notă · ții: K1 înălțime, K2 accent, alt pad leagă</string>
+    <string name="pad_v_hint_bass_steps">Atingi: o notă · ții: K3 înălțime, K2 accent, alt pad leagă</string>
     <string name="pad_v_hint_bass_steps_b">Jos: nota pașilor noi · sus: ritmurile de bas</string>
     <string name="pad_v_hint_session">Un rând pe instrument · atingi: pornește la măsură · iar: mut</string>
     <string name="pad_v_hint_session_b">Ritmurile 5-8 · Rec ținut și o atingere golește un ritm</string>
@@ -3528,10 +3536,10 @@
     <string name="tut_vms_listen">Apasă Play: ritmul tău și linia ta de bas</string>
     <string name="tut_vms_listen_try">Încearcă: Play, în dreapta padurilor</string>
     <string name="tut_vms_cutoff">Apasă ▲ pe Cutoff încercuit: mai strălucitor</string>
-    <string name="tut_vms_cutoff_pad">Rotește K5: filtrul, mai strălucitor sau mai întunecat</string>
+    <string name="tut_vms_cutoff_pad">Rotește K7: filtrul, mai strălucitor sau mai întunecat</string>
     <string name="tut_vms_cutoff_phone">Trage mânerul Cutoff</string>
     <string name="tut_vms_cutoff_try">Încearcă: ▲</string>
-    <string name="tut_vms_cutoff_try_pad">Încearcă: K5. Dacă KNOB BANK e aprins, apasă-l întâi</string>
+    <string name="tut_vms_cutoff_try_pad">Încearcă: K7. Dacă KNOB BANK e aprins, apasă-l întâi</string>
     <string name="tut_vms_stop">Apasă OK pe ▶ încercuit ca să oprești</string>
     <string name="tut_vms_stop_pad">Apasă Stop</string>
     <string name="tut_vms_stop_phone">Atinge ▶ ca să oprești</string>
@@ -3591,8 +3599,8 @@
     <string name="tut_synth_mix_mode_try">Încearcă: butonul ></string>
     <string name="tut_synth_mute">Lovește un pad aprins: partea aceea tace</string>
     <string name="tut_synth_mute_try">Încearcă: un pad aprins</string>
-    <string name="tut_synth_knob">Rotește K1: Cutoff-ul părții</string>
-    <string name="tut_synth_knob_try">Încearcă: primul buton rotativ</string>
+    <string name="tut_synth_knob">Rotește K2: Cutoff-ul părții</string>
+    <string name="tut_synth_knob_try">Încearcă: al doilea buton rotativ</string>
     <string name="tut_tip_vms_session">Apasă > până la Sesiune: jam cu ritmuri</string>
     <string name="tut_tip_vms_songs">Apasă > până la Melodii: fiecare pad e o melodie</string>
     <string name="tut_tip_synth_session">Apasă > de două ori: Sesiune, schimbă ritmurile</string>

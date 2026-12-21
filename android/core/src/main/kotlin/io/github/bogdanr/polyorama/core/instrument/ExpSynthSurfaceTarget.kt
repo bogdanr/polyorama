@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  * | Mix     | bottom row select a part, then mute, solo; pad 13 clear solos | the same                                   |
  *
  * Knobs act on the part the pads play (Drums: part 1; else the selected part), by the knobs' own bank (the SMC-PAD's
- * KNOB BANK, never the pads' bank): knob bank 1 Cutoff, Resonance, Attack, Release, Motion depth (LFO), Drive, Delay,
- * Reverb; knob bank 2 Decay, Sustain, Motion speed, Chorus, Feedback, Low EQ, High EQ, Level. Transport: Play = play/stop, Rec = record, Stop = stop; pressed while stopped = undo, held = redo.
+ * KNOB BANK, never the pads' bank): K1 is Level in both; knob bank 1 then Cutoff, Resonance, Attack, Release, Motion
+ * depth (LFO), Drive, Delay; knob bank 2 Reverb, Decay, Sustain, Motion speed, Chorus, Low EQ, High EQ. Transport: Play = play/stop, Rec = record, Stop = stop; pressed while stopped = undo, held = redo.
  *
  * Everything goes through the [Sink], which the agent implements with `InstrumentHub`'s own actions, so a pad on any
  * wall reaches the room's instrument host. Not thread-safe: the hub calls it under its device's lock.
@@ -314,8 +314,9 @@ class ExpSynthSurfaceTarget(private val sink: Sink, private val clock: () -> Lon
         const val BLINK_MS = 250L
 
         val KNOBS: List<List<Parameter>> = listOf(
-            listOf(Parameter.CUTOFF, Parameter.RESONANCE, Parameter.ATTACK, Parameter.RELEASE, Parameter.LFO_DEPTH, Parameter.DRIVE, Parameter.DELAY, Parameter.REVERB),
-            listOf(Parameter.DECAY, Parameter.SUSTAIN, Parameter.LFO_RATE, Parameter.CHORUS, Parameter.FEEDBACK, Parameter.EQ_LOW, Parameter.EQ_HIGH, Parameter.LEVEL),
+            // K1 is the volume in both banks, as everywhere on the pad (owner 2026-12-21); Feedback gave it its place
+            listOf(Parameter.LEVEL, Parameter.CUTOFF, Parameter.RESONANCE, Parameter.ATTACK, Parameter.RELEASE, Parameter.LFO_DEPTH, Parameter.DRIVE, Parameter.DELAY),
+            listOf(Parameter.LEVEL, Parameter.REVERB, Parameter.DECAY, Parameter.SUSTAIN, Parameter.LFO_RATE, Parameter.CHORUS, Parameter.EQ_LOW, Parameter.EQ_HIGH),
         )
         val KNOB_LABELS: Map<Parameter, String> = mapOf(
             Parameter.CUTOFF to "pad_s_cutoff", Parameter.RESONANCE to "instrument_resonance", Parameter.ATTACK to "instrument_attack",

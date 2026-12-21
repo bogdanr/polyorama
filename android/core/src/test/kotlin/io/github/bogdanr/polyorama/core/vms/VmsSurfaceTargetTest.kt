@@ -87,14 +87,14 @@ class VmsSurfaceTargetTest {
 
     /** The knobs as the plan's table lays them out, and the handles every wall rings with their numbers. */
     @Test fun theKnobsOfEveryModeAndBank() {
-        assertEquals(listOf("vms_tune", "vms_decay", "vms_tone", "vms_level", "", "", "", ""), labels(0))
-        assertEquals(listOf("vms_voice", "vms_swing", "vms_tempo", "pad_v_volume", "", "", "", ""), labels(1))
+        assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "vms_decay", "vms_tone", "", "", ""), labels(0))
+        assertEquals(listOf("pad_v_volume", "vms_swing", "vms_tempo", "vms_voice", "", "", "", ""), labels(1))
         to(VmsSurfaceTarget.Mode.BASS)
         // owner 2026-12-20: "I don't have all four ADSR knobs": the envelope is the bass's first four, the filter beside it
-        assertEquals(listOf("vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance", "vms_env_amount", "vms_drive"), labels(0))
-        assertEquals(listOf("", "vms_swing", "vms_tempo", "pad_v_volume", "vms_wave", "vms_sub", "vms_octave", "vms_glide"), labels(1))
+        assertEquals(listOf("pad_v_volume", "vms_drive", "vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance"), labels(0))
+        assertEquals(listOf("pad_v_volume", "vms_swing", "vms_tempo", "vms_env_amount", "vms_wave", "vms_sub", "vms_octave", "vms_glide"), labels(1))
         assertEquals(labels(1), view().knobsOther.map { it.label }, "the view names the other knob bank too")
-        assertEquals(VmsFocus.WALK.indexOf(VmsFocus.bass(BassParam.CUTOFF)), view().knobs[4].handle)
+        assertEquals(VmsFocus.WALK.indexOf(VmsFocus.bass(BassParam.CUTOFF)), view().knobs[6].handle)
         // Session: the two knobs beside a row of pads are that instrument's (7 8 beside the drums' row, 5 6 beside the bass's)
         to(VmsSurfaceTarget.Mode.SESSION)
         assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0))
@@ -106,10 +106,19 @@ class VmsSurfaceTargetTest {
         to(VmsSurfaceTarget.Mode.SONGS)
         assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0), "Songs keeps the mixer under the hand")
         // what every wall needs for its hints, whichever wall holds the pad
-        assertEquals(listOf(BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE, BassParam.CUTOFF, BassParam.RESONANCE, BassParam.ENV_AMOUNT, BassParam.DRIVE).map { VmsFocus.bass(it) },
+        assertEquals(listOf(VmsFocus.mix(VmsMachine.BASS, MixParam.LEVEL)) + listOf(BassParam.DRIVE, BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE, BassParam.CUTOFF, BassParam.RESONANCE).map { VmsFocus.bass(it) },
             VmsSurfaceTarget.handles(VmsSurfaceTarget.Mode.BASS.ordinal, 0))
-        assertEquals(listOf(VmsFocus.Voice, VmsFocus.Swing, VmsFocus.Tempo, VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), null, null, null, null),
+        assertEquals(listOf(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), VmsFocus.Swing, VmsFocus.Tempo, VmsFocus.Voice, null, null, null, null),
             VmsSurfaceTarget.handles(VmsSurfaceTarget.Mode.DRUMS.ordinal, 1))
+        // K1 is the volume in every mode and both knob banks (owner 2026-12-21): the instrument's own, and in Session and Songs the room's, where it is known
+        var room = 40
+        val known = VmsSurfaceTarget({ up }, { 1 }, { room }, { room = it }) { now }
+        for (m in VmsSurfaceTarget.Mode.values()) for (page in 0..1) {
+            val want = if (m.machine != null) "pad_v_volume" else "pad_v_room_volume"
+            assertEquals(want, known.knobs(m.ordinal, page)[VmsSurfaceTarget.VOLUME_KNOB].label, "$m, knob bank ${page + 1}")
+        }
+        known.knob(VmsSurfaceTarget.Mode.SESSION.ordinal, 1, 0, 0.1)
+        assertEquals(50, room, "Session's K1 turns the room's volume")
         assertEquals(List(8) { null }, VmsSurfaceTarget.handles(9, 0))
     }
 
@@ -139,7 +148,7 @@ class VmsSurfaceTargetTest {
         assertEquals(VmsView.VOICE, vms.view, "Drums is played on the voice's picture")
         // the Voice knob (the knobs' second bank, K1) picks a voice without a sound: with Record on a hit would be written
         port.sent.clear()
-        turn(0, 60, 60 - 2 * Surface.STEP_UNITS, bank = 1)
+        turn(3, 60, 60 - 2 * Surface.STEP_UNITS, bank = 1)
         assertEquals(DrumVoice.LOW_TOM, vms.drums.voice)
         assertTrue(port.all("i44l").none { !it.second.endsWith("l0Z") }, "picked silently")
     }
@@ -176,7 +185,7 @@ class VmsSurfaceTargetTest {
         turn(1, 60, 75); assertEquals(100, p.level(DrumVoice.KICK, 0))
         lift(stepPad(0), bank = 1)
         assertEquals(100, p.level(DrumVoice.KICK, 0), "the release leaves it")
-        assertEquals("vms_decay", view().knobs[1].label, "K2 is the voice's Decay again")
+        assertEquals("vms_level", view().knobs[1].label, "K2 is the voice's Level again")
         // the steps are the picked voice's
         vms.voice(DrumVoice.SNARE)
         assertEquals(SurfaceView.Level.OFF, view().pads[stepPad(0)].level)
@@ -236,13 +245,13 @@ class VmsSurfaceTargetTest {
         assertEquals(VmsSurfaceTarget.JOIN, view().pads[stepPad(5)].color, "a joined step shows violet")
         // a step held: K1 its pitch, K2 its accent, and the release leaves it
         hit(stepPad(8), bank = 1)
-        assertEquals("pad_v_pitch", view().knobs[0].label); assertEquals("pad_v_accent", view().knobs[1].label)
-        turn(0, 64, 64 + 2 * VmsSurfaceTarget.PITCH_UNITS)
+        assertEquals("pad_v_pitch", view().knobs[2].label); assertEquals("pad_v_accent", view().knobs[1].label)
+        turn(2, 64, 64 + 2 * VmsSurfaceTarget.PITCH_UNITS)
         assertEquals(40, b.note(8), "two notes up the scale: C2 -> D2 -> E2")
         turn(1, 64, 64 + Surface.STEP_UNITS)
         assertEquals(BassPattern.ACCENT, b.kind(8))
         lift(stepPad(8), bank = 1)
-        assertEquals(BassPattern.ACCENT, b.kind(8)); assertEquals("vms_attack", view().knobs[0].label, "K1 is the envelope's Attack again")
+        assertEquals(BassPattern.ACCENT, b.kind(8)); assertEquals("vms_attack", view().knobs[2].label, "K3 is the envelope's Attack again"); assertEquals("pad_v_volume", view().knobs[0].label, "K1 stayed the volume")
         // a tap on a step that has a note takes it away; the next new step takes that note
         tap(stepPad(8), bank = 1)
         assertEquals(BassPattern.OFF, b.kind(8))
@@ -320,16 +329,16 @@ class VmsSurfaceTargetTest {
     @Test fun knobsReachBothEndsAndShowTheirHandle() {
         to(VmsSurfaceTarget.Mode.BASS)
         // Cutoff (K5): up to 127 is the top, down to 0 the bottom, whatever it started at
-        turn(4, 70, 127)
+        turn(6, 70, 127)
         assertEquals(1.0, vms.bass.settings.norm(BassParam.CUTOFF), 1e-9)
         assertEquals(VmsFocus.bass(BassParam.CUTOFF), vms.focus, "the cursor is on the knob's handle")
         assertEquals(VmsView.FILTER, vms.view, "so its picture is on show")
-        turn(4, 127, 0)
+        turn(6, 127, 0)
         assertEquals(0.0, vms.bass.settings.norm(BassParam.CUTOFF), 1e-9)
-        assertEquals("vms_cutoff", view().knobs[4].label); assertEquals("60 Hz", view().knobs[4].text)
+        assertEquals("vms_cutoff", view().knobs[6].label); assertEquals("60 Hz", view().knobs[6].text)
         // the envelope on K1-K4
         val before = BassParam.values().associateWith { vms.bass.settings[it] }
-        turn(0, 20, 60); turn(1, 60, 90); turn(2, 60, 30); turn(3, 20, 80)
+        turn(2, 20, 60); turn(3, 60, 90); turn(4, 60, 30); turn(5, 20, 80)
         assertTrue(vms.bass.settings[BassParam.ATTACK] > before.getValue(BassParam.ATTACK))
         assertTrue(vms.bass.settings[BassParam.DECAY] > before.getValue(BassParam.DECAY))
         assertTrue(vms.bass.settings[BassParam.SUSTAIN] < before.getValue(BassParam.SUSTAIN))
@@ -354,7 +363,7 @@ class VmsSurfaceTargetTest {
         // the drums: the picked voice's handles on the first bank
         to(VmsSurfaceTarget.Mode.DRUMS)
         tap(DrumVoice.SNARE.ordinal)
-        turn(1, 10, 127)
+        turn(3, 10, 127)
         assertEquals(1.0, vms.drums.settings.norm(DrumVoice.SNARE, DrumParam.DECAY), 1e-9)
         assertEquals(VmsView.VOICE, vms.view)
     }
@@ -372,7 +381,7 @@ class VmsSurfaceTargetTest {
         assertEquals(1.0, vms.gain(VmsMachine.DRUMS), 1e-9); assertEquals(0.0, vms.gain(VmsMachine.BASS), 1e-9, "the others are held down")
         // the same knob from the instrument's own mode: the knobs' second bank, K4
         to(VmsSurfaceTarget.Mode.DRUMS)
-        turn(3, 127, 64, bank = 1)
+        turn(0, 127, 64, bank = 1)
         assertTrue(vms.push(VmsMachine.DRUMS) < 0.2, "pushed back towards the middle: ${vms.push(VmsMachine.DRUMS)}")
         assertEquals(VmsView.MIX, vms.view, "a volume knob shows the mixer")
         later(VmsSurfaceTarget.HOME_MS + 10)
@@ -384,8 +393,8 @@ class VmsSurfaceTargetTest {
         button("record")
         button("play")
         assertTrue(vms.clock.recording && vms.clock.playing)
-        knob(4, 40)
-        for (k in 41..90) { knob(4, k); run(30) }
+        knob(6, 40)
+        for (k in 41..90) { knob(6, k); run(30) }
         assertTrue(vms.bass.pattern.hasMotion(BassParam.CUTOFF), "the filter's movement is kept")
     }
 

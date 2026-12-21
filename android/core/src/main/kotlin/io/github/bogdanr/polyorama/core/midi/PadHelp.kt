@@ -18,6 +18,9 @@ object PadHelp {
      * SMC-PAD's KNOB BANK says nothing until a knob is turned): [knobs] what each is in the first bank ("" or
      * [RemoteSurfaceTarget.UNUSED] = nothing), [knobs2] what it is after KNOB BANK ("" = nothing, or the same thing).
      * [bank] is [BANK_2] when the sheet is the one of the pads' second bank (PAD BANK), "" on their first.
+     * [padsOther]: the pads in their other bank, where that is another sheet (else empty): the wall shows both at once,
+     * the first bank's over the second's (owner 2026-12-21: "a good way to see quickly what both do"); [onSecond] says
+     * which of the two [pads] is.
      */
     data class Sheet(
         val target: String,
@@ -29,6 +32,8 @@ object PadHelp {
         val lesson: String,
         val knobs2: List<String> = List(8) { "" },
         val bank: String = "",
+        val padsOther: List<SurfaceView.Pad> = emptyList(),
+        val onSecond: Boolean = false,
     )
 
     /** The lesson each target's help offers (lesson ids, core/tutorial `Lessons`). */
@@ -73,6 +78,8 @@ object PadHelp {
             lesson = lessonOf(targetId),
             knobs2 = List(8) { i -> second.getOrNull(i)?.label.orEmpty().let { if (it == knobs[i] || it == RemoteSurfaceTarget.UNUSED) "" else it } },
             bank = if (v.bank == 1 && (other == null || differs(v, other))) BANK_2 else "",
+            padsOther = if (other != null && other !== v && differs(v, other)) other.pads else emptyList(),
+            onSecond = v.bank == 1,
         )
     }
 

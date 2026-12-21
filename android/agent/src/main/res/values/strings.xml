@@ -3357,6 +3357,13 @@
     <string name="vms_mix_behind">behind</string>
     <string name="vms_mix_left">left</string>
     <string name="vms_mix_right">right</string>
+    <string name="vms_mix_front_left">front left</string>
+    <string name="vms_mix_front_right">front right</string>
+    <string name="vms_mix_behind_left">behind left</string>
+    <string name="vms_mix_behind_right">behind right</string>
+    <string name="vms_mix_middle">middle</string>
+    <string name="vms_mix_spot">one spot</string>
+    <string name="vms_mix_around">all around</string>
     <string name="vms_songs_page">VMS-1 songs</string>
     <string name="vms_songs_sub">Each pad of the pad\'s Songs mode is a song, with its own tempo. A copy keeps its colour.</string>
     <string name="vms_songs_first">Pads 1–16</string>
@@ -3389,6 +3396,7 @@
     <string name="pad_v_accent">Accent</string>
     <string name="pad_v_loudness">Loudness</string>
     <string name="pad_v_volume">Volume</string>
+    <string name="pad_v_room_volume">Room volume</string>
     <string name="pad_v_where">Where</string>
     <string name="pad_v_width">How wide</string>
     <string name="pad_v_muted">Muted · tap it again to bring it back</string>
@@ -3418,7 +3426,7 @@
     <string name="pad_v_hint_drum_steps">Tap a step: on, as hard as you tap · again: off · hold it, K2</string>
     <string name="pad_v_hint_bass_keys">Hold two pads to slide · KNOB BANK: the envelope (A D S R)</string>
     <string name="pad_v_hint_bass_keys_b">Bottom left: octave · top: the bass patterns · KNOB BANK: A D S R</string>
-    <string name="pad_v_hint_bass_steps">Tap: a note · hold it: K1 pitch, K2 accent, a later pad joins</string>
+    <string name="pad_v_hint_bass_steps">Tap: a note · hold it: K3 pitch, K2 accent, a later pad joins</string>
     <string name="pad_v_hint_bass_steps_b">Bottom: the note new steps get · top: the bass patterns</string>
     <string name="pad_v_hint_session">A row per instrument · tap: plays on the bar · again: mute</string>
     <string name="pad_v_hint_session_b">Patterns 5 to 8 · Rec held and a tap empties a pattern</string>
@@ -3542,10 +3550,10 @@
     <string name="tut_vms_listen">Press Play: your beat and your bass line</string>
     <string name="tut_vms_listen_try">Try: Play, right of the pads</string>
     <string name="tut_vms_cutoff">Press ▲ on the ringed Cutoff: brighter</string>
-    <string name="tut_vms_cutoff_pad">Turn K5: the filter, brighter or darker</string>
+    <string name="tut_vms_cutoff_pad">Turn K7: the filter, brighter or darker</string>
     <string name="tut_vms_cutoff_phone">Drag the Cutoff handle</string>
     <string name="tut_vms_cutoff_try">Try: ▲</string>
-    <string name="tut_vms_cutoff_try_pad">Try: knob 5. If KNOB BANK is lit, press it first</string>
+    <string name="tut_vms_cutoff_try_pad">Try: knob 7. If KNOB BANK is lit, press it first</string>
     <string name="tut_vms_stop">Press OK on the ringed ▶ to stop</string>
     <string name="tut_vms_stop_pad">Press Stop</string>
     <string name="tut_vms_stop_phone">Tap ▶ to stop</string>
@@ -3605,8 +3613,8 @@
     <string name="tut_synth_mix_mode_try">Try: the > button</string>
     <string name="tut_synth_mute">Hit a glowing pad: that part goes quiet</string>
     <string name="tut_synth_mute_try">Try: a glowing pad</string>
-    <string name="tut_synth_knob">Turn K1: the part\'s Cutoff</string>
-    <string name="tut_synth_knob_try">Try: the first knob</string>
+    <string name="tut_synth_knob">Turn K2: the part\'s Cutoff</string>
+    <string name="tut_synth_knob_try">Try: the second knob</string>
     <string name="tut_tip_vms_session">Press > until Session: jam with patterns</string>
     <string name="tut_tip_vms_songs">Press > until Songs: each pad is a song</string>
     <string name="tut_tip_synth_session">Press > twice: Session, switch patterns</string>

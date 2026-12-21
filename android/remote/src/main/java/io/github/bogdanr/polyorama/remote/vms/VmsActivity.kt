@@ -126,7 +126,7 @@ class VmsActivity : Activity() {
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
             "Mix" to R.string.vms_mix, "Songs" to R.string.vms_songs, "Song" to R.string.vms_song, "Volume" to R.string.vms_volume,
             "Where" to R.string.vms_where, "How wide" to R.string.vms_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
-            "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right)
+            "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right, "front left" to R.string.vms_mix_front_left, "front right" to R.string.vms_mix_front_right, "behind left" to R.string.vms_mix_behind_left, "behind right" to R.string.vms_mix_behind_right, "middle" to R.string.vms_mix_middle, "one spot" to R.string.vms_mix_spot, "all around" to R.string.vms_mix_around)
         build()
     }
 

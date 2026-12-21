@@ -21,7 +21,7 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * | Songs   | songs 1-16, from the top-left                                       | songs 17-32                                           |
  *
  * **A step** takes one press: a silent one is written at once, as hard as it was tapped; one that sounds is silenced
- * when the pad is let go. While a step is held, K2 is its loudness (the bass: accent or not) and, for the bass, K1 its
+ * when the pad is let go. While a step is held, K2 is its loudness (the bass: accent or not) and, for the bass, K3 its
  * pitch; a bass step held and a later one tapped joins the note up to there. A new bass step takes the note last played.
  *
  * **Session** is the mixer: each row of pads and the two knobs beside it are an instrument's channel. A tap on a
@@ -39,13 +39,16 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  *
  * | Knobs | Drums, 1      | Drums, 2        | Bass, 1              | Bass, 2        | Session and Songs, 1 | 2                    |
  * |-------|---------------|-----------------|----------------------|----------------|----------------------|----------------------|
- * | 7 · 8 |               |                 | Env amount · Drive   | Octave · Glide | Drums: Volume ·      | Drums: Where · Width |
- * | 5 · 6 |               |                 | Cutoff · Resonance   | Wave · Sub     | Bass: Volume · Cutoff | Bass: Where · Width  |
- * | 3 · 4 | Tone · Level  | Tempo · Volume  | Sustain · Release    | Tempo · Volume |                      |                      |
- * | 1 · 2 | Tune · Decay  | Voice · Swing   | Attack · Decay       | · Swing        |                      |                      |
+ * | 7 · 8 |                 |                 | Cutoff · Resonance   | Octave · Glide      | Drums: Volume ·      | Drums: Where · Width |
+ * | 5 · 6 | Tone ·          |                 | Sustain · Release    | Wave · Sub          | Bass: Volume · Cutoff | Bass: Where · Width  |
+ * | 3 · 4 | Tune · Decay    | Tempo · Voice   | Attack · Decay       | Tempo · Env amount  |                      |                      |
+ * | 1 · 2 | Volume · Level  | Volume · Swing  | Volume · Drive       | Volume · Swing      | Room volume ·        | Room volume ·        |
  *
- * A block of four is one picture of the wall, in its handles' order; Tempo and Swing are where the pad prints them.
- * Volume is one knob with two halves ([MixParam.LEVEL]). Where and Width show only in a room with speakers to place a
+ * **K1 is the volume, in every mode and in both of the knobs' banks** (owner 2026-12-21: "one of the knobs always act
+ * as volume in all screens ... so I can form some sort of memory where volume is"; K1 because it already is the
+ * room's volume when the pad is the remote): the instrument's own in Drums and Bass, the room's in Session and Songs
+ * ([roomVolume]; no knob where the room's volume is not known). Tempo and Swing are where the pad prints them.
+ * An instrument's volume is one knob with two halves ([MixParam.LEVEL]). Where and Width show only in a room with speakers to place a
  * sound between ([speakers]). A knob puts the wall's cursor on its handle, so the picture shows what it changes, and a
  * few seconds after it rests the mode's own picture comes back.
  *
@@ -63,6 +66,9 @@ class VmsSurfaceTarget(
     private val instrument: () -> VmsInstrument?,
     /** How many of the room's speakers the instrument is heard through: 1 = one loudspeaker (nothing to place), 2 = a pair, more = around the room. */
     private val speakers: () -> Int = { 1 },
+    /** The room's volume, 0-100 (-1 = not known: then no knob turns it), and the way to set it: K1 in Session and Songs. */
+    private val roomVolume: () -> Int = { -1 },
+    private val setRoomVolume: (Int) -> Unit = {},
     private val clock: () -> Long,
 ) : SurfaceTarget {
     enum class Mode(val label: String, val machine: VmsMachine?) {
@@ -81,6 +87,8 @@ class VmsSurfaceTarget(
         object Accent : K("pad_v_accent")
         /** A held drum step's loudness. */
         object Loud : K("pad_v_loudness")
+        /** The room's volume: everything that is heard, as the remote's K1. */
+        object Room : K("pad_v_room_volume")
     }
 
     /** A step a pad holds: [done] = the press already did its work (it wrote the step, or a knob or a join changed it), so letting go does nothing. */
@@ -102,6 +110,9 @@ class VmsSurfaceTarget(
     private val steps = LinkedHashMap<Int, Held>()
     /** Knobs: the exact value each handle was moved to and when (the instrument rounds tempo and swing to whole numbers). */
     private val exact = HashMap<Int, Pair<Double, Long>>()
+    private var roomExact = 0.0
+    private var roomSent = -1
+    private var roomAt = Long.MIN_VALUE / 2
     /** The handle a knob last put the cursor on, and when the mode's picture comes back (0 = it is there). */
     private var knobFocus: VmsFocus? = null
     private var homeAt = 0L
@@ -322,13 +333,13 @@ class VmsSurfaceTarget(
 
     // ---- knobs -------------------------------------------------------------------------------------
 
-    /** The eight knobs of [m] in knob bank [page], with what a held step puts on K1 and K2. */
+    /** The eight knobs of [m] in knob bank [page], with what a held step puts on K2 and K3 (never on K1: the volume). */
     private fun knobsOf(m: Mode, page: Int): List<K?> {
-        val base = table(m, page).map { k -> if (k is K.Handle && !placed(k.f)) null else k }
+        val base = table(m, page).map { k -> if (k is K.Handle && !placed(k.f)) null else if (k == K.Room && roomVolume() < 0) null else k }
         if (bank != 1 || steps.isEmpty()) return base
         return when (m) {
             Mode.DRUMS -> base.toMutableList().also { it[1] = K.Loud }
-            Mode.BASS -> base.toMutableList().also { it[0] = K.Pitch; it[1] = K.Accent }
+            Mode.BASS -> base.toMutableList().also { it[2] = K.Pitch; it[1] = K.Accent }
             else -> base
         }
     }
@@ -374,6 +385,14 @@ class VmsSurfaceTarget(
                 if (by != 0) { h.turned -= by * LOUD_TURN; v.stepLevel(voice, s, DrumPattern.levelOf((v.drums.tier(voice, s) + by).coerceIn(1, 3))) }
                 h.done = true
             }
+            K.Room -> {
+                val lv = roomVolume()
+                if (lv < 0) return
+                val nv = (roomBase(lv) + delta).coerceIn(0.0, 1.0)
+                val to = Math.round(nv * 100).toInt()
+                roomExact = nv; roomAt = clock()
+                if (to != lv && to != roomSent) { roomSent = to; setRoomVolume(to) } else if (to == lv) roomSent = lv
+            }
             K.Voice -> {
                 val to = DrumEngine.VOICES.getOrNull((v.drums.voice.ordinal + delta.toInt()).coerceIn(0, VOICES.size - 1)) ?: return
                 cursor(v, VmsFocus.Voice)
@@ -389,6 +408,9 @@ class VmsSurfaceTarget(
         }
     }
 
+    /** Where the room's volume knob counts from: its own exact level while it is the one moving it, else the room's (as the remote's K1). */
+    private fun roomBase(lv: Int): Double = if (clock() - roomAt < TRUST_MS || Math.abs(roomExact * 100 - lv) < 1.0) roomExact else lv / 100.0
+
     /** Puts the wall's cursor on [f] (its picture comes on show), and has the mode's picture come back once the knob rests. */
     private fun cursor(v: VmsInstrument, f: VmsFocus) {
         if (v.focus !== f) v.focus(f)
@@ -401,6 +423,7 @@ class VmsSurfaceTarget(
         return when (val k = knobsOf(mode(mode), page).getOrNull(i)) {
             is K.Handle -> valueOf(v, k.f)
             K.Voice -> v.drums.voice.ordinal / (VOICES.size - 1.0)
+            K.Room -> roomVolume().let { if (it < 0) Double.NaN else roomBase(it) }
             K.Loud -> steps.entries.lastOrNull()?.let { (s, h) -> v.drums.pattern.level(VOICES[h.voice], s) / 127.0 } ?: Double.NaN
             K.Accent -> steps.keys.lastOrNull()?.let { if (v.bass.pattern.kind(it) == BassPattern.ACCENT) 1.0 else 0.0 } ?: Double.NaN
             K.Pitch -> 0.5
@@ -413,7 +436,7 @@ class VmsSurfaceTarget(
         K.Voice -> VOICES.size
         K.Pitch -> 2 * BassPattern.SCALE.size
         K.Accent -> 2
-        K.Loud, null -> 0
+        K.Loud, K.Room, null -> 0
     }
 
     override fun knobStepUnits(mode: Int, page: Int, i: Int): Int =
@@ -517,6 +540,7 @@ class VmsSurfaceTarget(
     private fun knobView(v: VmsInstrument, k: K): SurfaceView.Knob = when (k) {
         is K.Handle -> SurfaceView.Knob(k.label, valueOf(v, k.f), v.text(k.f) + if (k.f == VmsFocus.Tempo) " bpm" else "", k.steps, VmsFocus.WALK.indexOf(k.f))
         K.Voice -> SurfaceView.Knob(k.label, v.drums.voice.ordinal / (VOICES.size - 1.0), v.drums.voice.label, VOICES.size, VmsFocus.WALK.indexOf(VmsFocus.Voice))
+        K.Room -> roomVolume().let { SurfaceView.Knob(k.label, if (it < 0) Double.NaN else roomBase(it), if (it < 0) "" else "${Math.round(roomBase(it) * 100)} %") }
         K.Pitch -> SurfaceView.Knob(k.label, 0.5, steps.keys.lastOrNull()?.let { noteName(v.bass.pattern.note(it)) } ?: "", 2 * BassPattern.SCALE.size)
         K.Accent -> SurfaceView.Knob(k.label, steps.keys.lastOrNull()?.let { if (v.bass.pattern.kind(it) == BassPattern.ACCENT) 1.0 else 0.0 } ?: Double.NaN, "", 2)
         K.Loud -> {
@@ -679,14 +703,16 @@ class VmsSurfaceTarget(
         private val SWING: K = K.Handle(VmsFocus.Swing, "vms_swing")
 
         /** The knobs, K1 first, per mode and knob bank (the class comment draws them as they lie). */
-        private val DRUMS_1: List<K?> = listOf(drum(DrumParam.TUNE), drum(DrumParam.DECAY), drum(DrumParam.TONE), drum(DrumParam.LEVEL), null, null, null, null)
-        private val DRUMS_2: List<K?> = listOf(K.Voice, SWING, TEMPO, mix(VmsMachine.DRUMS, MixParam.LEVEL), null, null, null, null)
-        private val BASS_1: List<K?> = listOf(BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE,
-            BassParam.CUTOFF, BassParam.RESONANCE, BassParam.ENV_AMOUNT, BassParam.DRIVE).map { bass(it) }
-        private val BASS_2: List<K?> = listOf(null, SWING, TEMPO, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.WAVE), bass(BassParam.SUB),
+        /** The knob that is the volume everywhere, in both banks (0 = K1). */
+        const val VOLUME_KNOB = 0
+        private val DRUMS_1: List<K?> = listOf(mix(VmsMachine.DRUMS, MixParam.LEVEL), drum(DrumParam.LEVEL), drum(DrumParam.TUNE), drum(DrumParam.DECAY), drum(DrumParam.TONE), null, null, null)
+        private val DRUMS_2: List<K?> = listOf(mix(VmsMachine.DRUMS, MixParam.LEVEL), SWING, TEMPO, K.Voice, null, null, null, null)
+        private val BASS_1: List<K?> = listOf(mix(VmsMachine.BASS, MixParam.LEVEL)) + listOf(BassParam.DRIVE, BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE,
+            BassParam.CUTOFF, BassParam.RESONANCE).map { bass(it) }
+        private val BASS_2: List<K?> = listOf(mix(VmsMachine.BASS, MixParam.LEVEL), SWING, TEMPO, bass(BassParam.ENV_AMOUNT), bass(BassParam.WAVE), bass(BassParam.SUB),
             K.Handle(VmsFocus.bass(BassParam.OCTAVE), "vms_octave", 3), bass(BassParam.GLIDE))
-        private val MIX_1: List<K?> = listOf(null, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null)
-        private val MIX_2: List<K?> = listOf(null, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
+        private val MIX_1: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null)
+        private val MIX_2: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
             mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH))
 
         private fun table(m: Mode, page: Int): List<K?> = when (m) {

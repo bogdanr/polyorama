@@ -71,7 +71,7 @@ class VmsDrumTest {
             }
         }
         assertNull(s.setNorm(DrumVoice.KICK, DrumParam.DECAY, 1.0), "an unchanged value sends nothing")
-        assertEquals("1.5 s", s.text(DrumVoice.KICK, DrumParam.DECAY))
+        assertEquals("1.0 s", s.text(DrumVoice.KICK, DrumParam.DECAY))
         s.setNorm(DrumVoice.CLAP, DrumParam.TONE, 0.6); assertEquals(1.0, s[DrumVoice.CLAP, DrumParam.TONE], 0.0, "samples come whole")
         assertEquals("i46v1p3Z", s.wire(DrumVoice.CLAP, DrumParam.TONE))
     }

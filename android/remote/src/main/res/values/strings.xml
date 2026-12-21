@@ -564,6 +564,13 @@
     <string name="vms_mix_behind">behind</string>
     <string name="vms_mix_left">left</string>
     <string name="vms_mix_right">right</string>
+    <string name="vms_mix_front_left">front left</string>
+    <string name="vms_mix_front_right">front right</string>
+    <string name="vms_mix_behind_left">behind left</string>
+    <string name="vms_mix_behind_right">behind right</string>
+    <string name="vms_mix_middle">middle</string>
+    <string name="vms_mix_spot">one spot</string>
+    <string name="vms_mix_around">all around</string>
     <string name="vms_songs_none">The walls keep no songs yet</string>
     <string name="vms_songs_no_answer">The walls did not answer</string>
     <string name="vms_songs_not_running">VMS-1 is not on the walls</string>

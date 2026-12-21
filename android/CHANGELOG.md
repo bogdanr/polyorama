@@ -10,6 +10,16 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-21
+- en: On the SMC-PAD, knob 1 is the volume everywhere, in both knob banks: the room's in the menus and in VMS-1's Session and Songs, the instrument's own in Drums, Bass and the synth; the other knobs moved up to make room
+  ro: Pe SMC-PAD, knobul 1 e volumul peste tot, în ambele bănci de knoburi: al camerei în meniuri și în Session și Songs din VMS-1, al instrumentului în Tobe, Bas și sintetizator; celelalte knoburi s-au mutat ca să-i facă loc
+- en: The pad's help (< and > together) shows the pads with PAD BANK off and on at the same time, on a black background
+  ro: Ajutorul padului (< și > împreună) arată padurile cu PAD BANK stins și aprins în același timp, pe fundal negru
+- en: VMS-1's Mix: where an instrument sounds and how wide are set right in the drawing of the room, and said in words (front, front right, behind) instead of degrees
+  ro: Mix-ul din VMS-1: unde se aude un instrument și cât de larg se reglează direct în desenul camerei, spuse în cuvinte (față, față-dreapta, spate) în loc de grade
+- en: VMS-1's drum Decay ends at 1 s
+  ro: Decay-ul tobelor din VMS-1 se oprește la 1 s
+
 ## 2026-12-20
 - en: VMS-1 on the SMC-PAD: the 16 steps start at the bottom-left pad and end top right; a step is soft, plain or hard by how hard the pad is struck, shown by the pad's light and the block's size; the step being played is white; the steps are lit on a pad moved by OCTAVE too
   ro: VMS-1 pe SMC-PAD: cei 16 pași încep de la padul din stânga jos și se termină sus în dreapta; un pas e încet, normal sau tare după cât de tare lovești padul, arătat de lumina padului și de mărimea blocului; pasul care cântă e alb; pașii se aprind și pe un pad mutat cu OCTAVE

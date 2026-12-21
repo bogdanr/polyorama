@@ -562,6 +562,13 @@
     <string name="vms_mix_behind">spate</string>
     <string name="vms_mix_left">stânga</string>
     <string name="vms_mix_right">dreapta</string>
+    <string name="vms_mix_front_left">față-stânga</string>
+    <string name="vms_mix_front_right">față-dreapta</string>
+    <string name="vms_mix_behind_left">spate-stânga</string>
+    <string name="vms_mix_behind_right">spate-dreapta</string>
+    <string name="vms_mix_middle">mijloc</string>
+    <string name="vms_mix_spot">un punct</string>
+    <string name="vms_mix_around">de jur împrejur</string>
     <string name="vms_songs_none">Pereții nu țin încă nicio melodie</string>
     <string name="vms_songs_no_answer">Pereții nu au răspuns</string>
     <string name="vms_songs_not_running">VMS-1 nu e pe pereți</string>

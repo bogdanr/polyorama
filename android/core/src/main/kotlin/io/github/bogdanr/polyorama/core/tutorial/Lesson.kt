@@ -197,9 +197,9 @@ object Lessons {
         Step("tut_vms_record", listOf(m("vms.record")), say = setOf(Input.PHONE), inputs = setOf(Input.PHONE), anchor = Anchor.vms("record")),
         Step("tut_vms_bass", listOf(m("vms.recorded", count = 2), m("vms.line", count = 2)), say = SAY_OK_NOT_PAD, inputs = NOT_PAD, anchor = Anchor.vms("line")),
         Step("tut_vms_listen", listOf(m("vms.play")), inputs = PAD, anchor = Anchor.button("play"), skipIf = "vms.playing"),
-        // the bass's Cutoff: the pad's knob 5, in the knobs' first bank
+        // the bass's Cutoff: the pad's knob 7, in the knobs' first bank
         Step("tut_vms_cutoff", listOf(m("vms.cutoff")), say = VMS_SAY, anchor = Anchor.vms("cutoff"),
-            anchors = mapOf(Input.PAD to Anchor.knob(4))),
+            anchors = mapOf(Input.PAD to Anchor.knob(6))),
         Step("tut_vms_stop", listOf(m("vms.stop")), say = VMS_SAY_OK, anchor = Anchor.vms("transport"),
             anchors = mapOf(Input.PAD to Anchor.button("stop"))),
     ), padMode = "pad_v_drums", doneText = "tut_vms_first_beat_done")
@@ -234,7 +234,7 @@ object Lessons {
         Step("tut_synth_mix_mode", listOf(m(PadWatch.MODE, "pad_s_mix")), anchor = Anchor.button("next"), demo = mapOf(Input.PAD to Demo("button", "next"))),
         // Mix: the second row from the bottom mutes parts 1-4
         Step("tut_synth_mute", listOf(m("synth.mute")), anchor = Anchor.pads(4, 5, 6, 7)),
-        Step("tut_synth_knob", listOf(m("synth.knob")), anchor = Anchor.knob(0)),
+        Step("tut_synth_knob", listOf(m("synth.knob")), anchor = Anchor.knob(1)),
     ), padMode = "pad_s_drums")
 
     val ALL: List<Lesson> = listOf(MENU, PAD_REMOTE, VMS_FIRST_BEAT, VMS_JAMMING, SYNTH_FIRST_SONG)

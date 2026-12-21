@@ -30,13 +30,15 @@ class VmsRoom(val speakers: List<Float>)
  * as the machine's own volume goes, right of it it takes the machine's colour as far as the machine is pushed, which
  * turns the others down. A machine another one holds down wears that one's colour as a cap on the end of its bar, so
  * one sees at once why it is quiet. A machine switched off has its bar as an outline, struck through as its name is.
- * Where the room can place a sound there are two more tracks: where the machine sounds (a mark for front centre and
- * for each loudspeaker on the way round), and how wide (a wedge that opens).
  *
- * The room: with two loudspeakers a line between them and each machine a dot at its place between left and right;
- * with more, a circle with a mark for each loudspeaker at its angle, the listener in the middle facing the front, and
- * each machine an arc in its colour, centred where it sounds and as wide as it sounds, brighter while it sounds. It
- * is a picture only: the handles are on the channels. With one loudspeaker or none there is no room to show.
+ * The room is where a machine is placed (owner 2026-12-21: "better graphics showing where I am putting the music, not
+ * angles"): Where and How wide have their handles in it, not on tracks of degrees. With two loudspeakers it is a line
+ * between them and each machine a dot at its place between left and right: the dot is Where's handle. With more, the
+ * room from above: a circle with each loudspeaker at its angle, the listener in the middle facing the front, and each
+ * machine an arc in its colour on a ring of its own, brighter while it sounds. The bead in the arc's middle is Where's
+ * handle and goes round the listener; the arc's end is How wide's and opens the arc from a spot to the whole circle.
+ * The handle the cursor is on says itself in the middle of the room, in words: front, front right, right, behind
+ * right, behind. With one loudspeaker or none there is no room to show.
  */
 class MixPicture(private val c: VmsCanvas) {
     private val m get() = c.m
@@ -56,27 +58,20 @@ class MixPicture(private val c: VmsCanvas) {
         val levelX = nameX + m.text * 5.9f
         // where a channel's things stand: the level's column (the bar over the knob's track), and Where and How wide
         val chH: Float; val chEnd: Float; val levelEnd: Float
-        val barDy: Float; val knobDy: Float; val whereDy: Float; val widthDy: Float
-        val whereX: Float; val whereEnd: Float; val widthX: Float; val widthEnd: Float
+        val barDy: Float; val knobDy: Float
         // the room's part: its middle and how far it may reach each way
         val roomX: Float; val roomY: Float; val roomW: Float; val roomH: Float
         if (wide) {
             chH = (h - top) / CHANNELS
-            roomW = if (placed) minOf(w * 0.3f, h * 0.9f) / 2 else 0f
+            roomW = if (placed) minOf(w * 0.4f, h) / 2 else 0f
             roomH = h / 2; roomX = w - m.pad - roomW; roomY = h / 2
             chEnd = if (placed) w - m.pad - 2 * roomW - gap else minOf(w - m.pad, levelX + w * 0.5f)
-            levelEnd = if (placed) levelX + (chEnd - levelX) * 0.58f else chEnd
+            levelEnd = chEnd
             barDy = chH * 0.3f; knobDy = chH * 0.68f
-            // beside the level's column: Where level with the bar, How wide with the knob
-            whereX = levelEnd + gap; whereEnd = chEnd; whereDy = barDy
-            widthX = whereX; widthEnd = chEnd; widthDy = knobDy
         } else {
-            chH = h * 0.18f
+            chH = h * (if (placed) 0.125f else 0.18f)
             chEnd = w - m.pad; levelEnd = chEnd
-            barDy = chH * 0.165f; knobDy = chH * 0.495f
-            // under the level's column: Where and How wide side by side
-            whereX = levelX; whereEnd = levelX + (chEnd - levelX - gap) / 2; whereDy = chH * 0.78f
-            widthX = whereEnd + gap; widthEnd = chEnd; widthDy = whereDy
+            barDy = chH * 0.26f; knobDy = chH * 0.74f
             val under = top + CHANNELS * chH
             roomW = w / 2 - m.pad; roomH = (h - under) / 2; roomX = w / 2; roomY = under + roomH
         }
@@ -135,28 +130,9 @@ class MixPicture(private val c: VmsCanvas) {
             c.handle(level, bx + bw * vms.norm(level).toFloat(), ky, true, bw, focus == level, MixParam.LEVEL.label, levelText(vms, mc), nameW, below = wide, hintAt = VmsCanvas.HINT_NONE)
             c.hint(level, levelX + c.hintR, ky, -1f, 0f)
 
-            if (placed) {
-                // where it sounds: all the way round, front centre in the middle, a mark for each loudspeaker
-                val where = VmsFocus.mix(mc, MixParam.WHERE)
-                val wx = whereX + slot; val ww = whereEnd - wx; val wy = y0 + whereDy
-                c.line(wx, wy, wx + ww, wy, 2.5f, Design.FAINT)
-                for (a in speakers) { val x = wx + ww * ((a + 180f) / 360f).coerceIn(0f, 1f); c.line(x, wy - 4f * u, x, wy + 4f * u, 2.5f, Design.DIM) }
-                c.line(wx + ww / 2, wy - 8f * u, wx + ww / 2, wy + 8f * u, 3f, Design.LIT)
-                c.handle(where, wx + ww * vms.norm(where).toFloat(), wy, true, ww, focus == where, MixParam.WHERE.label, whereText(vms, mc), nameW, below = !wide, hintAt = VmsCanvas.HINT_NONE)
-                c.hint(where, whereX + c.hintR, wy, -1f, 0f)
-            }
-            if (around) {
-                // how wide: a wedge that opens from a point to the whole room
-                val width = VmsFocus.mix(mc, MixParam.WIDTH)
-                val wx = widthX + slot; val ww = widthEnd - wx; val wy = y0 + widthDy
-                c.line(wx, wy, wx + ww, wy - 8f * u, 2.5f, Design.FAINT)
-                c.line(wx, wy, wx + ww, wy + 8f * u, 2.5f, Design.FAINT)
-                c.handle(width, wx + ww * vms.norm(width).toFloat(), wy, true, ww, focus == width, MixParam.WIDTH.label, "${Math.round(vms.width(mc) * 100)} %", nameW, below = true, hintAt = VmsCanvas.HINT_NONE)
-                c.hint(width, widthX + c.hintR, wy, -1f, 0f)
-            }
         }
-        if (around) circle(vms, now, speakers, roomX, roomY, minOf(roomW, roomH) - m.text * 1.3f)
-        else if (placed) pair(vms, now, speakers, roomX, roomY, roomW - m.text * 1.3f)
+        if (around) circle(vms, now, focus, speakers, roomX, roomY, minOf(roomW, roomH))
+        else if (placed) pair(vms, now, focus, roomX, roomY, roomW - m.text * 1.3f)
     }
 
     /**
@@ -187,34 +163,68 @@ class MixPicture(private val c: VmsCanvas) {
         return if (volume < 1.0) "${Math.round(volume * 100)} %" else if (push > 0.0) "${c.words(SOLO)} ${Math.round(push * 100)} %" else c.words(FULL)
     }
 
-    /** Where a machine sounds, as a person reads it: in front, behind, or so many degrees to a side. */
-    private fun whereText(vms: VmsInstrument, mc: VmsMachine): String {
-        val deg = Math.round((vms.where(mc) - VmsInstrument.WHERE_FRONT) * 360).toInt()
-        return if (deg == 0) c.words(FRONT) else if (Math.abs(deg) >= 180) c.words(BEHIND) else if (deg < 0) "${-deg}° ${c.words(LEFT)}" else "$deg° ${c.words(RIGHT)}"
+    /**
+     * Where a machine sounds, as a person says it: in front, front right, right, behind right, behind, and so on round
+     * (eight ways). [sides]: between two loudspeakers only left, middle and right mean something.
+     */
+    private fun whereText(vms: VmsInstrument, mc: VmsMachine, sides: Boolean = false): String {
+        val deg = (vms.where(mc) - VmsInstrument.WHERE_FRONT) * 360
+        if (sides) { val x = sin(Math.toRadians(deg)); return c.words(if (x < -0.33) LEFT else if (x > 0.33) RIGHT else MIDDLE) }
+        val a = Math.abs(deg)
+        val right = deg > 0
+        return c.words(when {
+            a <= 22.5 -> FRONT
+            a <= 67.5 -> if (right) FRONT_RIGHT else FRONT_LEFT
+            a <= 112.5 -> if (right) RIGHT else LEFT
+            a <= 157.5 -> if (right) BEHIND_RIGHT else BEHIND_LEFT
+            else -> BEHIND
+        })
+    }
+
+    /** How wide a machine sounds, as a person says it: one spot, all around, or how much of the way round. */
+    private fun widthText(vms: VmsInstrument, mc: VmsMachine): String {
+        val wd = vms.width(mc)
+        return if (wd < 0.04) c.words(SPOT) else if (wd > 0.96) c.words(AROUND) else "${Math.round(wd * 100)} %"
+    }
+
+    /** What the handle the cursor is on says, in the middle of the room under ([x], [y]): the handle's name in its machine's colour, and under it the value. (Short: it stands inside the arcs.) */
+    private fun caption(mc: VmsMachine, name: String, value: String, x: Float, y: Float) {
+        c.text(c.words(name), x, y, colorOf(mc), VmsLabel.CENTRE, m.text)
+        c.text(value, x, y + m.text * 1.25f, Design.TEXT, VmsLabel.CENTRE, m.text)
     }
 
     /** A machine's angle in the room, in radians: 0 = front centre, positive = to the right. */
     private fun angle(vms: VmsInstrument, mc: VmsMachine) = (vms.where(mc) - VmsInstrument.WHERE_FRONT) * 2 * PI
 
-    /** A loudspeaker's mark, its middle at ([x], [y]). */
-    private fun speaker(x: Float, y: Float) = c.rects.box(x, y, m.text * 0.5f, m.text * 0.5f, 3f * m.stroke, Design.LIT)
+    /** A loudspeaker, its middle at ([x], [y]): a box with its cone. */
+    private fun speaker(x: Float, y: Float) {
+        c.rects.box(x, y, m.text * 0.8f, m.text * 0.8f, 4f * m.stroke, Design.LIT, 3f * m.stroke)
+        c.rects.disc(x, y, m.text * 0.17f, Design.LIT)
+    }
 
     /**
      * Two loudspeakers: a line from the left one to the right one ([half]: half its length), and each machine a dot at
      * its place between them. Only the share of left and right matters here, so a machine behind the listener stands
      * where it does in front. Machines at one place stand beside the line, one over the other, so none hides another.
      */
-    private fun pair(vms: VmsInstrument, now: VmsMoment, speakers: List<Float>, x: Float, y: Float, half: Float) {
+    private fun pair(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float, half: Float) {
         val u = m.stroke
         c.line(x - half, y, x + half, y, 2.5f, Design.FAINT)
         speaker(x - half, y); speaker(x + half, y)
         // (how far to a side the loudspeakers themselves stand does not matter: they are the line's ends)
         val machines = VmsMachine.values()
-        val r = m.text * 0.3f
+        val r = m.text * 0.45f
+        val reach = half - m.text * 0.9f
         for ((i, mc) in machines.withIndex()) {
-            val px = x + (half - m.text * 0.6f) * sin(angle(vms, mc)).toFloat()
-            val py = y + (i - (machines.size - 1) / 2f) * (2 * r + 6f * u)
+            val up = i < machines.size / 2f
+            val px = x + reach * sin(angle(vms, mc)).toFloat()
+            val py = y + (i - (machines.size - 1) / 2f) * (2 * r + 10f * u)
             mark(vms, now, mc, px, py, r)
+            // the dot is Where's handle; its knob's ring stands away from the line, over the upper dots and under the lower
+            val where = VmsFocus.mix(mc, MixParam.WHERE)
+            c.handle(where, px, py, true, 2 * reach, focus == where, "", "", 2 * x, hintAt = VmsCanvas.HINT_NONE)
+            c.hint(where, px, py + (if (up) -1 else 1) * (r + c.hintR + 8f * u), 0f, if (up) -1f else 1f)
+            if (focus == where) caption(mc, MixParam.WHERE.label, whereText(vms, mc, sides = true), x, y + machines.size * (r + 5f * u) + c.hintSlot + m.text * 1.6f)
         }
     }
 
@@ -227,28 +237,36 @@ class MixPicture(private val c: VmsCanvas) {
     }
 
     /**
-     * More loudspeakers: the room as a circle of radius [r], seen from above with the front on top. A mark for each
-     * loudspeaker stands outside it at its angle; the listener is in the middle, the short line being where they face.
+     * More loudspeakers: the room seen from above with the front on top, in a square of half-side [outer]. A loudspeaker
+     * stands outside the circle at its angle; the listener is in the middle, the short line being where they face.
      * Each machine is an arc inside the circle, each on a ring of its own so none hides another: centred where the
-     * machine sounds (a bead marks that place) and as wide as it sounds, from a dot to the whole circle. While the
+     * machine sounds and as wide as it sounds, from a dot to the whole circle. The bead in its middle is Where's
+     * handle, its end How wide's; each knob's ring stands outside the loudspeakers, on the handle's own ray. While the
      * machine sounds its arc is brighter and heavier; switched off, it is a thin dim line and its bead hollow.
      */
-    private fun circle(vms: VmsInstrument, now: VmsMoment, speakers: List<Float>, x: Float, y: Float, r: Float) {
+    private fun circle(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, speakers: List<Float>, x: Float, y: Float, outer: Float) {
         val u = m.stroke
+        // from outside in: the knobs' rings (while a pad plays), the loudspeakers, the room
+        val ringD = outer - c.hintR - 2f * u
+        val speakerD = (if (c.hintSlot > 0f) ringD - c.hintR else outer) - m.text * 0.55f
+        val r = speakerD - m.text * 0.75f
         c.rects.ring(x, y, r, 3f * u, Design.FAINT)
-        for (a in speakers) { val t = Math.toRadians(a.toDouble()); val d = r + m.text * 0.55f; speaker(x + d * sin(t).toFloat(), y - d * cos(t).toFloat()) }
-        c.rects.ring(x, y, m.text * 0.3f, 3f * u, Design.LIT)
-        c.line(x, y - m.text * 0.3f, x, y - m.text * 0.62f, 3f, Design.LIT)
-        for ((i, mc) in VmsMachine.values().withIndex()) {
+        for (a in speakers) { val t = Math.toRadians(a.toDouble()); speaker(x + speakerD * sin(t).toFloat(), y - speakerD * cos(t).toFloat()) }
+        c.rects.ring(x, y, m.text * 0.4f, 3f * u, Design.LIT)
+        c.line(x, y - m.text * 0.4f, x, y - m.text * 0.85f, 3f, Design.LIT)
+        val machines = VmsMachine.values()
+        val lane = minOf(m.text * 1.1f, r * 0.17f)
+        val rays = ArrayList<Pair<VmsFocus, Double>>()
+        for ((i, mc) in machines.withIndex()) {
             val col = colorOf(mc)
             val off = vms.machineMuted(mc)
             val sound = sounds(vms, now, mc)
-            val ri = r - (i + 1) * m.text * 0.62f
+            val ri = r - (i + 0.7f) * lane
             val mid = angle(vms, mc)
             val half = vms.width(mc).coerceIn(0.0, 1.0) * PI
             val color = if (off) Design.mix(col, Design.BLACK, 0.55f) else lit(col, sound)
-            // (sized by the words, as the rings' spacing is: on a phone the arcs must not grow into each other)
-            val stroke = if (off) 3f * u else m.text * (0.28f + 0.11f * sound)
+            // (sized by the lanes: on a phone the arcs must not grow into each other)
+            val stroke = if (off) 3f * u else lane * (0.42f + 0.16f * sound)
             val parts = ceil(half * 2 / (PI / 36)).toInt()
             var px = 0f; var py = 0f
             for (k in 0..parts) {
@@ -258,10 +276,38 @@ class MixPicture(private val c: VmsCanvas) {
                 px = qx; py = qy
             }
             val bx = x + ri * sin(mid).toFloat(); val bry = y - ri * cos(mid).toFloat()
-            val bead = m.text * 0.28f
+            val bead = lane * 0.42f
             if (off) c.rects.ring(bx, bry, bead, minOf(3f * u, bead * 0.6f), color) else c.rects.disc(bx, bry, bead * (1f + 0.3f * sound), lit(col, sound))
+            // Where: the bead itself; How wide: the arc's end (kept a little off the bead while the arc is a spot)
+            val where = VmsFocus.mix(mc, MixParam.WHERE); val width = VmsFocus.mix(mc, MixParam.WIDTH)
+            c.handle(where, bx, bry, true, 2 * ri, focus == where, "", "", 2 * x, hintAt = VmsCanvas.HINT_NONE)
+            rays.add(where to mid)
+            val end = mid + maxOf(half, (24f * u / ri).toDouble())
+            c.handle(width, x + ri * sin(end).toFloat(), y - ri * cos(end).toFloat(), true, 2 * ri, focus == width, "", "", 2 * x, hintAt = VmsCanvas.HINT_NONE)
+            rays.add(width to end)
+            val ty = y + m.text * 1.9f
+            if (focus == where) caption(mc, MixParam.WHERE.label, whereText(vms, mc), x, ty)
+            if (focus == width) caption(mc, MixParam.WIDTH.label, widthText(vms, mc), x, ty)
+        }
+        // the knobs' rings, each on its handle's ray; where two handles are on one ray the rings part, each to its side
+        if (c.hintSlot > 0f) {
+            val hinted = rays.filter { c.hinted(it.first) }.sortedBy { Math.floorMod(Math.round(Math.toDegrees(it.second)), 360L) }
+            val at = DoubleArray(hinted.size) { Math.toRadians(Math.floorMod(Math.round(Math.toDegrees(hinted[it].second)), 360L).toDouble()) }
+            val sep = (2 * c.hintR + 6f * u) / ringD.toDouble()
+            repeat(12) {
+                for (k in at.indices) {
+                    if (at.size < 2) break
+                    val n = (k + 1) % at.size
+                    val gapTo = (at[n] - at[k] + (if (n == 0) 2 * PI else 0.0))
+                    if (gapTo < sep) { val push = (sep - gapTo) / 2; at[k] -= push; at[n] += push }
+                }
+            }
+            for ((k, h) in hinted.withIndex()) ray(h.first, x, y, at[k], ringD)
         }
     }
+
+    /** The ring of the knob that turns [f], [d] from the room's middle ([x], [y]) on the ray at angle [t]; a ring in its way moves it along the circle. */
+    private fun ray(f: VmsFocus, x: Float, y: Float, t: Double, d: Float) = c.hint(f, x + d * sin(t).toFloat(), y - d * cos(t).toFloat(), cos(t).toFloat(), sin(t).toFloat())
 
     companion object {
         /** Channels the picture has room for: the pad's four rows. */
@@ -279,5 +325,12 @@ class MixPicture(private val c: VmsCanvas) {
         const val BEHIND = "behind"
         const val LEFT = "left"
         const val RIGHT = "right"
+        const val FRONT_LEFT = "front left"
+        const val FRONT_RIGHT = "front right"
+        const val BEHIND_LEFT = "behind left"
+        const val BEHIND_RIGHT = "behind right"
+        const val MIDDLE = "middle"
+        const val SPOT = "one spot"
+        const val AROUND = "all around"
     }
 }

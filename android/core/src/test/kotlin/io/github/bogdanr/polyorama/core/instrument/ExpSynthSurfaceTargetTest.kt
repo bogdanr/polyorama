@@ -165,23 +165,23 @@ class ExpSynthSurfaceTargetTest {
 
     @Test
     fun knobsMoveThePadsPartWithValueScaling() {
-        cc(30, 64); cc(30, 127)
+        cc(31, 64); cc(31, 127)
         assertEquals(listOf("param 0 cutoff 1.000"), take(), "Drums: the drum kit's cutoff, reaching its end with the knob")
         toMode(ExpSynthSurfaceTarget.Mode.KEYS)
-        cc(31, 0); cc(31, 127)
+        cc(32, 0); cc(32, 127)
         assertEquals(listOf("param 1 resonance 1.000"), take(), "Keys: the selected part")
-        cc(37, 100); cc(37, 90); cc(37, 80)
+        cc(37, 80); cc(37, 90); cc(37, 100)
         val c = take()
         assertEquals(2, c.size)
-        assertTrue(c[1].split(" ")[3].toDouble() < c[0].split(" ")[3].toDouble(), "it counts from its own value, not the room's late one")
+        assertTrue(c[1].split(" ")[3].toDouble() > c[0].split(" ")[3].toDouble(), "it counts from its own value, not the room's late one")
         hit(3, 0, bank = 1); lift(3, 0, bank = 1)   // bank B
         assertEquals(listOf("pad_s_oct_down"), listOf(view().pads[0].label))
         assertEquals(0, view().knobBank, "the pads' bank B leaves the knobs on their first page")
         assertTrue(view().knobs[0].label != "instrument_decay")
         cc(38, 64)                                  // KNOB BANK: the knobs' second page
         assertEquals(1, view().knobBank)
-        assertEquals("instrument_decay", view().knobs[0].label)
-        assertEquals("instrument_level", view().knobs[7].label)
+        assertEquals("instrument_decay", view().knobs[2].label)
+        assertEquals("instrument_level", view().knobs[0].label, "K1 is the volume in both banks")
         assertEquals("6 ms", ExpSynthSurfaceTarget.valueText(Parameter.ATTACK, Parameter.ATTACK.initial))
         assertEquals("5.0 s", ExpSynthSurfaceTarget.valueText(Parameter.RELEASE, 1.0))
         assertEquals("80 %", ExpSynthSurfaceTarget.valueText(Parameter.CUTOFF, .8))
@@ -231,7 +231,7 @@ class ExpSynthSurfaceTargetTest {
         assertEquals("pad_s_mix", v.buttons.getValue("prev").label, "< names the mode it leads to")
         assertEquals("pad_s_keys", v.buttons.getValue("next").label)
         assertEquals("pad_s_hint_drums", v.hint)
-        assertEquals("pad_s_cutoff", v.knobs[0].label)
+        assertEquals("instrument_level", v.knobs[0].label); assertEquals("pad_s_cutoff", v.knobs[1].label)
         assertFalse(v.buttons.getValue("stop").lit, "Stop dark: nothing to stop or undo")
         sink.st = sink.st.copy(canUndo = true)
         assertTrue(view().buttons.getValue("stop").lit)

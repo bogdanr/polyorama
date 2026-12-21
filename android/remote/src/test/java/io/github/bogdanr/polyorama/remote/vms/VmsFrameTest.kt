@@ -594,7 +594,7 @@ class VmsFrameTest {
         pair.set(mixOf("DRUMS", "WHERE"), 0.5 - 20 / 360.0); pair.set(mixOf("BASS", "WHERE"), 0.5 + 25 / 360.0)
         val two = wall(pair, "wall-mix-two-speakers", room(-30f, 30f))
         assertEquals(4, mixHandles(two))
-        assertTrue(two.labels.any { it.text == "Where  25° right" }, "the cursor's handle says where the bass sounds")
+        assertTrue(two.labels.any { it.text == "Where" } && two.labels.any { it.text == "right" }, "the cursor's handle says where the bass sounds, in words: ${two.labels.map { it.text }}")
         // five around: the circle, each machine's arc as wide as it sounds
         val round = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "WIDTH"))
         round.set(mixOf("DRUMS", "WHERE"), 0.5 - 40 / 360.0); round.set(mixOf("DRUMS", "WIDTH"), 0.25); round.set(mixOf("BASS", "WIDTH"), 0.8)

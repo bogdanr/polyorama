@@ -161,7 +161,7 @@ object VmsHost : VmsFeed {
         // pad layout plan VP3 and VP6: the Mix and the Songs
         "Mix" to R.string.vms_mix, "Songs" to R.string.pad_v_songs, "Song" to R.string.vms_song, "Volume" to R.string.pad_v_volume,
         "Where" to R.string.pad_v_where, "How wide" to R.string.pad_v_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
-        "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right)
+        "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right, "front left" to R.string.vms_mix_front_left, "front right" to R.string.vms_mix_front_right, "behind left" to R.string.vms_mix_behind_left, "behind right" to R.string.vms_mix_behind_right, "middle" to R.string.vms_mix_middle, "one spot" to R.string.vms_mix_spot, "all around" to R.string.vms_mix_around)
 
     fun attach(c: Context) { ctx = c.applicationContext; VmsFeed.current = this; VmsSongsHost.warm(c.applicationContext) }
 

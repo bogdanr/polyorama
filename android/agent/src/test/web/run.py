@@ -1468,9 +1468,9 @@ def help_tests(c, base, shots=None):
         heads = texts('.helpsheet h3')
         check(f'{tag}: PAD BANK\'s sheets say so after their mode', len(heads) == 8 and heads[0] == 'Drums' and heads[1] == 'Drums · after PAD BANK' and heads[3] == 'Bass · after PAD BANK', heads)
         bass = c.eval("[...document.querySelectorAll('.helpsheet')][2].querySelector('.helpknobs').textContent.replace(/\\s+/g, ' ').trim()")
-        check(f'{tag}: a knob is named for both knob banks (Bass: K5 Cutoff, Wave after KNOB BANK)', 'K5 Cutoff Wave' in bass and 'after KNOB BANK' in bass and 'vms_' not in bass and 'pad_' not in bass, bass)
+        check(f'{tag}: a knob is named for both knob banks (Bass: K7 Cutoff, Octave after KNOB BANK; K1 Volume in both)', 'K7 Cutoff Octave' in bass and 'K1 Volume' in bass and 'after KNOB BANK' in bass and 'vms_' not in bass and 'pad_' not in bass, bass)
         check(f'{tag}: the second bank\'s names are amber, a knob that is nothing stays faint', c.eval("getComputedStyle(document.querySelector('.helpsheet .helpknob2')).color") == 'rgb(255, 181, 74)'
-              and c.eval("[...document.querySelectorAll('.helpsheet')][0].querySelectorAll('.helpknobs .faint').length") == 4)
+              and c.eval("[...document.querySelectorAll('.helpsheet')][0].querySelectorAll('.helpknobs .faint').length") == 3)
         check(f'{tag}: a lesson left halfway shows where', 'Step 3' in ' '.join(texts('.helplist li')) or 'Pasul 3' in ' '.join(texts('.helplist li')), texts('.helplist li'))
         check(f'{tag}: no sideways scroll', c.eval(no_hscroll))
         if shots: c.shot(os.path.join(shots, f'help-{tag}-vms.png'))

@@ -25,8 +25,12 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * The pad's help on the wall (SMC-PAD plan PD8, `<` + `>` together): the cheat sheet for what the pad plays now, laid out
  * as the SMC-PAD is (its 8 knobs on the left 8 at the top to 1 at the bottom; its 16 pads in the middle, pad 13
  * top-left; its buttons on the right), every word whole and at 28 px or more so it reads from the sofa, no text touching
- * another. Under the title: pad 16 starts the lesson; `<` + `>` again or Back closes it. The wall behind stays faintly
- * visible (black at [VEIL]), so the pads can be tried with the map in view.
+ * another. Under the title: pad 16 starts the lesson; `<` + `>` again or Back closes it. The wall behind is hidden
+ * (black, [VEIL]): what shows behind (VMS-1's own cheat sheet comes up at each change of mode or bank) read as a
+ * second, half-seen sheet over this one (owner 2026-12-21). The sheet's own pads are lit as the pad's are.
+ *
+ * Where PAD BANK gives the pads another meaning, both are on the sheet at once: the first bank's sixteen over the
+ * second's, each pad one line, the bank the pad is on with its heading in white and a filled mark.
  *
  * Each knob is named for both of its banks (pad layout plan VP4: KNOB BANK says nothing until a knob is turned): white
  * what it is in the first, amber ([KNOBS_2]) what it is after KNOB BANK, and under the knobs one amber line says so. The
@@ -79,8 +83,12 @@ object PadHelpHost {
         }
     }
 
-    /** Black, a little see-through: the wall behind still shows what a pad did. */
-    private const val VEIL = 0.88f
+    /** Black: nothing of the wall behind shows through. */
+    private const val VEIL = 1f
+    /** Both of the pads' banks on one sheet: a pad's height, and from the first bank's last row to the second's heading and on to its first row. */
+    private const val PAD_H2 = 44f
+    private const val PAD_GAP2 = 6f
+    private const val BANK_HEAD = 38f
 
     // the sheet's columns (1280 x 720): knobs 48-328, pads 352-936, buttons 960-1232, [GAP] apart at least
     private const val GAP = 24f
@@ -183,7 +191,9 @@ object PadHelpHost {
             val left = Design.SAFE
             val right = Design.W - Design.SAFE
             // the title: what it is about, the instrument, its mode, the pads' second bank (without "What the pad does here" when too long)
-            val parts = listOf(word("pad_help_title"), word(s.title), word(s.mode), word(s.bank)).filter { it.isNotEmpty() }
+            // (the second bank is named in the title only when the sheet shows that bank alone)
+            val both = s.padsOther.size == 16
+            val parts = listOf(word("pad_help_title"), word(s.title), word(s.mode), if (both) "" else word(s.bank)).filter { it.isNotEmpty() }
             val full = parts.joinToString(" · ")
             val title = if (pTitle.measureText(full) <= right - left || parts.size < 2) full else parts.drop(1).joinToString(" · ")
             drawFitted(c, fit(title, right - left, 1, Design.LABEL), left, 84f, 0f, Design.TEXT, a, Paint.Align.LEFT)
@@ -199,7 +209,7 @@ object PadHelpHost {
 
             pHead.color = col(Design.DIM, a)
             c.drawText(word("pad_help_knobs"), KNOBS_X, HEAD_Y, pHead)
-            c.drawText(word("pad_help_pads"), PADS_X, HEAD_Y, pHead)
+            if (!both) c.drawText(word("pad_help_pads"), PADS_X, HEAD_Y, pHead)
             c.drawText(word("pad_help_buttons"), BUTTONS_X, HEAD_Y, pHead)
 
             // the knobs: a ring with the printed number, beside it on one line what the knob is in the knobs' first bank
@@ -231,8 +241,34 @@ object PadHelpHost {
             // whose the amber names are, in amber, under the knobs
             if (amber) drawFitted(c, fit(word(PadHelp.KNOBS_2), KNOBS_W, 1), KNOBS_X, y + 8f, 0f, KNOBS_2, a, Paint.Align.LEFT)
 
+            // both of the pads' banks: the first over the second, a pad one line; the one the pad is on is headed in white
+            if (both) for (b in 0..1) {
+                val pads = if ((b == 1) == s.onSecond) s.pads else s.padsOther
+                val here = (b == 1) == s.onSecond
+                val gridH = 4 * PAD_H2 + 3 * PAD_GAP2
+                val headY = HEAD_Y + b * (gridH + BANK_HEAD + 20f)
+                val ink = if (here) Design.TEXT else Design.DIM
+                line.strokeWidth = 3f; line.color = col(ink, a); fill.color = col(ink, a)
+                if (here) c.drawCircle(PADS_X + 10f, headY - 10f, 10f, fill) else c.drawCircle(PADS_X + 10f, headY - 10f, 8.5f, line)
+                val head = if (b == 0) word("pad_help_pads") else word("pad_help_pads") + " · " + word(PadHelp.BANK_2)
+                drawFitted(c, fit(head, 4 * PAD_W + 3 * PAD_GAP - 32f, 1), PADS_X + 32f, headY, 0f, ink, a, Paint.Align.LEFT)
+                for (row in 0 until 4) for (colI in 0 until 4) {
+                    val p = pads.getOrNull((3 - row) * 4 + colI) ?: SurfaceView.Pad()
+                    val x = PADS_X + colI * (PAD_W + PAD_GAP); val top = headY + 18f + row * (PAD_H2 + PAD_GAP2)
+                    r.set(x + 2f, top + 2f, x + PAD_W - 2f, top + PAD_H2 - 2f)
+                    val color = if (p.color != 0) (0xFF000000.toInt() or p.color) else Design.LIT
+                    val text = p.text.ifEmpty { word(p.label) }
+                    val bright = here && p.level == SurfaceView.Level.BRIGHT
+                    if (bright) { fill.color = col(color, a); c.drawRoundRect(r, 8f, 8f, fill) }
+                    line.strokeWidth = 3f
+                    line.color = col(when { text.isEmpty() && p.level == SurfaceView.Level.OFF -> Design.FAINT; p.level == SurfaceView.Level.OFF -> Design.DIM; else -> color }, a)
+                    c.drawRoundRect(r, 8f, 8f, line)
+                    if (text.isEmpty()) continue
+                    drawFitted(c, fit(text, PAD_W - 14f, 1), x + PAD_W / 2, top + PAD_H2 / 2 + 10f, 0f, if (bright) Design.BLACK else if (p.level == SurfaceView.Level.OFF) Design.DIM else Design.TEXT, a, Paint.Align.CENTER)
+                }
+            }
             // the pads, pad 13 top-left; pad 16 says its number at its top-right, its words under it
-            for (row in 0 until 4) for (colI in 0 until 4) {
+            if (!both) for (row in 0 until 4) for (colI in 0 until 4) {
                 val i = (3 - row) * 4 + colI
                 val p = s.pads.getOrNull(i) ?: SurfaceView.Pad()
                 val x = PADS_X + colI * (PAD_W + PAD_GAP); val top = TOP_Y - 26f + row * (PAD_H + PAD_GAP)

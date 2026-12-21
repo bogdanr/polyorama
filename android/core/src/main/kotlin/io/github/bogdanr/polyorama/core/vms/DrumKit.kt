@@ -45,7 +45,7 @@ enum class DrumVoice(
 
     fun default(p: DrumParam): Double = when (p) { DrumParam.TUNE -> tune; DrumParam.DECAY -> decayMs; DrumParam.TONE -> tone; DrumParam.LEVEL -> 0.8 }
     fun lo(p: DrumParam): Double = when (p) { DrumParam.TUNE -> tuneLo; DrumParam.DECAY -> 20.0; DrumParam.TONE -> toneLo; DrumParam.LEVEL -> 0.0 }
-    fun hi(p: DrumParam): Double = when (p) { DrumParam.TUNE -> tuneHi; DrumParam.DECAY -> 1500.0; DrumParam.TONE -> toneHi; DrumParam.LEVEL -> LEVEL_MAX }
+    fun hi(p: DrumParam): Double = when (p) { DrumParam.TUNE -> tuneHi; DrumParam.DECAY -> 1000.0; DrumParam.TONE -> toneHi; DrumParam.LEVEL -> LEVEL_MAX }
     /** Times and frequencies move on a logarithmic scale. */
     fun log(p: DrumParam): Boolean = p == DrumParam.DECAY || (p == DrumParam.TUNE && !sample) || (p == DrumParam.TONE && noise)
 

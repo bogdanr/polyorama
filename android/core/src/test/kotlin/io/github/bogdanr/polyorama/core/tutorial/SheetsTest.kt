@@ -48,12 +48,13 @@ class SheetsTest {
         val vms = Sheets.of(profile)["vms"]!!
         fun knobs(mode: String, bank: Int) = vms.first { it["mode"] == mode && it["bank"] == bank }.let { (it["knob_names"] as List<String>) to (it["knob_names_2"] as List<String>) }
         val (d1, d2) = knobs("pad_v_drums", 0)
-        assertEquals(listOf("vms_tune", "vms_decay", "vms_tone", "vms_level", "", "", "", ""), d1)
-        assertEquals(listOf("vms_voice", "vms_swing", "vms_tempo", "pad_v_volume", "", "", "", ""), d2)
+        // (K1 is the volume in both banks: the second bank's name is left out where it is the first's)
+        assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "vms_decay", "vms_tone", "", "", ""), d1)
+        assertEquals(listOf("", "vms_swing", "vms_tempo", "vms_voice", "", "", "", ""), d2)
         assertEquals(d1 to d2, knobs("pad_v_drums", 1), "the knobs are the same whichever bank the pads are in")
         val (b1, b2) = knobs("pad_v_bass", 0)
-        assertEquals(listOf("vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance", "vms_env_amount", "vms_drive"), b1)
-        assertEquals(listOf("", "vms_swing", "vms_tempo", "pad_v_volume", "vms_wave", "vms_sub", "vms_octave", "vms_glide"), b2)
+        assertEquals(listOf("pad_v_volume", "vms_drive", "vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance"), b1)
+        assertEquals(listOf("", "vms_swing", "vms_tempo", "vms_env_amount", "vms_wave", "vms_sub", "vms_octave", "vms_glide"), b2)
         // Session, the mixer: the bass's channel on knobs 5 and 6, the drums' on 7 (where a sound is placed needs a room with speakers)
         val (s1, s2) = knobs("pad_v_session", 0)
         assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), s1)
