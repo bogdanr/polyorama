@@ -16,6 +16,9 @@ import java.net.URLEncoder
 /** One request of a stream's address lookup: GET [url] (`{name}` filled from earlier steps), then [take] names values of its JSON answer by dotted path. */
 data class Step(val url: String, val take: Map<String, String>)
 
+/** Nothing cut off a camera's picture ([Source.trim]). */
+val NO_TRIM = listOf(0.0, 0.0, 0.0, 0.0)
+
 /** Where a source came from: added by hand, imported from the NVR (Frigate), or the public catalog. */
 enum class Origin(val id: String) {
     OWN("own"), NVR("nvr"), CATALOG("catalog");
@@ -48,6 +51,8 @@ data class Source(
     val lon: Double = Double.NaN,
     /** It looks under water (an aquarium, a reef): a new window on it is a porthole (owner 2026-12-12). */
     val underwater: Boolean = false,
+    /** What to cut off its picture (left, top, right, bottom, fractions): burned-in text, visitors' heads. */
+    val trim: List<Double> = NO_TRIM,
 ) {
     val located: Boolean get() = !lat.isNaN() && !lon.isNaN()
 }
@@ -83,6 +88,8 @@ data class Pane(
     val style: Style = Style.PVC,
     val sound: Boolean = true,
     val quality: Quality = Quality.AUTO,
+    /** Cameras to show instead while [source] is black, off air or silent on the line, in order. */
+    val alt: List<String> = emptyList(),
 ) {
     fun clamped(): Pane {
         val ww = w.coerceIn(Windows.MIN_SIZE, 1.0)
@@ -171,7 +178,14 @@ object Windows {
         "steps" to s.steps.map { linkedMapOf("url" to it.url, "take" to LinkedHashMap(it.take)) },
         "origin" to s.origin.id, "sound" to s.sound, "nvr" to s.nvr,
         "tz" to s.tz, "lat" to s.lat.takeIf { !it.isNaN() }, "lon" to s.lon.takeIf { !it.isNaN() }, "underwater" to s.underwater,
+        "trim" to s.trim.takeIf { it != NO_TRIM },
     )
+
+    /** Four fractions (left, top, right, bottom) that leave at least a third of the picture each way; else no trim. */
+    fun validTrim(l: List<*>?): List<Double> {
+        val t = l.orEmpty().map { (it as? Number)?.toDouble() ?: return NO_TRIM }
+        return if (t.size == 4 && t.all { it in 0.0..0.6 } && t[0] + t[2] <= 0.67 && t[1] + t[3] <= 0.67) t else NO_TRIM
+    }
 
     /** A time zone the walls know; anything else is dropped (empty). */
     fun validTz(tz: String?): String {
@@ -209,6 +223,7 @@ object Windows {
             lat = (o["lat"] as? Number)?.toDouble()?.takeIf { it in -90.0..90.0 } ?: Double.NaN,
             lon = (o["lon"] as? Number)?.toDouble()?.takeIf { it in -180.0..180.0 } ?: Double.NaN,
             underwater = o["underwater"] as? Boolean ?: false,
+            trim = validTrim(o["trim"] as? List<*>),
         )
     }
 
@@ -220,7 +235,7 @@ object Windows {
     fun paneMap(p: Pane): Map<String, Any?> = linkedMapOf(
         "source" to p.source, "x" to round(p.x), "y" to round(p.y), "w" to round(p.w), "h" to round(p.h),
         "style" to p.style.id, "sound" to p.sound, "quality" to p.quality.id,
-    )
+    ) + (if (p.alt.isEmpty()) emptyMap() else mapOf("alt" to p.alt))
 
     private fun round(v: Double) = Math.round(v * 10000.0) / 10000.0
 
@@ -234,7 +249,8 @@ object Windows {
         if (!validId(src)) return null
         fun d(k: String, def: Double) = (m[k] as? Number)?.toDouble()?.takeIf { !it.isNaN() } ?: def
         return Pane(src, d("x", 0.0), d("y", 0.0), d("w", 0.5), d("h", 0.5), Style.byId(m["style"] as? String),
-            m["sound"] as? Boolean ?: true, Quality.byId(m["quality"] as? String)).clamped()
+            m["sound"] as? Boolean ?: true, Quality.byId(m["quality"] as? String),
+            (m["alt"] as? List<*>).orEmpty().mapNotNull { (it as? String)?.takeIf(::validId) }.take(3)).clamped()
     }
 }
 
@@ -305,7 +321,12 @@ object PaneFit {
      * The part of a [vw] x [vh] video that covers a [gw] x [gh] glass, centred: (u0, v0, u1, v1), v0 = the top.
      * Unknown size (0): all of it.
      */
-    fun cover(vw: Int, vh: Int, gw: Double, gh: Double): DoubleArray {
+    fun cover(vw: Int, vh: Int, gw: Double, gh: Double, trim: List<Double> = NO_TRIM): DoubleArray {
+        if (trim != NO_TRIM && vw > 0 && vh > 0) {
+            val tw = 1 - trim[0] - trim[2]; val th = 1 - trim[1] - trim[3]
+            val c = cover(maxOf(1, (vw * tw).toInt()), maxOf(1, (vh * th).toInt()), gw, gh)
+            return doubleArrayOf(trim[0] + c[0] * tw, trim[1] + c[1] * th, trim[0] + c[2] * tw, trim[1] + c[3] * th)
+        }
         if (vw <= 0 || vh <= 0 || gw <= 0 || gh <= 0) return doubleArrayOf(0.0, 0.0, 1.0, 1.0)
         val va = vw.toDouble() / vh
         val ga = gw / gh
@@ -477,8 +498,14 @@ object WindowsCatalog {
             lon = if (s.lon.isNaN()) c.lon else s.lon,
             underwater = s.underwater || c.underwater,
             place = s.place.ifEmpty { c.place },
+            trim = if (s.trim == NO_TRIM) c.trim else s.trim,
         )
     }
+
+    /** The catalog's places (the room as a whole somewhere else), next to its cameras. */
+    fun places(text: String): List<WindowPlace> = try {
+        (MiniJson.obj(text)["places"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let(WindowPlaces::place) }.distinctBy { it.id }
+    } catch (e: Exception) { emptyList() }
 
     fun parse(text: String): List<Source> = try {
         (MiniJson.obj(text)["sources"] as? List<*>).orEmpty()

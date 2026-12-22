@@ -3844,6 +3844,26 @@
     <string name="win_overlay_try">Arată 10 s</string>
     <string name="win_overlay_or">sau</string>
     <string name="win_overlay_walls">proiectoarele (niciunul = toate)</string>
+    <string name="win_places">Unde merge camera</string>
+    <string name="win_places_hint">Un singur loc pe toți pereții odată. Singură, camera merge unde arată bine la ora asta; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele.</string>
+    <string name="win_places_get">Adu locurile</string>
+    <string name="win_places_added">%1$d locuri adăugate</string>
+    <string name="win_place_good">arată bine acum</string>
+    <string name="win_place_here">camera e aici</string>
+    <string name="win_place_dark">acolo e noapte acum</string>
+    <string name="win_place_day">acolo e zi acum</string>
+    <string name="win_place_season">în afara sezonului</string>
+    <string name="win_place_own">Ferestrele voastre</string>
+    <string name="win_place_own_hint">așezate mai jos</string>
+    <string name="win_role_front">Față</string>
+    <string name="win_role_left">Stânga</string>
+    <string name="win_role_right">Dreapta</string>
+    <string name="win_role_back">Spate</string>
+    <string name="win_role_ceiling">Tavan</string>
+    <string name="win_role_floor">Podea</string>
+    <string name="win_role_auto">După harta camerei</string>
+    <string name="win_role_none">Niciunul</string>
+    <string name="win_own_hint">Se văd când alegeți „Ferestrele voastre”.</string>
     <string name="typing_until_key">Până la tasta %1$s: %2$d din %3$d taste gata</string>
     <string name="typing_all_open">Toate tastele sunt deschise!</string>
     <string name="typing_need_careful">%1$s: mai atent</string>

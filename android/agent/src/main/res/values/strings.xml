@@ -3857,6 +3857,26 @@
     <string name="win_overlay_try">Show for 10 s</string>
     <string name="win_overlay_or">or</string>
     <string name="win_overlay_walls">the projectors (none = all)</string>
+    <string name="win_places">Where the room goes</string>
+    <string name="win_places_hint">One place on every wall at once. By itself the room goes where it looks good at this hour; Up and Down on the remote change the place, OK opens the windows.</string>
+    <string name="win_places_get">Get the places</string>
+    <string name="win_places_added">%1$d places added</string>
+    <string name="win_place_good">looks good now</string>
+    <string name="win_place_here">the room is here</string>
+    <string name="win_place_dark">it is dark there now</string>
+    <string name="win_place_day">it is daytime there now</string>
+    <string name="win_place_season">out of season</string>
+    <string name="win_place_own">Your own windows</string>
+    <string name="win_place_own_hint">as placed below</string>
+    <string name="win_role_front">Front</string>
+    <string name="win_role_left">Left</string>
+    <string name="win_role_right">Right</string>
+    <string name="win_role_back">Back</string>
+    <string name="win_role_ceiling">Ceiling</string>
+    <string name="win_role_floor">Floor</string>
+    <string name="win_role_auto">From the room\'s map</string>
+    <string name="win_role_none">None</string>
+    <string name="win_own_hint">These show when you choose Your own windows.</string>
     <string name="typing_until_key">To open key %1$s: %2$d of %3$d keys ready</string>
     <string name="typing_all_open">Every key is open!</string>
     <string name="typing_need_careful">%1$s: more careful</string>

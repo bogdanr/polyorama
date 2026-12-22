@@ -356,8 +356,8 @@ object Nav {
         if (def != null && Scenes.isVms(def.id) && (p.key == Key.LEFT || p.key == Key.RIGHT || p.key == Key.UP || p.key == Key.DOWN || p.key == Key.OK))
             return Result(s, Effect.SceneKey(p.key, p.repeat, def.id), changed = false)
         if (p.repeat != 0) return none
-        // Ferestre (owner 2026-12-12: "să deschidem fereastra cu telecomanda"): OK opens or shuts the room's windows, Up
-        // opens, Down shuts. Its one setting (sound) is set from the phone or the web page.
+        // Ferestre (owner 2026-12-12: "să deschidem fereastra cu telecomanda"): OK opens or shuts the room's windows; Up
+        // and Down go to the next and the previous place (owner 2026-12-22). Its one setting (sound) is set from the phone or the web page.
         if (def?.id == Scenes.WINDOWS.id && s.strip !in 0 until n && (p.key == Key.OK || p.key == Key.UP || p.key == Key.DOWN))
             return Result(s, Effect.SceneKey(p.key, p.repeat, def.id), changed = false)
         if (def != null && s.strip in 0 until n) {

@@ -23,6 +23,7 @@ import io.github.bogdanr.polyorama.agent.scene.SceneSnap
 import io.github.bogdanr.polyorama.agent.scene.gfx.Gfx
 import io.github.bogdanr.polyorama.core.windows.Pane
 import io.github.bogdanr.polyorama.core.windows.PaneFit
+import io.github.bogdanr.polyorama.core.windows.PictureCheck
 import io.github.bogdanr.polyorama.core.windows.PlaceLine
 import io.github.bogdanr.polyorama.core.windows.Source
 import io.github.bogdanr.polyorama.core.windows.Style
@@ -65,13 +66,15 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     private val labels = HashMap<String, Tex>()
 
     private var vprog = 0; private var tprog = 0; private var mprog = 0
-    private var sprog = 0; private var aprog = 0; private var pprog = 0; private var vao = 0
+    private var sprog = 0; private var aprog = 0; private var pprog = 0; private var lprog = 0; private var vao = 0
 
     override val wantFps: Int get() = 30
 
     override fun created() {
         // A new GL context: what the old one held is gone; the players start again into new textures.
         releaseAll(gl = false)
+        tinyFbo = 0; tinyTex = 0; layerFbo = 0; layerTex = 0; layerKey = null
+        lprog = Gl.program(VS_PX, FS_LAYER)
         vprog = Gl.program(VS_VIDEO, FS_VIDEO)
         tprog = Gl.program(VS_PX, FS_TEX)
         mprog = Gl.program(VS_PX, FS_MONITOR)
@@ -86,11 +89,15 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         releaseAll(gl)
         status = emptyList()
         WindowsOpen.reset()
+        WindowsAmbience.stop()
+        if (gl && layerTex != 0) { glDeleteTextures(1, intArrayOf(layerTex), 0); glDeleteFramebuffers(1, intArrayOf(layerFbo), 0) }
+        layerTex = 0; layerFbo = 0; layerKey = null
+        titleOf = null; bad.clear(); waiting.clear(); deadSeen.clear()
     }
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val sources = WindowsStore.sources
-        val panes = WindowsStore.here().filter { it.source in sources }
+        val panes = WindowsStore.here().map { standIn(it, sources) }.filter { it.source in sources }
         val want = LinkedHashMap<String, Pair<Source, Boolean>>()
         val keyOf = panes.map { p ->
             val src = sources.getValue(p.source)
@@ -101,9 +108,9 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             k
         }
         reconcile(want)
-        if (panes.isEmpty() || w <= 0 || h <= 0) return 0
-
         val now = SystemClock.elapsedRealtime()
+        if (panes.isEmpty() || w <= 0 || h <= 0) { WindowsAmbience.stop(); titleOf = WindowsStore.placeId(); return 0 }
+
         val open = WindowsOpen.step(now)
         val vol = when (s.def?.let { d -> runCatching { d.option(s.params, "sound") }.getOrNull() }) { "off" -> 0f; "quiet" -> 0.35f; else -> 1f }
         val voice = PaneFit.voice(panes, sources)
@@ -111,11 +118,16 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         // A shut window lets a third of its camera's sound through; opening it lets the rest in.
         val through = if (voice >= 0 && panes[voice].style == Style.PVC) WindowsOpen.loudness(open) else 1f
         for (f in feeds.values) f.live.volume(if (f.key == voiced) vol * through else 0f)
+        // The place's own sound, unless a camera here has real sound; softer behind a shut window (not as much as a camera: it is quiet as it is).
+        val place = WindowsStore.place()
+        val behind = if (panes.any { it.style == Style.PVC }) 0.55f + 0.45f * open.toFloat() else 1f
+        WindowsAmbience.set(ctx, if (voice >= 0 || place == null) "" else place.ambience, vol * behind)
 
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) // premultiplied
         glBindVertexArray(vao)
         val scale = w / Design.W
+        val still = frames(panes, open, w, h)
         var n = 0
         // Full-screen windows first: framed ones sit on top of them.
         for (i in panes.indices.sortedBy { if (panes[it].style == Style.FULL) 0 else 1 }) {
@@ -133,11 +145,11 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
                     val t = PaneFit.profile(r, w)
                     val geo = WinGeo(r, t, w, h)
                     if (a > 0f) drawVideo(f, r.inset(geo.tf), w, h, a)
-                    drawWindow(geo, open, w, h)
+                    if (still) drawFrames(if (open == 0.0) r else null, w, h) else drawWindow(geo, open, w, h)
                 }
                 Style.PORTHOLE -> {
                     if (a > 0f) drawVideo(f, g, w, h, a, circle = true)
-                    drawPorthole(r, w, h)
+                    if (still) drawFrames(r, w, h) else drawPorthole(r, w, h)
                 }
                 Style.MONITOR -> {
                     if (a > 0f) drawVideo(f, g, w, h, a)
@@ -148,12 +160,150 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             drawLabels(p, src, f, g, w, h, scale, now)
             n++
         }
-        glBindVertexArray(0)
+        drawTitle(place, w, h, scale, now)
         glDisable(GL_BLEND)
+        if (now - checkedAt > CHECK_MS) { checkedAt = now; instead = bad.filterValues { it > now }.keys.toList(); for (p in panes) feeds[keyOf[panes.indexOf(p)]]?.let { check(p, it, w, h, now) } }
+        glBindVertexArray(0)
         if (now - statusAt > 1000) { statusAt = now; status = feeds.values.map { it.live } }
         drawnAt = now
         watch(feeds.values.map { it.live })
         return n
+    }
+
+    // ---- the frames, kept ---------------------------------------------------------------------------------------------
+
+    /**
+     * A window that does not move is the same picture every frame, and its aluminium or brass costs more than the video
+     * (p2, 2026-12-22: 20 fps with one window). So the frames at rest are drawn once into [layerTex] and only laid over
+     * the video. Not while a window turns, nor when an open sash could cover another window.
+     */
+    private var layerFbo = 0; private var layerTex = 0
+    private var layerKey: Any? = null
+
+    private fun frames(panes: List<Pane>, open: Double, w: Int, h: Int): Boolean {
+        val framed = panes.filter { it.style == Style.PVC || it.style == Style.PORTHOLE }
+        if (framed.isEmpty() || (open != 0.0 && open != 1.0)) return false
+        val rects = framed.map { PaneFit.rect(it, w, h) }
+        if (framed.size > 1) {
+            if (open != 0.0 && framed.any { it.style == Style.PVC }) return false
+            for (i in rects.indices) for (j in 0 until i) { val a = rects[i]; val b = rects[j]; if (a.l < b.r && b.l < a.r && a.b < b.t && b.b < a.t) return false }
+        }
+        val key = listOf(framed.map { it.style }, rects.map { listOf(it.l, it.b, it.r, it.t) }, open, w, h)
+        if (key == layerKey) return layerTex != 0
+        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
+        if (layerTex != 0) glDeleteTextures(1, intArrayOf(layerTex), 0)
+        layerTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        if (layerFbo == 0) layerFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, layerTex)
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glBindFramebuffer(GL_FRAMEBUFFER, layerFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layerTex, 0)
+        val ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        if (ok) {
+            glViewport(0, 0, w, h)
+            glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT)
+            for ((i, p) in framed.withIndex()) if (p.style == Style.PVC) drawWindow(WinGeo(rects[i], PaneFit.profile(rects[i], w), w, h), open, w, h) else drawPorthole(rects[i], w, h)
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, was)
+        glViewport(0, 0, w, h)
+        if (!ok) { glDeleteTextures(1, intArrayOf(layerTex), 0); layerTex = 0 }
+        layerKey = key
+        return ok
+    }
+
+    /** The kept frames over the picture, only where [r] is; null = everywhere (an open sash reaches past its frame). */
+    private fun drawFrames(r: PaneFit.Rect?, w: Int, h: Int) {
+        glUseProgram(lprog)
+        if (r == null) glUniform4f(glGetUniformLocation(lprog, "u_quad"), 0f, 0f, w.toFloat(), h.toFloat())
+        else glUniform4f(glGetUniformLocation(lprog, "u_quad"), r.l.toFloat() - 2, r.b.toFloat() - 2, r.r.toFloat() + 2, r.t.toFloat() + 2)
+        glUniform2f(glGetUniformLocation(lprog, "u_res"), w.toFloat(), h.toFloat())
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, layerTex)
+        glUniform1i(glGetUniformLocation(lprog, "u_tex"), 0)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindTexture(GL_TEXTURE_2D, 0)
+    }
+
+    // ---- a camera instead of another, and the place's name -----------------------------------------------------------
+
+    /** Cameras that are black, off air or do not come, until when others stand in for them. */
+    private val bad = HashMap<String, Long>()
+    /** Since when a camera has had no picture. */
+    private val waiting = HashMap<String, Long>()
+    private val deadSeen = HashMap<String, Int>()
+    private var checkedAt = 0L
+
+    /** [p] on the first of its cameras that works; all of them bad: its own. */
+    private fun standIn(p: Pane, sources: Map<String, Source>): Pane {
+        if (p.alt.isEmpty()) return p
+        val now = SystemClock.elapsedRealtime()
+        val id = (listOf(p.source) + p.alt).firstOrNull { it in sources && (bad[it] ?: 0L) < now } ?: p.source
+        return if (id == p.source) p else p.copy(source = id, alt = p.alt + p.source)
+    }
+
+    /** Every few seconds, for a window that has another camera to turn to: is there a picture, and is it one? */
+    private fun check(p: Pane, f: Feed, w: Int, h: Int, now: Long) {
+        if (p.alt.isEmpty()) return
+        val id = p.source
+        if (!f.live.showing) {
+            val since = now - waiting.getOrPut(id) { now }
+            if (since > NO_PICTURE_MS || (f.live.failures >= 2 && since > REFUSED_MS)) turn(id, "no picture (${f.live.error.ifEmpty { "it does not come" }})", now)
+            return
+        }
+        waiting.remove(id)
+        val n = if (now - f.live.firstFrameMs > 2000 && PictureCheck.dead(tiny(f, w, h) ?: return)) (deadSeen[id] ?: 0) + 1 else 0
+        deadSeen[id] = n
+        if (n >= 3) turn(id, "a black or flat picture", now)
+    }
+
+    private fun turn(id: String, why: String, now: Long) {
+        bad[id] = now + BAD_MS; waiting.remove(id); deadSeen.remove(id)
+        AgentLog.add("windows: $id: $why; another camera for ${BAD_MS / 60_000} min")
+    }
+
+    private var tinyFbo = 0; private var tinyTex = 0
+    private val tinyPx = java.nio.ByteBuffer.allocateDirect(PictureCheck.W * PictureCheck.H * 4)
+
+    /** The camera's picture at 16 x 9, read back; null when this GPU will not. */
+    private fun tiny(f: Feed, w: Int, h: Int): ByteArray? {
+        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
+        if (tinyFbo == 0) {
+            tinyTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+            glBindTexture(GL_TEXTURE_2D, tinyTex)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, PictureCheck.W, PictureCheck.H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glBindTexture(GL_TEXTURE_2D, 0)
+            tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tinyTex, 0)
+        try {
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return null
+            glViewport(0, 0, PictureCheck.W, PictureCheck.H)
+            drawVideo(f, PaneFit.Rect(0.0, 0.0, PictureCheck.W.toDouble(), PictureCheck.H.toDouble()), PictureCheck.W, PictureCheck.H, 1f)
+            tinyPx.position(0)
+            glReadPixels(0, 0, PictureCheck.W, PictureCheck.H, GL_RGBA, GL_UNSIGNED_BYTE, tinyPx)
+            return ByteArray(tinyPx.capacity()).also { tinyPx.position(0); tinyPx.get(it) }
+        } finally {
+            glBindFramebuffer(GL_FRAMEBUFFER, was)
+            glViewport(0, 0, w, h)
+        }
+    }
+
+    private var titleOf: String? = null
+    private var titleAt = 0L
+
+    /** Where the room has just arrived, on the front wall for a few seconds: the place, its time and weather. */
+    private fun drawTitle(p: io.github.bogdanr.polyorama.core.windows.WindowPlace?, w: Int, h: Int, scale: Float, now: Long) {
+        val id = p?.id ?: WindowsStore.placeId()
+        if (id != titleOf) { titleOf = id; titleAt = now }
+        if (p == null || now - titleAt > TITLE_MS || WindowsStore.mySurface() != io.github.bogdanr.polyorama.core.room.Surface.FRONT) return
+        val name = p.title(ctx.resources.configuration.locales[0]?.language ?: "en")
+        val at = Source("place-${p.id}", name, "", place = name, tz = p.tz, lat = p.lat, lon = p.lon)
+        val t = label("title", PlaceLine.text(at, System.currentTimeMillis(), WindowsPlaces.tempC(at)).ifEmpty { name }, scale * 1.3f, null)
+        quad(t, w / 2.0 - t.w / 2, (48 * scale).toDouble(), w, h)
     }
 
     // ---- players ------------------------------------------------------------------------------------------------
@@ -215,7 +365,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     // ---- the video ----------------------------------------------------------------------------------------------
 
     private fun drawVideo(f: Feed, g: PaneFit.Rect, w: Int, h: Int, alpha: Float, circle: Boolean = false) {
-        val c = PaneFit.cover(f.live.videoW, f.live.videoH, g.w, g.h)
+        val c = PaneFit.cover(f.live.videoW, f.live.videoH, g.w, g.h, f.live.source.trim)
         glUseProgram(vprog)
         glUniform4f(glGetUniformLocation(vprog, "u_rect"), g.l.toFloat(), g.b.toFloat(), g.r.toFloat(), g.t.toFloat())
         glUniform2f(glGetUniformLocation(vprog, "u_res"), w.toFloat(), h.toFloat())
@@ -457,6 +607,16 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
 
     companion object {
         private const val FADE_MS = 600.0
+        private const val TITLE_MS = 5_000L
+        private const val CHECK_MS = 4_000L
+        private const val NO_PICTURE_MS = 25_000L
+        /** A camera whose address answers with an error gets less time. */
+        private const val REFUSED_MS = 4_000L
+        /** How long another camera stands in before the first one is tried again. */
+        private const val BAD_MS = 10 * 60_000L
+        /** The cameras others stand in for now, for `GET /api/windows`. */
+        @Volatile var instead: List<String> = emptyList()
+            private set
         /** The chip under a label: 45 % black. */
         private const val CHIP_ALPHA = 115
         /** Not drawn this long (the dark pause, the menu over the scene, a scene switch the GL thread has not reached): the streams pause. */
@@ -471,6 +631,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
                 if (SystemClock.elapsedRealtime() - drawnAt > IDLE_MS) {
                     if (list.any { !it.paused }) AgentLog.add("windows: not drawn for ${IDLE_MS / 1000} s: ${list.size} stream(s) paused")
                     list.forEach { it.pause() }
+                    WindowsAmbience.stop()
                 }
                 watchdog.postDelayed(this, 2_000L)
             }
@@ -539,9 +700,13 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
                 vec2 q = d * (0.86 + 0.14 * r2);
                 float ca = 0.012 * r2 * rr;
                 vec3 c;
+                // Near the middle the colours part by less than half a pixel: one look at the video is enough.
+                if (ca * rr * u_circle < 0.5) c = texture(u_tex, uvOf(q * 0.5 + 0.5)).rgb;
+                else {
                 c.r = texture(u_tex, uvOf(q * (1.0 + ca) * 0.5 + 0.5)).r;
                 c.g = texture(u_tex, uvOf(q * 0.5 + 0.5)).g;
                 c.b = texture(u_tex, uvOf(q * (1.0 - ca) * 0.5 + 0.5)).b;
+                }
                 c *= 1.0 - 0.42 * smoothstep(0.45, 1.0, rr);
                 c *= vec3(0.96, 1.0, 1.0);
                 a *= u_alpha;
@@ -571,6 +736,14 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             uniform sampler2D u_tex;
             out vec4 o;
             void main() { o = texture(u_tex, v_uv); }
+        """
+
+        /** The kept frames, pixel for pixel. */
+        private const val FS_LAYER = """#version 300 es
+            precision mediump float;
+            uniform sampler2D u_tex;
+            out vec4 o;
+            void main() { o = texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0); }
         """
 
         /** A monitor: one line round the picture, every edge anti-aliased by its own distance. */

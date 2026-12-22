@@ -121,6 +121,7 @@ import kotlin.concurrent.thread
  *   POST /api/windows/source|wall|frigate|catalog         change them
  *   POST /api/windows/show?source=|url=&name=&s=10&size=0.8&units=all|<unit,unit>   a camera over everything (Home Assistant)
  *   POST /api/windows/hide?units=                          takes it away
+ *   POST /api/windows/place?id=  /places?json=|delete=|catalog=  /roles?front=&left=&...   where the whole room goes (WindowsHttp)
  *
  * The projector as a lamp (plan light-fixtures v3), replicated like a scene so every wall renders
  * the same light; Home Assistant, the web UI and the on-wall menu all write it through one surface:

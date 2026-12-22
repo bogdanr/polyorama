@@ -210,7 +210,13 @@
    "tz": "America/New_York",
    "lat": 33.763,
    "lon": -84.395,
-   "underwater": true
+   "underwater": true,
+   "trim": [
+    0,
+    0,
+    0,
+    0.36
+   ]
   },
   {
    "id": "stralsund",
@@ -247,6 +253,211 @@
    "tz": "Europe/Zagreb",
    "lat": 43.508,
    "lon": 16.44
+  }
+ ],
+ "places": [
+  {
+   "id": "under",
+   "name": "Under water",
+   "name_ro": "Sub apă",
+   "light": "any",
+   "ambience": "underwater-1",
+   "order": 1,
+   "walls": {
+    "front": [
+     {
+      "source": "sharks",
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "style": "full",
+      "sound": false,
+      "alt": [
+       "ocean-voyager"
+      ]
+     }
+    ],
+    "left": [
+     {
+      "source": "jellies",
+      "x": 0,
+      "y": 0,
+      "w": 0.5,
+      "h": 0.889,
+      "style": "porthole",
+      "sound": false,
+      "alt": [
+       "ocean-voyager"
+      ]
+     }
+    ],
+    "right": [
+     {
+      "source": "tropical-reef",
+      "x": 0,
+      "y": 0,
+      "w": 0.5,
+      "h": 0.889,
+      "style": "porthole",
+      "sound": false,
+      "alt": [
+       "ocean-voyager"
+      ]
+     }
+    ],
+    "ceiling": [
+     {
+      "source": "jellies",
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 1,
+      "style": "full",
+      "sound": false,
+      "alt": [
+       "ocean-voyager"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "pacific",
+   "name": "Pacific",
+   "name_ro": "Pacific",
+   "light": "day",
+   "lat": 20.684,
+   "lon": -156.443,
+   "tz": "Pacific/Honolulu",
+   "ambience": "waves-1",
+   "order": 2,
+   "walls": {
+    "front": [
+     {
+      "source": "maui-wailea",
+      "x": 0,
+      "y": 0,
+      "w": 0.86,
+      "h": 0.88,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "honolulu-kahala"
+      ]
+     }
+    ],
+    "left": [
+     {
+      "source": "honolulu-kahala",
+      "x": 0,
+      "y": 0,
+      "w": 0.62,
+      "h": 0.84,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "maui-wailea"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "mountain",
+   "name": "Mountain cabin",
+   "name_ro": "Cabană la munte",
+   "light": "day",
+   "lat": 37.716,
+   "lon": -119.646,
+   "tz": "America/Los_Angeles",
+   "ambience": "cabin-1",
+   "order": 3,
+   "walls": {
+    "front": [
+     {
+      "source": "yosemite",
+      "x": 0,
+      "y": 0,
+      "w": 0.86,
+      "h": 0.88,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "grouse-mountain"
+      ]
+     }
+    ],
+    "left": [
+     {
+      "source": "grouse-mountain",
+      "x": 0,
+      "y": 0,
+      "w": 0.62,
+      "h": 0.84,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "yosemite"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "port",
+   "name": "Harbour at night",
+   "name_ro": "Port seara",
+   "light": "night",
+   "lat": 43.695,
+   "lon": 7.265,
+   "tz": "Europe/Paris",
+   "ambience": "harbour-1",
+   "order": 5,
+   "walls": {
+    "front": [
+     {
+      "source": "nice",
+      "x": 0,
+      "y": 0,
+      "w": 0.86,
+      "h": 0.88,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "split"
+      ]
+     }
+    ],
+    "left": [
+     {
+      "source": "stralsund",
+      "x": 0,
+      "y": 0,
+      "w": 0.62,
+      "h": 0.84,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "nice"
+      ]
+     }
+    ],
+    "right": [
+     {
+      "source": "split",
+      "x": 0,
+      "y": 0,
+      "w": 0.62,
+      "h": 0.84,
+      "style": "pvc",
+      "sound": false,
+      "alt": [
+       "nice"
+      ]
+     }
+    ]
+   }
   }
  ]
 }

@@ -964,6 +964,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             return
         }
         if (preview && def != null) {
+            // Ferestre: the place it would start in now; it changes with the hour at most, not with every focus.
+            if (def.id == Scenes.WINDOWS.id) io.github.bogdanr.polyorama.agent.windows.WindowsStore.run(showMs() / 3_600_000L * 3_600_000L)
             scene.play(placed(SceneSnap(def, scenePrefs.seedFor(def, 0L), s.appliedMs, scenePrefs.params(def), me, wallsN)))
             stripWindow(false)
             sceneShown = 0L
@@ -1023,6 +1025,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         else if (!activeMe && !preview) AgentService.instance?.let { svc -> io.github.bogdanr.polyorama.core.stereo.Glasses.forWall(def, params) { svc.settings.effective(it) } } ?: params
         else params
         // Ferestre: a wall with no window of its own is dark (owner 2026-12-12: "Pereții fără fereastră trebuie să fie opriți").
+        if (def.id == Scenes.WINDOWS.id) io.github.bogdanr.polyorama.agent.windows.WindowsStore.run(s.sceneT0)
         val blank = def.id == io.github.bogdanr.polyorama.core.windows.Windows.SCENE && io.github.bogdanr.polyorama.agent.windows.WindowsStore.here().isEmpty()
         val snap = placed(SceneSnap(def, s.seed, s.sceneT0, shown, me, wallsN, pace = s.pace, blank = blank))
         // The menu is open on this wall over what runs: the scene surface is above the launcher
@@ -1352,9 +1355,11 @@ class HomeActivity : Activity(), Cluster.Listener {
             is Effect.SceneKey -> {
                 if (Scenes.isVms(e.scene)) io.github.bogdanr.polyorama.agent.vms.VmsHost.key(e.key, e.repeat)
                 else if (e.scene == Scenes.WINDOWS.id) {
-                    val on = when (e.key) { Key.UP -> "1"; Key.DOWN -> "0"; else -> "toggle" }
                     AgentService.instance?.let { svc ->
-                        thread(name = "windows-open") { io.github.bogdanr.polyorama.agent.windows.WindowsHttp(svc).open(on, emptyMap(), "remote") }
+                        thread(name = "windows-key") {
+                            val http = io.github.bogdanr.polyorama.agent.windows.WindowsHttp(svc)
+                            when (e.key) { Key.UP -> http.step(1, "remote"); Key.DOWN -> http.step(-1, "remote"); else -> http.open("toggle", emptyMap(), "remote") }
+                        }
                     }
                 } else io.github.bogdanr.polyorama.agent.archeology.ArchInput.key(e.key, e.repeat)
                 scene.wake() // the still artefact draws 5 frames a second: start the turn at once

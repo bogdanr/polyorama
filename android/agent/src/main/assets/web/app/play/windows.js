@@ -2,7 +2,7 @@
 // cameras (from the NVR, the catalog, or typed in) and, for each projector, where its windows sit and how they look.
 import { html, useState, useEffect, useRef, useCallback } from '../../vendor/preact-htm.js'
 import { api, post, q, session, checked } from '../core/api.js'
-import { t } from '../core/i18n.js'
+import { t, LANG } from '../core/i18n.js'
 import { Dialog, Icon, Seg, accentVar } from '../core/ui.js'
 
 const MIN = 0.08
@@ -32,13 +32,16 @@ export function WindowsPage({ cluster, toast, roomName }) {
   if (!data) return html`<div class="empty-state"><p role="status">${error || t('win_loading')}</p><button class="btn" onClick=${load}>${t('win_retry')}</button></div>`
   const sources = data.sources || [], byId = Object.fromEntries(sources.map(s => [s.id, s]))
   const running = scene?.running && scene?.scene === 'windows'
-  const start = async () => {
+  const start = async place => {
     setBusy(true)
-    try { const r = await post('/api/scene?' + q({ id: 'windows' })); if (r?.error) throw new Error(r.error); toast(t('win_started')); await load() }
+    try { if (typeof place === 'string') checked(await post('/api/windows/place?' + q({ id: place })))
+      if (running) return await load()
+      const r = await post('/api/scene?' + q({ id: 'windows' })); if (r?.error) throw new Error(r.error); toast(t('win_started')); await load() }
     catch (e) { toast(e.message, true) } finally { setBusy(false) }
   }
   const stop = async () => { try { await post('/api/scene?stop=1'); await load() } catch (e) { toast(e.message, true) } }
-  const panesOn = walls.filter(w => (data.walls?.[w.unit_id] || []).length).length
+  const places = data.places || []
+  const panesOn = places.length || walls.filter(w => (data.walls?.[w.unit_id] || []).length).length
   return html`<div class="windowspage">
     <div class="top"><div><div class="eyebrow">${roomName || t('win_room')} / ${t('ux_library')}</div><h1>${t('scene_windows')}</h1>
       <p class="sub">${t('win_sub')}</p></div>
@@ -47,8 +50,10 @@ export function WindowsPage({ cluster, toast, roomName }) {
           try { const r = checked(await post('/api/windows/open?' + q({ on: data.open ? 0 : 1 }))); setData({ ...data, open: r.open }) } catch (e) { toast(e.message, true) }
         }}>${data.open ? t('win_shut') : t('win_open')}</button>`}
         ${running ? html`<button class="btn" onClick=${stop}>${t('win_stop')}</button>`
-        : html`<button class="btn primary" disabled=${busy || !panesOn} onClick=${start}><${Icon} name="WINDOW" size=${18}/> ${t('win_start')}</button>`}</div></div>
+        : html`<button class="btn primary" disabled=${busy || !panesOn} onClick=${() => start()}><${Icon} name="WINDOW" size=${18}/> ${t('win_start')}</button>`}</div></div>
     ${!panesOn && html`<p class="medianotice">${t('win_none_yet')}</p>`}
+
+    <${Places} data=${data} byId=${byId} walls=${walls} running=${running} busy=${busy} toast=${toast} onGo=${start} onSaved=${load}/>
 
     <section class="winsources"><div class="mediaheading"><div><h2>${t('win_cameras')} <span class="muted">${sources.length}</span></h2>
       <p class="muted small">${t('win_cameras_hint')}</p></div>
@@ -67,7 +72,7 @@ export function WindowsPage({ cluster, toast, roomName }) {
     </section>
 
     <h2 class="wallsheading">${t('win_walls')}</h2>
-    <p class="muted small wallssub">${t('win_walls_hint')}</p>
+    <p class="muted small wallssub">${places.length ? t('win_own_hint') + ' ' : ''}${t('win_walls_hint')}</p>
     <div class="winwalls">${walls.map(w => html`<${WallWindows} key=${w.unit_id} wall=${w} panes=${data.walls?.[w.unit_id] || []} sources=${sources} byId=${byId}
       max=${data.max_panes || 4} toast=${toast} onSaved=${load}/>`)}</div>
 
@@ -77,6 +82,35 @@ export function WindowsPage({ cluster, toast, roomName }) {
     ${dialog?.kind === 'catalog' && html`<${CatalogDialog} toast=${toast} onClose=${changed => { setDialog(null); if (changed) load() }}/>`}
     ${dialog?.kind === 'edit' && html`<${SourceDialog} source=${dialog.source} toast=${toast} onClose=${changed => { setDialog(null); if (changed) load() }}/>`}
   </div>`
+}
+
+const SURFACES = ['front', 'left', 'right', 'back', 'ceiling', 'floor']
+
+/** Where the whole room goes: a card for each place, and which projector shows its front, sides and ceiling. */
+function Places({ data, byId, walls, running, busy, toast, onGo, onSaved }) {
+  const places = data.places || [], own = Object.values(data.walls || {}).some(p => p.length)
+  const fromCatalog = async () => {
+    try { const r = checked(await post('/api/windows/places?' + q({ catalog: 'all' }))); toast(t('win_places_added', (r.added || []).length)); onSaved() } catch (e) { toast(e.message, true) }
+  }
+  const role = async (s, unit) => { try { checked(await post('/api/windows/roles?' + q({ [s]: unit }))); onSaved() } catch (e) { toast(e.message, true) } }
+  const why = p => !p.in_season ? t('win_place_season') : !p.lit ? t(p.light === 'day' ? 'win_place_dark' : 'win_place_day') : ''
+  const used = SURFACES.filter(s => places.some(p => p.walls?.[s]))
+  const nameOf = u => { const w = walls.find(x => x.unit_id === u); return w ? wallName(w) : '' }
+  const here = id => running && data.place === id
+  return html`<section class="winplaces"><div class="mediaheading"><div><h2>${t('win_places')}</h2><p class="muted small">${t('win_places_hint')}</p></div>
+      ${!places.length && html`<button class="btn small primary" onClick=${fromCatalog}>${t('win_places_get')}</button>`}</div>
+    ${!!places.length && html`<div class="winplacelist">${places.map(p => {
+      const lead = (p.walls?.front || Object.values(p.walls || {})[0] || [])[0]
+      return html`<button key=${p.id} class=${'winplace' + (here(p.id) ? ' on' : '')} aria-pressed=${here(p.id)} disabled=${busy} onClick=${() => onGo(p.id)}>
+        <span class="winplacepic"><img src=${stillOf(byId[lead?.source])} alt="" loading="lazy" onError=${e => { e.target.style.display = 'none' }}/></span>
+        <b>${LANG === 'ro' && p.name_ro ? p.name_ro : p.name}</b><small class="muted">${here(p.id) ? t('win_place_here') : why(p) || t('win_place_good')}</small></button>`
+    })}
+      ${own && html`<button class=${'winplace' + (here('own') ? ' on' : '')} aria-pressed=${here('own')} disabled=${busy} onClick=${() => onGo('own')}>
+        <span class="winplacepic"><${Icon} name="WINDOW" size=${34}/></span><b>${t('win_place_own')}</b><small class="muted">${here('own') ? t('win_place_here') : t('win_place_own_hint')}</small></button>`}</div>
+    <div class="row wrap winroles">${used.map(s => html`<label class="f" key=${s}>${t('win_role_' + s)}<select value=${data.roles_chosen?.[s] || ''} onChange=${e => role(s, e.target.value)}>
+      <option value="">${t('win_role_auto')}${!data.roles_chosen?.[s] && data.roles?.[s] ? ' (' + nameOf(data.roles[s]) + ')' : ''}</option>
+      <option value="-">${t('win_role_none')}</option>${walls.map(w => html`<option value=${w.unit_id}>${wallName(w)}</option>`)}</select></label>`)}</div>`}
+  </section>`
 }
 
 /** One projector's windows: drag a window to move it, its corner to size it; below, the selected one's camera and look. */

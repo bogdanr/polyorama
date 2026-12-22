@@ -10,6 +10,12 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-22
+- en: Windows: the whole room goes to a place at once (under water, the Pacific, a mountain cabin, a harbour at night), each with its own sound. By itself it goes where it looks good at that hour; Up and Down on the remote change the place, OK opens the windows
+  ro: Ferestre: toată camera merge odată într-un loc (sub apă, Pacific, cabană la munte, port seara), fiecare cu sunetul lui. Singură merge unde arată bine la ora aceea; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele
+- en: Windows: a camera that is black or off air gives way to another one by itself, and windows move smoother
+  ro: Ferestre: o cameră neagră sau căzută e înlocuită singură cu alta, iar ferestrele se mișcă mai fluid
+
 ## 2026-12-21
 - en: Sampler: a new app in the menu, and a machine of VMS-1. Sixteen pads, each sound a creature; hold an empty pad to record the room (a wall's Kinect, or the phone's microphone), Rec + pad records over
   ro: Sampler: o aplicație nouă în meniu și o mașină a lui VMS-1. Șaisprezece pad-uri, fiecare sunet o creatură; ține un pad gol ca să înregistrezi camera (Kinect-ul unui perete sau microfonul telefonului), Rec + pad înregistrează peste

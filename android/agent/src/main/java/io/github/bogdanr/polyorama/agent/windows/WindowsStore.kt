@@ -5,13 +5,19 @@ import io.github.bogdanr.polyorama.agent.Events
 import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.core.cluster.Keys
+import io.github.bogdanr.polyorama.core.room.Surface
 import io.github.bogdanr.polyorama.core.windows.Pane
+import io.github.bogdanr.polyorama.core.windows.PlaceRoles
 import io.github.bogdanr.polyorama.core.windows.Source
+import io.github.bogdanr.polyorama.core.windows.WindowPlace
+import io.github.bogdanr.polyorama.core.windows.WindowPlaces
 import io.github.bogdanr.polyorama.core.windows.Windows
 
 /**
  * The home's cameras and every wall's windows (plan camera-windows v1), from the cluster document: one key per
- * camera (`windows.src.<id>`) and one per projector (`windows.at.<unit>`). The newest write of a key wins; a
+ * camera (`windows.src.<id>`), one per projector (`windows.at.<unit>`) and one per place the whole room can go to
+ * (`windows.place.<id>`, owner 2026-12-22), with the place chosen (`windows.now`) and who shows its surfaces
+ * (`windows.roles.<room>`). The newest write of a key wins; a
  * projector that was off catches up when it is back. Read by the scene on every frame, so reads are a field.
  */
 object WindowsStore {
@@ -20,6 +26,11 @@ object WindowsStore {
         private set
     @Volatile var walls: Map<String, List<Pane>> = emptyMap()
         private set
+    @Volatile var places: Map<String, WindowPlace> = emptyMap()
+        private set
+    @Volatile private var choice: WindowPlaces.Choice? = null
+    /** When the scene on this wall started (shared show time): what [WindowPlaces.current] decides from. */
+    @Volatile private var runT0 = 0L
     /** Bumped on every change (the scene and the pages take the new layout). */
     @Volatile var rev = 0L
         private set
@@ -33,7 +44,8 @@ object WindowsStore {
                 load(svc)
                 Events.publish("windows", Json.write(Json.obj("rev" to rev)))
                 // A wall that gains its first window (or loses its last) while the scene runs: its lamp follows.
-                if (hadHere != here().isNotEmpty()) HomeActivity.current?.let { a -> a.runOnUiThread { a.wallScreenChanged() } }
+                // Also when only the place changed: what is dark and what is not is decided there.
+                if (hadHere != here().isNotEmpty() || es.any { it.key == Keys.WINDOWS_NOW }) HomeActivity.current?.let { a -> a.runOnUiThread { a.wallScreenChanged() } }
             }
         }
     }
@@ -43,15 +55,96 @@ object WindowsStore {
         sources = doc.live(Keys.WINDOWS_SOURCE).mapNotNull { e -> Windows.source(e.value ?: return@mapNotNull null)?.takeIf { it.id == e.key.removePrefix(Keys.WINDOWS_SOURCE) } }
             .associateBy { it.id }
         walls = doc.live(Keys.WINDOWS_AT).associate { e -> e.key.removePrefix(Keys.WINDOWS_AT) to Windows.panes(e.value.orEmpty()) }
+        places = doc.live(Keys.WINDOWS_PLACE).mapNotNull { e -> WindowPlaces.place(e.value ?: return@mapNotNull null)?.takeIf { it.id == e.key.removePrefix(Keys.WINDOWS_PLACE) } }
+            .associateBy { it.id }
+        choice = WindowPlaces.Choice.decode(doc.get(Keys.WINDOWS_NOW))
+        rolesAt = 0L
         rev++
     }
 
-    /** This projector's windows whose camera is known. */
+    /** The scene this wall shows started at [t0Ms]. */
+    fun run(t0Ms: Long) {
+        runT0 = t0Ms
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (places.isEmpty() && !hasOwn() && svc != null && (askedAt == 0L || now - askedAt > 60_000L)) {
+            // Nothing here yet: the catalog's places, so the scene shows something the first time it is opened.
+            askedAt = now
+            kotlin.concurrent.thread(name = "windows-places") {
+                try {
+                    val list = WindowsPlaces.catalogPlaces()
+                    val need = list.flatMap { it.sources }.toSet()
+                    if (list.isNotEmpty() && places.isEmpty() && !hasOwn()) putPlaces(list, WindowsPlaces.catalogSources().filter { it.id in need }, "the catalog")
+                } catch (e: Exception) { io.github.bogdanr.polyorama.agent.AgentLog.add("windows: the catalog's places did not come (${e.message})") }
+            }
+        }
+    }
+    @Volatile private var askedAt = 0L
+
+    /** The place the room is at ([WindowPlaces.OWN]: each wall's own windows). */
+    fun placeId(): String = WindowPlaces.current(places, choice,
+        if (runT0 != 0L) runT0 else (svc?.showMs() ?: System.currentTimeMillis()) / 3_600_000L * 3_600_000L)
+    fun place(): WindowPlace? = places[placeId()]
+
+    @Volatile private var roles: Map<Surface, String> = emptyMap()
+    @Volatile private var rolesAt = 0L
+
+    /** Which projector shows each surface of a place; the room's map is asked again every few seconds. */
+    fun roles(): Map<Surface, String> {
+        val svc = svc ?: return emptyMap()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (rolesAt != 0L && now - rolesAt < ROLES_MS) return roles
+        val room = svc.roomOrNull ?: return roles
+        val g = try { room.geometry() } catch (e: Exception) { return roles }
+        val units = room.units().toSet()
+        val mapped = g.room.spots.filter { it.unitId in units }.sortedWith(compareBy({ it.row }, { it.col })).map { it.unitId to it.surface }
+        roles = PlaceRoles.resolve(chosenRoles(), mapped)
+        rolesAt = now
+        return roles
+    }
+
+    /** What somebody chose in this room, without the map's part. */
+    fun chosenRoles(): Map<Surface, String> {
+        val svc = svc ?: return emptyMap()
+        return PlaceRoles.decode(svc.store.doc.get(Keys.windowsRoles(svc.roomOrNull?.myRoom() ?: Keys.DEFAULT_ROOM)))
+    }
+
+    /** The surface this projector shows in a place; null = none, it is dark. */
+    fun mySurface(): Surface? { val me = svc?.store?.unitId ?: return null; return roles().entries.firstOrNull { it.value == me }?.key }
+
+    /** This projector's windows whose camera (or one to show instead) is known: the place's, or its own. */
     fun here(): List<Pane> {
         val s = svc ?: return emptyList()
         val all = sources
-        return walls[s.store.unitId].orEmpty().filter { it.source in all }
+        val p = place()
+        val panes = if (p == null) walls[s.store.unitId].orEmpty() else mySurface()?.let { p.walls[it] }.orEmpty()
+        return panes.filter { it.source in all || it.alt.any { a -> a in all } }
     }
+
+    fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() }
+
+    fun choose(id: String, who: String) {
+        val svc = svc ?: return
+        svc.store.put(Keys.WINDOWS_NOW, if (id == WindowPlaces.AUTO) null else WindowPlaces.Choice(id, svc.showMs()).encode(), "windows: place $id by $who")
+    }
+
+    /** Places with their cameras, in one write; a camera already here stays as the home has it. */
+    fun putPlaces(list: List<WindowPlace>, cameras: List<Source>, who: String) {
+        val svc = svc ?: return
+        val have = sources
+        val changes = LinkedHashMap<String, String?>()
+        for (s in cameras) if (s.id !in have) changes[Keys.windowsSource(s.id)] = Windows.encode(s)
+        for (p in list) changes[Keys.windowsPlace(p.id)] = WindowPlaces.encode(p)
+        if (changes.isNotEmpty()) svc.store.put(changes, "windows: ${list.size} place(s) saved by $who")
+    }
+
+    fun deletePlace(id: String, who: String) { svc?.store?.put(Keys.windowsPlace(id), null, "windows: place $id deleted by $who") }
+
+    fun putRoles(m: Map<Surface, String>, who: String) {
+        val svc = svc ?: return
+        svc.store.put(Keys.windowsRoles(svc.roomOrNull?.myRoom() ?: Keys.DEFAULT_ROOM), if (m.isEmpty()) null else PlaceRoles.encode(m), "windows: roles set by $who")
+    }
+
+    private const val ROLES_MS = 3_000L
 
     fun putSource(s: Source, who: String) {
         val svc = svc ?: return

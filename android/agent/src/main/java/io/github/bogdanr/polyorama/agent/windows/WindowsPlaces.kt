@@ -4,6 +4,7 @@ import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.core.windows.PlaceLine
 import io.github.bogdanr.polyorama.core.windows.Source
+import io.github.bogdanr.polyorama.core.windows.WindowPlace
 import io.github.bogdanr.polyorama.core.windows.WindowsCatalog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -26,6 +27,7 @@ object WindowsPlaces {
     @Volatile private var catalog: Pair<Long, List<Source>>? = null
     @Volatile private var catalogById: Map<String, Source> = emptyMap()
     @Volatile private var catalogAsked = 0L
+    @Volatile private var places: List<WindowPlace> = emptyList()
     private class Temp(val at: Long, val c: Double?)
     private val temps = ConcurrentHashMap<String, Temp>()
     private val asking = ConcurrentHashMap.newKeySet<String>()
@@ -34,11 +36,16 @@ object WindowsPlaces {
     fun catalogSources(): List<Source> {
         val now = SystemClock.elapsedRealtime()
         catalog?.takeIf { now - it.first < CATALOG_MS }?.let { return it.second }
-        val list = WindowsCatalog.parse(LiveFeed.get(CATALOG_URL, 6000))
+        val text = LiveFeed.get(CATALOG_URL, 6000)
+        val list = WindowsCatalog.parse(text)
+        places = WindowsCatalog.places(text)
         catalog = now to list
         catalogById = list.associateBy { it.id }
         return list
     }
+
+    /** The catalog's places, fetched with its cameras (a network call). */
+    fun catalogPlaces(): List<WindowPlace> { catalogSources(); return places }
 
     /** [s] with the catalog's time zone, place and coordinates when it lacks them; the catalog is fetched in the background. */
     fun enrich(s: Source): Source {
@@ -53,13 +60,17 @@ object WindowsPlaces {
     /** The temperature at [s]'s place, when known; asked for in the background when it is old. */
     fun tempC(s: Source): Double? {
         val url = PlaceLine.weatherUrl(s) ?: return null
+        return tempAt(s.id, url)
+    }
+
+    private fun tempAt(key: String, url: String): Double? {
         val now = SystemClock.elapsedRealtime()
-        val t = temps[s.id]
+        val t = temps[key]
         val stale = t == null || now - t.at > (if (t.c == null) WEATHER_RETRY_MS else WEATHER_MS)
-        if (stale && asking.add(s.id)) io.execute {
+        if (stale && asking.add(key)) io.execute {
             val c = try { PlaceLine.temperature(LiveFeed.get(url, 6000)) } catch (e: Exception) { null }
-            temps[s.id] = Temp(SystemClock.elapsedRealtime(), c ?: t?.c)
-            asking.remove(s.id)
+            temps[key] = Temp(SystemClock.elapsedRealtime(), c ?: t?.c)
+            asking.remove(key)
         }
         return t?.c
     }

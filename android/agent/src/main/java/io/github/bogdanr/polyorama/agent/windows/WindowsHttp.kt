@@ -12,6 +12,9 @@ import io.github.bogdanr.polyorama.core.windows.Origin
 import io.github.bogdanr.polyorama.core.windows.Pane
 import io.github.bogdanr.polyorama.core.windows.Source
 import io.github.bogdanr.polyorama.core.windows.Step
+import io.github.bogdanr.polyorama.core.room.Surface
+import io.github.bogdanr.polyorama.core.windows.PlaceRoles
+import io.github.bogdanr.polyorama.core.windows.WindowPlaces
 import io.github.bogdanr.polyorama.core.windows.Windows
 import io.github.bogdanr.polyorama.core.windows.WindowsCatalog
 import java.net.URLEncoder
@@ -31,6 +34,11 @@ import java.net.URLEncoder
  *   POST /api/windows/show?source=|url=&name=&s=10&size=0.8&units=all|<unit,unit>   a camera over everything on those walls
  *   POST /api/windows/hide?units=             takes it away
  *   POST /api/windows/open?on=1|0|toggle&units=   the windows' sashes open or shut (the remote's OK in the scene)
+ *   POST /api/windows/place?id=<place>|own|auto|next|prev   where the whole room goes (Up / Down on the remote: next, prev)
+ *   POST /api/windows/places?json=<place>|delete=<id>|catalog=<id,id>|all   save a place, delete one, or take the catalog's
+ *                                             with their cameras
+ *   POST /api/windows/roles?front=&left=&right=&back=&ceiling=&floor=   which projector shows each surface of a place
+ *                                             (a unit; `-` none; empty: the room's map)
  */
 class WindowsHttp(private val svc: AgentService) {
     class Out(val code: Int, val body: ByteArray, val type: String = "application/json") {
@@ -64,6 +72,9 @@ class WindowsHttp(private val svc: AgentService) {
             m == "POST" && p == "/api/windows/show" -> show(q, who)
             m == "POST" && p == "/api/windows/hide" -> hide(q, who)
             m == "POST" && p == "/api/windows/open" -> open(q["on"], q, who)
+            m == "POST" && p == "/api/windows/place" -> place(q["id"].orEmpty(), who)
+            m == "POST" && p == "/api/windows/places" -> places(q, who)
+            m == "POST" && p == "/api/windows/roles" -> roles(q, who)
             else -> err(404, "no such windows call: $m $p")
         }
     } catch (e: Exception) {
@@ -83,6 +94,13 @@ class WindowsHttp(private val svc: AgentService) {
             "ok" to true, "rev" to WindowsStore.rev, "unit" to svc.store.unitId, "max_panes" to Windows.MAX_PANES,
             "sources" to WindowsStore.sources.values.sortedBy { it.name.lowercase() }.map { Windows.sourceMap(Windows.redacted(WindowsPlaces.enrich(it))) },
             "open" to WindowsOpen.target,
+            "place" to WindowsStore.placeId(),
+            "places" to svc.showMs().let { now -> WindowPlaces.sorted(WindowsStore.places.values).map {
+                WindowPlaces.map(it) + mapOf("lit" to WindowPlaces.lit(it, now), "in_season" to WindowPlaces.inSeason(it, now)) } },
+            "roles" to WindowsStore.roles().entries.associate { it.key.id to it.value },
+            "roles_chosen" to WindowsStore.chosenRoles().entries.associate { it.key.id to it.value },
+            "ambience" to WindowsAmbience.state,
+            "instead" to WindowsDraw.instead,
             "walls" to WindowsStore.walls.mapValues { (_, v) -> v.map(Windows::paneMap) },
             "here" to linkedMapOf("feeds" to feeds, "overlay" to WindowsOverlay.showing?.let { s ->
                 val f = WindowsOverlay.player
@@ -135,6 +153,7 @@ class WindowsHttp(private val svc: AgentService) {
             "lat" to (q["lat"]?.let { it.trim().toDoubleOrNull() } ?: old?.lat?.takeIf { !it.isNaN() }),
             "lon" to (q["lon"]?.let { it.trim().toDoubleOrNull() } ?: old?.lon?.takeIf { !it.isNaN() }),
             "underwater" to bool(q["underwater"], old?.underwater ?: false),
+            "trim" to (q["trim"]?.let { t -> t.split(',').map { it.trim().toDoubleOrNull() } } ?: old?.trim),
         )
         val s = Windows.source(map) ?: return bad("url: an rtsp:// or http(s):// stream (or steps that find one)")
         if (s.main.isEmpty() && !q["main"].isNullOrBlank()) return bad("main: an rtsp:// or http(s):// stream")
@@ -153,6 +172,61 @@ class WindowsHttp(private val svc: AgentService) {
         if (unknown.isNotEmpty()) return bad("no such camera: ${unknown.joinToString(", ")}")
         WindowsStore.putWall(unit, panes, who)
         return ok("ok" to true, "unit" to unit, "panes" to panes.map(Windows::paneMap))
+    }
+
+    // ---- places ---------------------------------------------------------------------------------------------------
+
+    private fun place(id: String, who: String): Out {
+        if (id == "next" || id == "prev") return step(if (id == "next") 1 else -1, who)
+        if (id != WindowPlaces.OWN && id != WindowPlaces.AUTO && id !in WindowsStore.places) return err(404, "no such place: $id")
+        WindowsStore.choose(id, who)
+        return ok("ok" to true, "place" to WindowsStore.placeId())
+    }
+
+    /** The next ([d] = 1) or previous place that looks good now, for the whole room. */
+    fun step(d: Int, who: String): Out {
+        val id = WindowPlaces.step(WindowsStore.places.values, WindowsStore.hasOwn(), WindowsStore.placeId(), d, svc.showMs())
+        if (id != WindowsStore.placeId()) WindowsStore.choose(id, who)
+        return ok("ok" to true, "place" to id)
+    }
+
+    private fun places(q: Map<String, String>, who: String): Out {
+        q["delete"]?.takeIf { it.isNotEmpty() }?.let { id ->
+            if (id !in WindowsStore.places) return err(404, "no such place: $id")
+            WindowsStore.deletePlace(id, who)
+            return ok("ok" to true, "deleted" to id)
+        }
+        q["catalog"]?.takeIf { it.isNotEmpty() }?.let { ids ->
+            val want = ids.split(',').map { it.trim() }.toSet()
+            val list = WindowsPlaces.catalogPlaces().filter { "all" in want || it.id in want }
+            if (list.isEmpty()) return err(404, "the catalog has no such place")
+            val need = list.flatMap { it.sources }.toSet()
+            val cams = catalogSources().filter { it.id in need }
+            if ((WindowsStore.sources.keys + need).size > Windows.MAX_SOURCES) return bad("at most ${Windows.MAX_SOURCES} cameras")
+            WindowsStore.putPlaces(list, cams, who)
+            return ok("ok" to true, "added" to list.map { it.id })
+        }
+        val p = WindowPlaces.place(q["json"].orEmpty()) ?: return bad("json=<a place>, delete=<id> or catalog=<ids>")
+        val unknown = p.sources.filter { it !in WindowsStore.sources }
+        if (unknown.isNotEmpty()) return bad("no such camera: ${unknown.joinToString(", ")}")
+        if (p.id !in WindowsStore.places && WindowsStore.places.size >= WindowPlaces.MAX) return bad("at most ${WindowPlaces.MAX} places")
+        WindowsStore.putPlaces(listOf(p), emptyList(), who)
+        return ok("ok" to true, "place" to WindowPlaces.map(p))
+    }
+
+    private fun roles(q: Map<String, String>, who: String): Out {
+        val next = WindowsStore.chosenRoles().toMutableMap()
+        val members = svc.store.members().map { it.unitId }.toSet()
+        for (s in Surface.values()) {
+            val v = q[s.id]?.trim() ?: continue
+            when {
+                v.isEmpty() -> next.remove(s)
+                v == PlaceRoles.NONE || v in members -> next[s] = v
+                else -> return err(404, "no such projector: $v")
+            }
+        }
+        WindowsStore.putRoles(next, who)
+        return ok("ok" to true, "roles" to WindowsStore.roles().entries.associate { it.key.id to it.value })
     }
 
     // ---- the NVR --------------------------------------------------------------------------------------------------
@@ -206,7 +280,8 @@ class WindowsHttp(private val svc: AgentService) {
             return ok("ok" to false, "url" to CATALOG_URL, "error" to "the catalog is not there yet (${e.message})", "sources" to emptyList<Any>())
         }
         val have = WindowsStore.sources.keys
-        return ok("ok" to true, "url" to CATALOG_URL, "sources" to list.map { s ->
+        return ok("ok" to true, "url" to CATALOG_URL, "places" to WindowsPlaces.catalogPlaces().map { linkedMapOf("id" to it.id, "name" to it.name, "name_ro" to it.nameRo, "added" to (it.id in WindowsStore.places)) },
+            "sources" to list.map { s ->
             linkedMapOf("id" to s.id, "name" to s.name, "place" to s.place, "underwater" to s.underwater, "added" to (s.id in have))
         })
     }

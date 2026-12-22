@@ -65,10 +65,18 @@ object Keys {
     const val WINDOWS = "windows."
     const val WINDOWS_SOURCE = "windows.src."
     const val WINDOWS_AT = "windows.at."
+    /** `windows.place.<id>`: a place for the whole room ([io.github.bogdanr.polyorama.core.windows.WindowPlace]). */
+    const val WINDOWS_PLACE = "windows.place."
+    /** The place someone chose, and when ([io.github.bogdanr.polyorama.core.windows.WindowPlaces.Choice]). */
+    const val WINDOWS_NOW = "windows.now"
+    /** `windows.roles.<room id>`: which projector shows each surface of a place ([io.github.bogdanr.polyorama.core.windows.PlaceRoles]). */
+    const val WINDOWS_ROLES = "windows.roles."
 
     fun set(key: String) = SET + key
     fun windowsSource(id: String) = WINDOWS_SOURCE + id
     fun windowsAt(unitId: String) = WINDOWS_AT + unitId
+    fun windowsPlace(id: String) = WINDOWS_PLACE + id
+    fun windowsRoles(room: String) = WINDOWS_ROLES + room
     fun video(file: String) = VIDEO + file
     fun app(pkg: String) = APP + pkg
     fun mood(id: String) = MOOD + id
