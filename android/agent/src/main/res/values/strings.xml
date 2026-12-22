@@ -2883,6 +2883,7 @@
     <string name="ln_colour">Colour</string>
     <string name="ln_daily">Minutes a day</string>
     <string name="ln_cap">At most (minutes)</string>
+    <string name="ln_height">Height (cm)</string>
     <string name="ln_cancel">Cancel</string>
     <string name="ln_save">Save</string>
     <string name="ln_days">Minutes per day, the last 14 days</string>

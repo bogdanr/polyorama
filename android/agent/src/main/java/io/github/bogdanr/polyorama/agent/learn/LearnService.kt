@@ -13,6 +13,7 @@ import io.github.bogdanr.polyorama.core.learn.Guest
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Progress
 import io.github.bogdanr.polyorama.core.learn.Rec
+import io.github.bogdanr.polyorama.core.learn.Recogniser
 import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Releases
 import io.github.bogdanr.polyorama.core.learn.Skills
@@ -96,6 +97,7 @@ class LearnService(private val svc: AgentService) {
         val c = child(id) ?: return
         if (cm !in 80..200) return
         val now = System.currentTimeMillis()
+        if (!Recogniser.fits(c, cm, now)) { AgentLog.add("learn: height $cm cm is not ${c.id}'s, left out"); return }
         save(c.withStature(now, cm), "learn height")
         log.add { Rec.Height(it, now, id, cm) }
     }
@@ -257,8 +259,11 @@ class LearnService(private val svc: AgentService) {
         val daily = (q["daily"]?.toIntOrNull() ?: old?.dailyMin ?: Child.DAILY_MIN).coerceIn(5, 120)
         val cap = (q["cap"]?.toIntOrNull() ?: old?.capMin ?: Child.CAP_MIN).coerceIn(daily, 180)
         val preview = q["preview"]?.let { it == "1" || it == "true" } ?: old?.preview ?: false
+        // Said by a parent: it stands for everything the camera read before.
+        val height = q["height"]?.takeIf { it.isNotEmpty() }?.let { h -> h.toIntOrNull()?.takeIf { it in 80..200 } ?: return err(400, "height=80..200") }
         val c = (old ?: Child(newId(), name, grade, accent))
             .copy(name = name, grade = grade, accent = accent, dailyMin = daily, capMin = cap, preview = preview)
+            .let { if (height == null) it else it.copy(stature = listOf(Child.Sample(System.currentTimeMillis(), height))) }
         save(c, if (old == null) "learn add child by $caller" else "learn change child by $caller")
         return ok(overview())
     }
@@ -330,6 +335,7 @@ class LearnService(private val svc: AgentService) {
         return Json.obj(
             "id" to c.id, "name" to c.name, "grade" to c.grade, "accent" to c.accent,
             "daily" to c.dailyMin, "cap" to c.capMin, "preview" to c.preview, "heights" to c.stature.size,
+            "height" to Recogniser.predict(c, now)?.toInt(),
             "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
             "next" to Composer.suggest(kid, c.grade, today, sees).map { it.id },
             "skills" to skills,

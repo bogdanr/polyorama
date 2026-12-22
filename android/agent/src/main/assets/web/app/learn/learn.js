@@ -19,6 +19,7 @@ function ChildForm({ child, accents, onSave, onCancel }) {
   const [accent, setAccent] = useState(child?.accent ?? -1)
   const [daily, setDaily] = useState(child?.daily ?? 15)
   const [cap, setCap] = useState(child?.cap ?? 40)
+  const [height, setHeight] = useState(child?.height ?? '')
   const [preview, setPreview] = useState(!!child?.preview)
   const [busy, setBusy] = useState(false)
   const save = async e => {
@@ -26,7 +27,8 @@ function ChildForm({ child, accents, onSave, onCancel }) {
     if (!name.trim()) return
     setBusy(true)
     try {
-      await onSave({ ...(child ? { id: child.id } : {}), name: name.trim(), grade, ...(accent >= 0 ? { accent } : {}), daily, cap: Math.max(cap, daily), preview: preview ? 1 : 0 })
+      await onSave({ ...(child ? { id: child.id } : {}), name: name.trim(), grade, ...(accent >= 0 ? { accent } : {}), daily, cap: Math.max(cap, daily), preview: preview ? 1 : 0,
+        ...(height && +height !== child?.height ? { height: +height } : {}) })
     } finally { setBusy(false) }
   }
   return html`<form class="card wide" onSubmit=${save}>
@@ -47,6 +49,8 @@ function ChildForm({ child, accents, onSave, onCancel }) {
         <input class="txt" type="number" min="5" max="120" value=${daily} onInput=${e => setDaily(+e.target.value || 15)} /></label>
       <label class="f">${t('ln_cap')}
         <input class="txt" type="number" min="5" max="180" value=${cap} onInput=${e => setCap(+e.target.value || 40)} /></label>
+      <label class="f">${t('ln_height')}
+        <input class="txt" type="number" min="80" max="200" name="height" value=${height} onInput=${e => setHeight(e.target.value)} /></label>
     </div>
     <label class="f" style="flex-direction:row;align-items:flex-start;gap:10px;margin-top:8px">
       <input type="checkbox" checked=${preview} onChange=${e => setPreview(e.target.checked)} style="margin-top:4px" />

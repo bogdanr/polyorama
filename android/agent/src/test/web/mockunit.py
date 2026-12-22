@@ -48,7 +48,7 @@ FIX = {
                                'sessions': [{'id': 1766000000000, 'mode': 'beat', 'minutes': 14, 'effort': 8, 'jump_cm': 31.4, 'sets': [{'id': 'squat', 'reps': [15, 17, 21]}, {'id': 'push', 'reps': [8, 9, 11]}, {'id': 'row', 'kg': '2 × 10 kg', 'reps': [10, 10, 12]}]},
                                             {'id': 1765800000000, 'mode': 'test', 'minutes': 9, 'effort': None, 'jump_cm': 30.1, 'sets': [{'id': 'squat', 'reps': [19]}]}]},
                               {'id': 'kid1abcd', 'name': 'Ana', 'accent': 0, 'kind': 'child', 'height': 118, 'jump_cm': None, 'today': None, 'exercises': None, 'sessions': []}]},
-    '/api/learn': {'children': [{'id': 'kid1abcd', 'name': 'Ana', 'grade': 1, 'accent': 0, 'daily': 15, 'cap': 40, 'preview': False, 'heights': 2,
+    '/api/learn': {'children': [{'id': 'kid1abcd', 'name': 'Ana', 'grade': 1, 'accent': 0, 'daily': 15, 'cap': 40, 'preview': False, 'heights': 2, 'height': 193,
                                  'today': {'minutes': 6, 'rounds': 2, 'points': 13}, 'next': ['add20', 'line20'],
                                  'skills': [{'id': 'add20', 'title': 'Adunări peste 10', 'format': 'pick', 'state': 'learning', 'answers': 24, 'right': 19, 'recent': 0.8},
                                             {'id': 'line20', 'title': 'Drumul până la 20', 'format': 'walk', 'state': 'new', 'answers': 0, 'right': 0, 'recent': None}],

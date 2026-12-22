@@ -2869,6 +2869,7 @@
     <string name="ln_colour">Culoare</string>
     <string name="ln_daily">Minute pe zi</string>
     <string name="ln_cap">Cel mult (minute)</string>
+    <string name="ln_height">Înălțimea (cm)</string>
     <string name="ln_cancel">Renunță</string>
     <string name="ln_save">Salvează</string>
     <string name="ln_days">Minute pe zi, ultimele 14 zile</string>

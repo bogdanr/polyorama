@@ -356,6 +356,18 @@ class LearnTest {
 
     // --- Recogniser ---
 
+    /** 2026-12-23: the walls had saved 150, 112 and 193 cm for a child in the first grade, and 149, 99 and 136 for the one in the third. */
+    @Test fun aHeightThatCannotBeTheChildsIsLeftOut() {
+        val a = Child("kida", "A", 1, 0); val b = Child("kidb", "B", 3, 1)
+        assertEquals(listOf(112), listOf(150, 112, 193).filter { Recogniser.fits(a, it, t0) })
+        assertTrue(!Recogniser.fits(b, 99, t0))
+        val known = b.withStature(t0, 125)
+        assertEquals(listOf(120, 131), listOf(99, 120, 131, 149, 193).filter { Recogniser.fits(known, it, t0) })
+        // He grows: a year later he may be taller. A test profile is an adult.
+        assertTrue(Recogniser.fits(known, 139, t0 + 365 * day) && !Recogniser.fits(known, 139, t0))
+        assertTrue(Recogniser.fits(a.copy(preview = true), 174, t0))
+    }
+
     @Test fun recogniserNeverPicksTheWrongChild() {
         val rnd = Random(4)
         var a = Child("kida", "A", 1, 0)

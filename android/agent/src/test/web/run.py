@@ -1608,9 +1608,11 @@ def learn_tests(c, base, shots=None):
         c.eval(f"{buttons('^(Change|Modifică)$')}[0].click()")
         check(f'{tag}: the form has the test profile box', c.wait_for("!!document.querySelector('form input[type=checkbox]')", 5))
         c.eval("document.querySelector('form input[type=checkbox]').click()")
+        c.eval("{const h=document.querySelector('form input[name=height]'); h.value='110'; h.dispatchEvent(new Event('input',{bubbles:true}))}"); time.sleep(0.2)
         c.eval("document.querySelector('form button.primary').click()")
         check(f'{tag}: saved as a test profile', c.wait_for("!!document.body && /Test profile|Profil de test/.test(document.body.textContent)", 5)
               and any(sent(r, 'preview') == '1' for r in posted('/api/learn/child')), posted('/api/learn/child'))
+        check(f'{tag}: ... with the height a parent typed', any(sent(r, 'height') == '110' for r in posted('/api/learn/child')), posted('/api/learn/child'))
         # A test profile's lessons are buttons: one opens a round of it on the wall at once.
         c.wait_for("!!document.querySelector('.card button.pill')", 5)
         c.eval("document.querySelector('.card button.pill').click()")

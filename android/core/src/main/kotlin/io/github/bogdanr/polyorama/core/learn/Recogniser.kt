@@ -26,6 +26,11 @@ object Recogniser {
     const val RATE_MIN_DAYS = 60
     const val ADULT_CM = 15.0
     const val ADULT_MIN_CM = 150.0
+    /** A reading further than this from the child's own height is somebody else's (a parent who picked for them, a child who sits). */
+    const val OFF_CM = 10.0
+    /** Without a height yet: a school child's usual one is [GRADE0_CM] plus [GROWTH_CM_YEAR] a grade, give or take [GRADE_OFF_CM]. */
+    const val GRADE0_CM = 116.0
+    const val GRADE_OFF_CM = 22.0
     private const val DAY_MS = 86_400_000.0
     private const val YEAR_MS = 365.25 * DAY_MS
 
@@ -43,6 +48,12 @@ object Recogniser {
         val days = (last.tMs - first.tMs) / DAY_MS
         val rate = if (days >= RATE_MIN_DAYS) ((last.cm - first.cm) / (days * DAY_MS / YEAR_MS)).coerceIn(0.0, 12.0) else GROWTH_CM_YEAR
         return last.cm + rate * ((nowMs - last.tMs).coerceAtLeast(0) / YEAR_MS)
+    }
+
+    /** Can [cm], read while [c]'s name was picked, be [c]'s? A test profile is an adult: without a height yet, anything goes. */
+    fun fits(c: Child, cm: Int, nowMs: Long): Boolean {
+        val known = predict(c, nowMs)
+        return if (known != null) abs(cm - known) <= OFF_CM else c.preview || abs(cm - (GRADE0_CM + GROWTH_CM_YEAR * c.grade)) <= GRADE_OFF_CM
     }
 
     private fun sigma(c: Child, nowMs: Long): Double {
