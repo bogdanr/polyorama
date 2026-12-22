@@ -56,6 +56,37 @@ class LiveFeed(
         private const val RETRY_MIN_MS = 3_000L
         private const val RETRY_MAX_MS = 60_000L
 
+        /**
+         * go2rtc takes `<stream>?video` when asked what is in it, but not `<stream>/trackID=0?video`, which is how Media3
+         * then asks for the track: its query goes from that one request.
+         */
+        private object TrackSockets : javax.net.SocketFactory() {
+            private val SETUP = Regex("^(SETUP \\S+/trackID=\\d+)\\?video ")
+            private class S : java.net.Socket() {
+                override fun getOutputStream(): java.io.OutputStream = object : java.io.FilterOutputStream(super.getOutputStream()) {
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        if (len < 6 || b[off] != 'S'.code.toByte()) { out.write(b, off, len); return }
+                        out.write(SETUP.replace(String(b, off, len, Charsets.UTF_8), "$1 ").toByteArray())
+                    }
+                }
+            }
+            override fun createSocket(host: String, port: Int): java.net.Socket = S().apply { connect(java.net.InetSocketAddress(host, port), 10_000) }
+            override fun createSocket(host: String, port: Int, l: java.net.InetAddress?, lp: Int) = createSocket(host, port)
+            override fun createSocket(host: java.net.InetAddress, port: Int) = createSocket(host.hostAddress.orEmpty(), port)
+            override fun createSocket(host: java.net.InetAddress, port: Int, l: java.net.InetAddress?, lp: Int) = createSocket(host, port)
+        }
+
+        /**
+         * The H713's hardware H.265 decoder writes its pictures packed in a way only the screen can unpack: in a texture
+         * they are stripes (p5, the cat feeder, 2026-12-23). There only the software one is offered.
+         */
+        private val DECODERS = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
+            val all = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            if (mime == androidx.media3.common.MimeTypes.VIDEO_H265 && android.os.Build.HARDWARE == "sun50iw12p1") 
+                // by name: this Android says of none that it is software
+                all.filter { it.name.startsWith("OMX.google.") || it.name.startsWith("c2.android.") }.ifEmpty { all } else all
+        }
+
         /** GET [url] as text (a session API's JSON). */
         fun get(url: String, timeoutMs: Int = 8000): String {
             val c = URL(url).openConnection() as HttpURLConnection
@@ -76,6 +107,11 @@ class LiveFeed(
     private var surface: Surface? = null
     private var textureView: TextureView? = null
     private var volume = 0f
+    /**
+     * Only its picture is asked for (go2rtc's `?video`): the stream has a track the player cannot even read the name of
+     * (the cat feeder's G.726 sound comes as "m= 0 RTP/AVP 97"), which made it refuse the picture too.
+     */
+    private var pictureOnly = false
     /** When the stream last fell behind its live window (once in 30 s is caught up in place, more is a failure). */
     private var behindAt = 0L
 
@@ -154,10 +190,11 @@ class LiveFeed(
     }
 
     private fun mediaSource(u: String): MediaSource {
-        val item = MediaItem.fromUri(u)
         val scheme = u.substringBefore("://").lowercase()
+        val item = MediaItem.fromUri(if (pictureOnly && scheme.startsWith("rtsp") && '?' !in u) "$u?video" else u)
         if (scheme == "rtsp" || scheme == "rtsps") {
-            return RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).setUserAgent(UA).createMediaSource(item)
+            return RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).setUserAgent(UA)
+                .apply { if (pictureOnly) setSocketFactory(TrackSockets) }.createMediaSource(item)
         }
         val http = DefaultHttpDataSource.Factory().setUserAgent(UA).setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
@@ -183,7 +220,7 @@ class LiveFeed(
         // A camera is live: start after half a second of it, keep a few seconds at most (a window that lags is no window).
         val load = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 6_000, 500, 1_000).build()
         // When the hardware decoders run out (several windows), the next decoder (software) takes the stream.
-        val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+        val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true).setMediaCodecSelector(DECODERS)
         val p = ExoPlayer.Builder(ctx, renderers).setLooper(looper).setLoadControl(load).build()
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
         textureView?.let { p.setVideoTextureView(it) } ?: surface?.let { p.setVideoSurface(it) }
@@ -207,6 +244,12 @@ class LiveFeed(
                 if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && now - behindAt > 30_000L) {
                     behindAt = now
                     try { p.seekToDefaultPosition(); p.prepare(); return } catch (x: Exception) {}
+                }
+                if (!pictureOnly && generateSequence<Throwable>(e) { it.cause }.take(8).any { it.message?.contains("Malformed SDP") == true }) {
+                    pictureOnly = true
+                    AgentLog.add("windows: ${source.id}: its sound cannot be read; only the picture")
+                    h.post { open() }
+                    return
                 }
                 failed("${e.errorCodeName}: ${e.message}")
             }

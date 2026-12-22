@@ -6,8 +6,10 @@ import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.room.Surface
+import io.github.bogdanr.polyorama.core.windows.HomeWindows
 import io.github.bogdanr.polyorama.core.windows.Pane
 import io.github.bogdanr.polyorama.core.windows.PlaceRoles
+import io.github.bogdanr.polyorama.core.windows.SoundWall
 import io.github.bogdanr.polyorama.core.windows.Source
 import io.github.bogdanr.polyorama.core.windows.WindowPlace
 import io.github.bogdanr.polyorama.core.windows.WindowPlaces
@@ -58,13 +60,14 @@ object WindowsStore {
         places = doc.live(Keys.WINDOWS_PLACE).mapNotNull { e -> WindowPlaces.place(e.value ?: return@mapNotNull null)?.takeIf { it.id == e.key.removePrefix(Keys.WINDOWS_PLACE) } }
             .associateBy { it.id }
         choice = WindowPlaces.Choice.decode(doc.get(Keys.WINDOWS_NOW))
-        rolesAt = 0L
+        rolesAt = 0L; soundAt = 0L
         rev++
     }
 
     /** The scene this wall shows started at [t0Ms]. */
     fun run(t0Ms: Long) {
         runT0 = t0Ms
+        if (placeId() == WindowPlaces.OWN) svc?.let(WindowsHome::ask)
         val now = android.os.SystemClock.elapsedRealtime()
         if (places.isEmpty() && !hasOwn() && svc != null && (askedAt == 0L || now - askedAt > 60_000L)) {
             // Nothing here yet: the catalog's places, so the scene shows something the first time it is opened.
@@ -111,16 +114,72 @@ object WindowsStore {
     /** The surface this projector shows in a place; null = none, it is dark. */
     fun mySurface(): Surface? { val me = svc?.store?.unitId ?: return null; return roles().entries.firstOrNull { it.value == me }?.key }
 
+    /** Every surface with something to show in this place, and who shows it. */
+    private fun showing(): Map<Surface, String> {
+        val p = place()
+        val r = roles()
+        if (p != null) return r.filterKeys { p.walls[it]?.isNotEmpty() == true }
+        val home = homeWalls()
+        return r.filter { (s, u) -> walls[u]?.isNotEmpty() == true || home[s]?.isNotEmpty() == true }
+    }
+
+    @Volatile private var soundUnit: String? = null
+    @Volatile private var soundAt = 0L
+
+    /** This wall plays the place's sound: one for the whole room ([SoundWall]), the one with the room's speakers when it shows a window. */
+    fun soundHere(): Boolean {
+        val svc = svc ?: return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (soundAt == 0L || now - soundAt > ROLES_MS) {
+            val feeds = runCatching { svc.roomAudio.setup() }.getOrNull()?.speakers.orEmpty().filter { it.on }.mapNotNull { it.feed }
+            fun on(o: io.github.bogdanr.polyorama.core.audio.Out) = feeds.filter { it.out == o }.map { it.unit }.toSet()
+            val here = showing().filterValues { it == svc.store.unitId || svc.store.online(it) }
+            soundUnit = SoundWall.of(here, on(io.github.bogdanr.polyorama.core.audio.Out.USB), on(io.github.bogdanr.polyorama.core.audio.Out.JACK))
+            soundAt = now
+        }
+        return soundUnit == svc.store.unitId
+    }
+    fun soundUnit(): String? { soundHere(); return soundUnit }
+
+    private class HomeAt(val rev: Long, val live: Long, val roles: Map<Surface, String>, val walls: Map<Surface, List<Pane>>)
+    @Volatile private var homeAt: HomeAt? = null
+
+    /** The home's own cameras on the walls nobody arranged by hand ([HomeWindows]); worked out again when something changes. */
+    private fun homeWalls(): Map<Surface, List<Pane>> {
+        val r = roles(); val l = WindowsHome.rev
+        homeAt?.takeIf { it.rev == rev && it.live == l && it.roles == r }?.let { return it.walls }
+        val byHand = walls.values.flatten().map { it.source }.toSet()
+        val cams = sources.values.filter { it.home && it.id !in byHand && WindowsHome.alive(it) }
+        val w = HomeWindows.arrange(cams, r.filterValues { walls[it].isNullOrEmpty() }.keys)
+        homeAt = HomeAt(rev, l, r, w)
+        return w
+    }
+
+    fun waiting(): Boolean = svc?.let(WindowsHome::waiting) ?: false
+
+    /** The room is at Home in this scene now: the NVR is asked again and again (also by a wall with nothing to show). */
+    fun atHome(): Boolean {
+        val st = svc?.cluster?.view()?.state ?: return false
+        return st.overlay == io.github.bogdanr.polyorama.core.remote.Overlay.SCENE && st.scene == Windows.SCENE && placeId() == WindowPlaces.OWN
+    }
+
+    /** What every surface shows at home by itself, for the web page. */
+    fun homeArrangement(): Map<Surface, List<Pane>> = homeWalls()
+
     /** This projector's windows whose camera (or one to show instead) is known: the place's, or its own. */
     fun here(): List<Pane> {
         val s = svc ?: return emptyList()
         val all = sources
         val p = place()
-        val panes = if (p == null) walls[s.store.unitId].orEmpty() else mySurface()?.let { p.walls[it] }.orEmpty()
+        val panes = if (p == null) walls[s.store.unitId].orEmpty().ifEmpty { mySurface()?.let { homeWalls()[it] }.orEmpty() } else mySurface()?.let { p.walls[it] }.orEmpty()
         return panes.filter { it.source in all || it.alt.any { a -> a in all } }
     }
 
-    fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() }
+    /** There is a Home to go to: a camera of the home's own, or a window somebody placed by hand. */
+    fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() } || sources.values.any { it.home }
+
+    /** The home's cameras that work are others now: the scene takes them, and a wall's lamp follows. */
+    fun camerasChanged() { HomeActivity.current?.let { a -> a.runOnUiThread { a.wallScreenChanged() } } }
 
     fun choose(id: String, who: String) {
         val svc = svc ?: return

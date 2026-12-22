@@ -18,6 +18,7 @@ import io.github.bogdanr.polyorama.core.windows.WindowPlaces
 import io.github.bogdanr.polyorama.core.windows.Windows
 import io.github.bogdanr.polyorama.core.windows.WindowsCatalog
 import java.net.URLEncoder
+import kotlin.concurrent.thread
 
 /**
  * Ferestre's API (plan camera-windows v1):
@@ -33,7 +34,8 @@ import java.net.URLEncoder
  *   GET  /api/windows/still?source=           the camera's still (JPEG): the NVR's, or one taken from its stream (kept 10 min)
  *   POST /api/windows/show?source=|url=&name=&s=10&size=0.8&units=all|<unit,unit>   a camera over everything on those walls
  *   POST /api/windows/hide?units=             takes it away
- *   POST /api/windows/open?on=1|0|toggle&units=   the windows' sashes open or shut (the remote's OK in the scene)
+ *   POST /api/windows/open?on=1|0|toggle&units=   this wall's window sashes open or shut (the remote's OK in the scene);
+ *                                             units=all: the whole room's; opened=<unit>: that wall says its own are (the sound follows)
  *   POST /api/windows/place?id=<place>|own|auto|next|prev   where the whole room goes (Up / Down on the remote: next, prev)
  *   POST /api/windows/places?json=<place>|delete=<id>|catalog=<id,id>|all   save a place, delete one, or take the catalog's
  *                                             with their cameras
@@ -94,6 +96,10 @@ class WindowsHttp(private val svc: AgentService) {
             "ok" to true, "rev" to WindowsStore.rev, "unit" to svc.store.unitId, "max_panes" to Windows.MAX_PANES,
             "sources" to WindowsStore.sources.values.sortedBy { it.name.lowercase() }.map { Windows.sourceMap(Windows.redacted(WindowsPlaces.enrich(it))) },
             "open" to WindowsOpen.target,
+            "open_walls" to WindowsOpen.walls(svc.store.unitId).toList(),
+            "sound_wall" to WindowsStore.soundUnit(),
+            "home" to WindowsStore.homeArrangement().entries.associate { (s, l) -> s.id to l.map(Windows::paneMap) },
+            "home_off" to WindowsStore.sources.values.filter { it.home && !WindowsHome.alive(it) }.map { it.id },
             "place" to WindowsStore.placeId(),
             "places" to svc.showMs().let { now -> WindowPlaces.sorted(WindowsStore.places.values).map {
                 WindowPlaces.map(it) + mapOf("lit" to WindowPlaces.lit(it, now), "in_season" to WindowPlaces.inSeason(it, now)) } },
@@ -153,6 +159,8 @@ class WindowsHttp(private val svc: AgentService) {
             "lat" to (q["lat"]?.let { it.trim().toDoubleOrNull() } ?: old?.lat?.takeIf { !it.isNaN() }),
             "lon" to (q["lon"]?.let { it.trim().toDoubleOrNull() } ?: old?.lon?.takeIf { !it.isNaN() }),
             "underwater" to bool(q["underwater"], old?.underwater ?: false),
+            "order" to (q["order"]?.trim()?.toIntOrNull() ?: old?.order),
+            "look" to (q["look"]?.trim() ?: old?.look?.id),
             "trim" to (q["trim"]?.let { t -> t.split(',').map { it.trim().toDoubleOrNull() } } ?: old?.trim),
         )
         val s = Windows.source(map) ?: return bad("url: an rtsp:// or http(s):// stream (or steps that find one)")
@@ -335,18 +343,29 @@ class WindowsHttp(private val svc: AgentService) {
     }
 
     /**
-     * The room's windows open (`on=1`), shut (`on=0`) or the other way round (`on=toggle`, decided here so every wall
-     * does the same). Every wall of `units` (all by default) at once.
+     * This wall's windows (`units`: others, or `all`) open (`on=1`), shut (`on=0`) or the other way round (`on=toggle`,
+     * decided here so every wall asked does the same). Then every other wall hears which ones are open.
      */
     fun open(on: String?, q: Map<String, String>, who: String): Out {
+        val me = svc.store.unitId
+        q["opened"]?.takeIf { it.isNotEmpty() }?.let { u ->
+            if (u != me) WindowsOpen.other(u, bool(on, false))
+            return ok("ok" to true)
+        }
+        val all = q["units"]?.trim() == "all"
+        val units = if (q["units"].isNullOrBlank()) listOf(me) else targets(q)
         val open = when (on?.lowercase()) {
-            "toggle", null, "" -> !WindowsOpen.target
+            "toggle", null, "" -> if (all) WindowsOpen.walls(me).isEmpty() else !WindowsOpen.target
             else -> bool(on, WindowsOpen.target)
         }
-        if (q["units"].isNullOrEmpty() || q["units"] == "all") AgentLog.add("windows: ${if (open) "opened" else "shut"} by $who")
-        return fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0"), targets(q), who, extra = mapOf("open" to open)) {
-            WindowsOpen.set(open); true
+        val r = fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0"), units, who, extra = mapOf("open" to open)) {
+            WindowsOpen.set(open); AgentLog.add("windows: ${if (open) "opened" else "shut"} by $who"); true
         }
+        if (me in units) thread(name = "windows-opened") {
+            val rest = svc.store.members().map { it.unitId }.filter { it != me && svc.store.online(it) }
+            fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0", "opened" to me), rest, who) { true }
+        }
+        return r
     }
 
     private fun hide(q: Map<String, String>, who: String): Out =

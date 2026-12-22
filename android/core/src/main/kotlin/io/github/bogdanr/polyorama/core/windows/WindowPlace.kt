@@ -176,6 +176,56 @@ object PlaceRoles {
     }
 }
 
+/**
+ * Home (owner 2026-12-22: "handle all my home cameras properly"): the home's own cameras that work now, shared out over
+ * the room's walls by themselves; a camera that dies leaves no black window, one that comes back takes its place again.
+ * The same answer on every wall, from the cameras and the walls alone.
+ */
+object HomeWindows {
+    /** Who gets a camera first, and who gets the second ones: the front keeps one big view as long as it can. */
+    private val FIRST = listOf(Surface.FRONT, Surface.LEFT, Surface.RIGHT, Surface.BACK)
+    private val MORE = listOf(Surface.LEFT, Surface.RIGHT, Surface.BACK, Surface.FRONT)
+
+    fun sorted(cameras: Collection<Source>): List<Source> =
+        cameras.sortedWith(compareBy({ if (it.order == 0) Int.MAX_VALUE else it.order }, { it.name.lowercase() }, { it.id }))
+
+    /** [walls]: the surfaces a projector shows and nobody arranged by hand. */
+    fun arrange(live: Collection<Source>, walls: Set<Surface>): Map<Surface, List<Pane>> {
+        val first = FIRST.filter { it in walls }
+        if (first.isEmpty()) return emptyMap()
+        val more = MORE.filter { it in walls }
+        val on = LinkedHashMap<Surface, MutableList<Source>>()
+        sorted(live).take(first.size * Windows.MAX_PANES).forEachIndexed { i, s ->
+            on.getOrPut(if (i < first.size) first[i] else more[(i - first.size) % more.size]) { mutableListOf() } += s
+        }
+        return on.mapValues { (_, cams) -> cams.take(Windows.MAX_PANES).let { l -> l.mapIndexed { i, s -> pane(s, i, l.size) } } }
+    }
+
+    /** The [i]-th of [n] windows on a wall: one big; a big one and small ones beside it; four alike. */
+    private fun pane(s: Source, i: Int, n: Int): Pane {
+        val style = s.look ?: Windows.defaultStyle(s)
+        val p = Pane(s.id, style = if (style == Style.FULL && n > 1) Style.MONITOR else style)
+        return when {
+            n == 1 -> p.copy(w = 0.86, h = 0.88)
+            n >= 4 -> p.copy(x = if (i % 2 == 0) -0.47 else 0.47, y = if (i < 2) 0.47 else -0.47, w = 0.43, h = 0.43)
+            i == 0 -> p.copy(x = -0.35, w = 0.59, h = 0.80)
+            n == 2 -> p.copy(x = 0.65, w = 0.29, h = 0.50)
+            else -> p.copy(x = 0.65, y = if (i == 1) 0.42 else -0.42, w = 0.29, h = 0.38)
+        }
+    }
+}
+
+/**
+ * The one wall a place is heard from (owner 2026-12-22: "audio on only one wall, preferably p3, where the sound card is"):
+ * of the walls [showing] a window, the one that feeds the room's speakers ([usb] first, then a [jack]), else the front one.
+ */
+object SoundWall {
+    fun of(showing: Map<Surface, String>, usb: Set<String>, jack: Set<String>): String? {
+        val here = showing.entries.sortedBy { it.key }.map { it.value }
+        return here.firstOrNull { it in usb } ?: here.firstOrNull { it in jack } ?: showing[Surface.FRONT] ?: here.firstOrNull()
+    }
+}
+
 /** Is a camera's picture worth a window? Judged on a tiny copy of it. */
 object PictureCheck {
     const val W = 16

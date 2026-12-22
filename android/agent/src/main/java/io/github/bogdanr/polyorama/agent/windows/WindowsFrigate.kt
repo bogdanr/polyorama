@@ -12,6 +12,10 @@ object WindowsFrigate {
     /** Frigate's `/api/config` at [base] (the room's `frigate_url`). */
     fun config(base: String): Map<String, Any?> = MiniJson.obj(LiveFeed.get(base.trimEnd('/') + "/api/config", 6000))
 
+    /** The NVR cameras that send pictures now ([io.github.bogdanr.polyorama.core.windows.Source.nvr] names); throws when it does not answer. */
+    fun alive(base: String): Set<String> = io.github.bogdanr.polyorama.core.windows.FrigateImport.alive(MiniJson.obj(LiveFeed.get(base.trimEnd('/') + "/api/stats", 6000)))
+        ?: throw IllegalStateException("no cameras in its stats")
+
     /** A JPEG from [url] (a source's still), at most 2 MB; null when it does not answer. */
     fun jpeg(url: String, timeoutMs: Int = 5000): ByteArray? = try {
         val c = URL(url).openConnection() as HttpURLConnection

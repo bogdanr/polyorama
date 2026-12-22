@@ -301,6 +301,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "prism" -> PrismDraw()
     "timemachine" -> TimeMachineDraw(ctx)
     "snowglobe" -> io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeDraw(ctx)
+    "windows" -> io.github.bogdanr.polyorama.agent.windows.WindowsDraw(ctx, lab = true)
     else -> null
 }
 

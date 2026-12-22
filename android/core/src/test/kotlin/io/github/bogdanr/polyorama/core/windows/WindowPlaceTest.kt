@@ -104,4 +104,55 @@ class WindowPlaceTest {
         assertFalse(PictureCheck.dead(px { (it * 7) % 200 }))
         assertFalse(PictureCheck.dead(px { if (it % 4 == 2) 180 + (it / 4) % 40 else 20 }), "blue water with a jellyfish")
     }
+
+    private fun cam(id: String, order: Int = 0, look: Style? = null) = Source(id, id, "rtsp://nvr:8554/$id", origin = Origin.NVR, nvr = id, order = order, look = look)
+    private val three = setOf(Surface.FRONT, Surface.LEFT, Surface.RIGHT)
+
+    @Test fun theHomesCamerasShareTheWalls() {
+        val all = listOf(cam("cat", 5, Style.MONITOR), cam("back", 1), cam("street", 3), cam("intercom", 4), cam("front", 2))
+        val a = HomeWindows.arrange(all, three)
+        assertEquals(listOf("back"), a[Surface.FRONT]!!.map { it.source })
+        assertEquals(listOf("front", "intercom"), a[Surface.LEFT]!!.map { it.source })
+        assertEquals(listOf("street", "cat"), a[Surface.RIGHT]!!.map { it.source })
+        assertEquals(Style.MONITOR, a[Surface.RIGHT]!![1].style)
+        // Two of them off: the ones that work move up, nothing is left dark that need not be.
+        val b = HomeWindows.arrange(all.filter { it.id !in setOf("front", "street") }, three)
+        assertEquals(listOf("back", "intercom", "cat"), listOf(Surface.FRONT, Surface.LEFT, Surface.RIGHT).map { b[it]!!.single().source })
+        assertEquals(b, HomeWindows.arrange(all.filter { it.id !in setOf("front", "street") }.reversed(), three), "the same on every wall")
+        assertEquals(emptyMap(), HomeWindows.arrange(emptyList(), three))
+        assertEquals(emptyMap(), HomeWindows.arrange(all, setOf(Surface.CEILING)))
+    }
+
+    @Test fun windowsOnAWallNeverTouch() {
+        for (n in 1..4) {
+            val l = HomeWindows.arrange((1..n).map { cam("c$it", it) }, setOf(Surface.FRONT))[Surface.FRONT]!!
+            assertEquals(n, l.size)
+            val r = l.map { PaneFit.rect(it, 1920, 1080) }
+            for (i in r.indices) {
+                assertTrue(r[i].l >= 48 && r[i].b >= 48 && r[i].r <= 1920 - 48 && r[i].t <= 1080 - 48, "$n windows: $i on the wall")
+                for (j in 0 until i) assertFalse(r[i].l < r[j].r && r[j].l < r[i].r && r[i].b < r[j].t && r[j].b < r[i].t, "$n windows: $i on $j")
+            }
+        }
+        assertEquals(12, HomeWindows.arrange((1..20).map { cam("c$it", it) }, three).values.sumOf { it.size })
+    }
+
+    @Test fun homeCamerasAreTheNvrsAndTheNamelessOnes() {
+        assertTrue(cam("a").home)
+        assertTrue(Source("b", "b", "rtsp://x/b").home)
+        assertFalse(Source("c", "c", "https://x/c.m3u8", place = "Split").home)
+        val s = cam("d", 3, Style.MONITOR)
+        assertEquals(s, Windows.source(Windows.encode(s)))
+        assertEquals(cam("d"), Windows.source(Windows.encode(cam("d"))))
+        assertEquals(setOf("yard"), FrigateImport.alive(mapOf("cameras" to mapOf("yard" to mapOf("camera_fps" to 5.0), "street" to mapOf("camera_fps" to 0)))))
+        assertNull(FrigateImport.alive(mapOf("detectors" to 1)))
+    }
+
+    @Test fun onePlaceIsHeardFromOneWall() {
+        val w = mapOf(Surface.LEFT to "p1", Surface.RIGHT to "p2", Surface.FRONT to "p3")
+        assertEquals("p3", SoundWall.of(w, setOf("p3"), emptySet()))
+        assertEquals("p2", SoundWall.of(w, setOf("p9"), setOf("p2")))
+        assertEquals("p3", SoundWall.of(w, emptySet(), emptySet()))
+        assertEquals("p1", SoundWall.of(w - Surface.FRONT, emptySet(), emptySet()))
+        assertNull(SoundWall.of(emptyMap(), setOf("p3"), emptySet()))
+    }
 }

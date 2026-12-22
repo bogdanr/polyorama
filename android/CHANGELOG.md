@@ -23,6 +23,10 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Copii: poți scrie înălțimea copilului în profilul lui, iar peretele nu mai salvează înălțimea altcuiva drept a lui
 - en: Windows: the whole room goes to a place at once (under water, the Pacific, a mountain cabin, a harbour at night), each with its own sound. By itself it goes where it looks good at that hour; Up and Down on the remote change the place, OK opens the windows
   ro: Ferestre: toată camera merge odată într-un loc (sub apă, Pacific, cabană la munte, port seara), fiecare cu sunetul lui. Singură merge unde arată bine la ora aceea; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele
+- en: Windows, Home: your own cameras spread over the walls by themselves, the yard in front at its full sharpness; one that stops working leaves no black window and comes back by itself. The cat feeder's camera works now (it never did)
+  ro: Ferestre, Acasă: camerele voastre se împart singure pe pereți, curtea în față, la toată claritatea ei; una care nu mai merge nu lasă o fereastră neagră și revine singură. Camera de la hrănitoarea pisicii merge acum (nu mersese niciodată)
+- en: Windows: the frames look like real aluminium windows, lit by the room and by what is outside, with the handle where a real one is; OK opens only the active wall's window, and the sound comes from one wall, the one with the room's speakers
+  ro: Ferestre: ramele arată ca niște ferestre adevărate de aluminiu, luminate de cameră și de ce e afară, cu mânerul la locul lui; OK deschide doar fereastra de pe peretele activ, iar sunetul vine de pe un singur perete, cel cu boxele camerei
 - en: Windows: a camera that is black or off air gives way to another one by itself, and windows move smoother
   ro: Ferestre: o cameră neagră sau căzută e înlocuită singură cu alta, iar ferestrele se mișcă mai fluid
 - en: VMS-1 and the instruments answer at once: a pad is heard in the room's speakers 10 ms after it is hit (was over 110), and the crackle while playing is gone (a USB sound card on a HY450)

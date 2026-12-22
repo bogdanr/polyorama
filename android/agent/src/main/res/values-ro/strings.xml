@@ -3783,6 +3783,7 @@
     <string name="scene_windows">Ferestre</string>
     <string name="item_windows_hint">Camere live ca niște ferestre pe pereți: curtea sau un loc departe</string>
     <string name="windows_connecting">se conectează…</string>
+    <string name="windows_home">Acasă</string>
     <string name="windows_no_signal">fără semnal</string>
     <string name="win_loading">Se încarcă camerele…</string>
     <string name="win_retry">Încearcă din nou</string>
@@ -3791,7 +3792,7 @@
     <string name="win_sub">Camere live ca niște ferestre mari pe pereți: ale voastre și câteva din lume. Fiecare perete își arată ferestrele lui; pereții fără fereastră se sting.</string>
     <string name="win_stop">Oprește</string>
     <string name="win_start">Arată pe pereți</string>
-    <string name="win_none_yet">Niciun perete nu are încă o fereastră. Adaugă o cameră mai jos, apoi pune o fereastră pe un perete.</string>
+    <string name="win_none_yet">Nu e încă nicio fereastră de arătat. Adaugă o cameră mai jos.</string>
     <string name="win_cameras">Camere</string>
     <string name="win_cameras_hint">Camerele voastre rămân în rețeaua de acasă; proiectoarele nu înregistrează nimic.</string>
     <string name="win_add_nvr">Din NVR (Frigate)</string>
@@ -3818,15 +3819,15 @@
     <string name="win_style_full">Ecran întreg, fără ramă</string>
     <string name="win_style_monitor">Monitor</string>
     <string name="win_style_porthole">Hublou</string>
-    <string name="win_open">Deschide ferestrele</string>
-    <string name="win_shut">Închide ferestrele</string>
+    <string name="win_open">Deschide toate ferestrele</string>
+    <string name="win_shut">Închide toate ferestrele</string>
     <string name="win_sound">Sunetul ei</string>
     <string name="win_stream">Flux</string>
     <string name="win_stream_auto">Mic, mare când fereastra e mai mare</string>
     <string name="win_stream_sub">Mic</string>
     <string name="win_stream_main">Mare</string>
     <string name="win_remove">Scoate fereastra</string>
-    <string name="win_wall_empty">Nicio fereastră pe acest perete: rămâne stins cât rulează Ferestre.</string>
+    <string name="win_wall_empty">Nimic așezat de mână: în Acasă, peretele acesta arată singur camerele casei.</string>
     <string name="win_add_window">Adaugă o fereastră</string>
     <string name="win_pick_camera">Alege o cameră…</string>
     <string name="win_nvr_done">%1$d adăugate, %2$d actualizate</string>
@@ -3857,7 +3858,7 @@
     <string name="win_overlay_or">sau</string>
     <string name="win_overlay_walls">proiectoarele (niciunul = toate)</string>
     <string name="win_places">Unde merge camera</string>
-    <string name="win_places_hint">Un singur loc pe toți pereții odată. Singură, camera merge unde arată bine la ora asta; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele.</string>
+    <string name="win_places_hint">Un singur loc pe toți pereții odată. Singură, camera merge unde arată bine la ora asta; Sus și Jos de pe telecomandă schimbă locul, OK deschide fereastra de pe peretele activ.</string>
     <string name="win_places_get">Adu locurile</string>
     <string name="win_places_added">%1$d locuri adăugate</string>
     <string name="win_place_good">arată bine acum</string>
@@ -3865,8 +3866,13 @@
     <string name="win_place_dark">acolo e noapte acum</string>
     <string name="win_place_day">acolo e zi acum</string>
     <string name="win_place_season">în afara sezonului</string>
-    <string name="win_place_own">Ferestrele voastre</string>
-    <string name="win_place_own_hint">așezate mai jos</string>
+    <string name="win_place_own">Acasă</string>
+    <string name="win_home_off">Nu merg acum: %1$s. Revin singure când trimit din nou imagine.</string>
+    <string name="win_f_order">Locul în Acasă (1 = peretele din față)</string>
+    <string name="win_f_look">Cum arată în Acasă</string>
+    <string name="win_look_auto">Fereastră</string>
+    <string name="win_f_order_hint">Acasă împarte singură pe pereți camerele care merg: prima în față, apoi stânga și dreapta.</string>
+    <string name="win_place_own_hint">camerele voastre</string>
     <string name="win_role_front">Față</string>
     <string name="win_role_left">Stânga</string>
     <string name="win_role_right">Dreapta</string>
@@ -3875,7 +3881,7 @@
     <string name="win_role_floor">Podea</string>
     <string name="win_role_auto">După harta camerei</string>
     <string name="win_role_none">Niciunul</string>
-    <string name="win_own_hint">Se văd când alegeți „Ferestrele voastre”.</string>
+    <string name="win_own_hint">Se văd în Acasă, în locul camerelor împărțite singure.</string>
     <string name="typing_until_key">Până la tasta %1$s: %2$d din %3$d taste gata</string>
     <string name="typing_all_open">Toate tastele sunt deschise!</string>
     <string name="typing_need_careful">%1$s: mai atent</string>

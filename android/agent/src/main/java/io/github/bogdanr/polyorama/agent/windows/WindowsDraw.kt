@@ -41,19 +41,27 @@ import kotlin.math.sin
  * cropped round its middle, and fades up when its first frame comes.
  *
  * The looks (owner 2026-12-12, "ceva fotorealist modern gen schuco antracit", "hublou extrem de fotorealist"):
- * - a window: an anthracite aluminium frame and sash (powder-coat grain, rounded edges catching the room's light, mitred
- *   corners, the insulated glass's spacer, a satin handle), nothing round it (owner: the plaster reveal and sill took
- *   too much room). OK on the remote turns the handle and swings the sash into the room on its hinges, in perspective
- *   from the middle of the room ([WindowsOpen]); a shut window muffles its camera's sound;
+ * - a window: an anthracite aluminium frame and sash drawn from a real profile ([WindowShaders], [WindowFrames]), nothing
+ *   round it (owner: the plaster reveal and sill took too much room). OK on the remote turns the handle and swings this
+ *   wall's sash into the room on its hinges, in perspective from the middle of the room ([WindowsOpen]); shut windows
+ *   muffle the sound;
  * - a monitor: a thin outline, the camera's name and, for a camera far away, the place, its time and weather;
  * - a porthole: a turned brass ring bolted to the wall round a thick acrylic glass that bends the picture a little.
- * One window has sound: the biggest with sound on, at the scene's own `sound` setting.
+ * One wall has sound ([WindowsStore.soundHere]): of its biggest window with sound on, else the place's own, at the scene's
+ * `sound` setting.
  */
-internal class WindowsDraw(private val ctx: Context) : SceneDraw {
+internal class WindowsDraw(
+    private val ctx: Context,
+    /** Frames for `GET /api/scene/frame`: silent, and nothing of the wall's own scene is touched. */
+    private val lab: Boolean = false,
+) : SceneDraw {
     private class Feed(val key: String, val tex: Int, val st: SurfaceTexture, val surface: Surface, val live: LiveFeed) {
         val m = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
         /** A new picture waits in the SurfaceTexture (set on the player thread): only then is it latched. */
         @Volatile var fresh = false
+        /** The picture at 16 x 9, a little behind it: the colours the frame round it takes. */
+        var glow = 0
+        var glowAt = 0L
     }
 
     private class Tex(val id: Int, val w: Int, val h: Int, val text: String)
@@ -66,20 +74,19 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     private val labels = HashMap<String, Tex>()
 
     private var vprog = 0; private var tprog = 0; private var mprog = 0
-    private var sprog = 0; private var aprog = 0; private var pprog = 0; private var lprog = 0; private var vao = 0
+    private var pprog = 0; private var vao = 0
+    private val frames = WindowFrames { r, w, h -> drawPorthole(r, w, h) }
 
     override val wantFps: Int get() = 30
 
     override fun created() {
         // A new GL context: what the old one held is gone; the players start again into new textures.
         releaseAll(gl = false)
-        tinyFbo = 0; tinyTex = 0; layerFbo = 0; layerTex = 0; layerKey = null
-        lprog = Gl.program(VS_PX, FS_LAYER)
+        tinyFbo = 0; tinyTex = 0
+        frames.created()
         vprog = Gl.program(VS_VIDEO, FS_VIDEO)
         tprog = Gl.program(VS_PX, FS_TEX)
         mprog = Gl.program(VS_PX, FS_MONITOR)
-        sprog = Gl.program(VS_QUAD4, FS_SURFACE)
-        aprog = Gl.program(VS_QUAD4, FS_ALU)
         pprog = Gl.program(VS_PX, FS_PORTHOLE)
         vao = Gfx.vao()
     }
@@ -87,17 +94,17 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     override fun stopped() {
         val gl = EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
         releaseAll(gl)
-        status = emptyList()
-        WindowsOpen.reset()
-        WindowsAmbience.stop()
-        if (gl && layerTex != 0) { glDeleteTextures(1, intArrayOf(layerTex), 0); glDeleteFramebuffers(1, intArrayOf(layerFbo), 0) }
-        layerTex = 0; layerFbo = 0; layerKey = null
+        if (!lab) { status = emptyList(); WindowsOpen.reset(); WindowsAmbience.stop() }
+        if (gl) frames.free() else frames.forget()
         titleOf = null; bad.clear(); waiting.clear(); deadSeen.clear()
     }
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val sources = WindowsStore.sources
-        val panes = WindowsStore.here().map { standIn(it, sources) }.filter { it.source in sources }
+        // Home: which cameras work is known in a moment; until then nothing (a window opened now could be a dead one).
+        val place = WindowsStore.place()
+        val wait = place == null && WindowsStore.waiting()
+        val panes = ((if (lab) labPanes else null) ?: if (wait) emptyList() else WindowsStore.here()).map { standIn(it, sources) }.filter { it.source in sources }
         val want = LinkedHashMap<String, Pair<Source, Boolean>>()
         val keyOf = panes.map { p ->
             val src = sources.getValue(p.source)
@@ -109,25 +116,28 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         }
         reconcile(want)
         val now = SystemClock.elapsedRealtime()
-        if (panes.isEmpty() || w <= 0 || h <= 0) { WindowsAmbience.stop(); titleOf = WindowsStore.placeId(); return 0 }
+        if (panes.isEmpty() || w <= 0 || h <= 0) { if (!lab) WindowsAmbience.stop(); titleOf = WindowsStore.placeId(); return 0 }
 
-        val open = WindowsOpen.step(now)
-        val vol = when (s.def?.let { d -> runCatching { d.option(s.params, "sound") }.getOrNull() }) { "off" -> 0f; "quiet" -> 0.35f; else -> 1f }
+        val open = if (lab) labOpen else WindowsOpen.step(now)
+        // The room is heard from one wall (owner 2026-12-22), and a window opened on any wall lets the sound in there.
+        val heard = WindowsOpen.heard
+        val vol = if (lab || !WindowsStore.soundHere()) 0f else when (s.def?.let { d -> runCatching { d.option(s.params, "sound") }.getOrNull() }) { "off" -> 0f; "quiet" -> 0.35f; else -> 1f }
         val voice = PaneFit.voice(panes, sources)
         val voiced = if (voice >= 0) keyOf[voice] else null
         // A shut window lets a third of its camera's sound through; opening it lets the rest in.
-        val through = if (voice >= 0 && panes[voice].style == Style.PVC) WindowsOpen.loudness(open) else 1f
+        val through = if (voice >= 0 && panes[voice].style == Style.PVC) WindowsOpen.loudness(heard) else 1f
         for (f in feeds.values) f.live.volume(if (f.key == voiced) vol * through else 0f)
         // The place's own sound, unless a camera here has real sound; softer behind a shut window (not as much as a camera: it is quiet as it is).
-        val place = WindowsStore.place()
-        val behind = if (panes.any { it.style == Style.PVC }) 0.55f + 0.45f * open.toFloat() else 1f
-        WindowsAmbience.set(ctx, if (voice >= 0 || place == null) "" else place.ambience, vol * behind)
+        val behind = if (panes.any { it.style == Style.PVC }) 0.55f + 0.45f * heard.toFloat() else 1f
+        if (!lab) WindowsAmbience.set(ctx, if (voice >= 0 || place == null) "" else place.ambience, vol * behind)
 
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) // premultiplied
         glBindVertexArray(vao)
         val scale = w / Design.W
-        val still = frames(panes, open, w, h)
+        for (i in panes.indices) feeds[keyOf[i]]?.let { f -> latch(f); if (panes[i].style == Style.PVC) glow(f, PaneFit.rect(panes[i], w, h), w, h, now) }
+        frames.prepare(panes, open, w, h)
+        val framed = panes.indices.filter { panes[it].style == Style.PVC || panes[it].style == Style.PORTHOLE }
         var n = 0
         // Full-screen windows first: framed ones sit on top of them.
         for (i in panes.indices.sortedBy { if (panes[it].style == Style.FULL) 0 else 1 }) {
@@ -136,20 +146,15 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             val f = feeds[keyOf[i]] ?: continue
             val r = PaneFit.rect(p, w, h)
             val g = PaneFit.glass(p, r, w)
-            if (f.live.paused) f.live.resume()
-            if (f.fresh) { f.fresh = false; try { f.st.updateTexImage(); f.st.getTransformMatrix(f.m) } catch (e: Exception) { /* not yet attached */ } }
-            noteSizes(f)
-            val a = if (f.live.showing && f.live.videoW > 0) smooth(((now - f.live.firstFrameMs) / FADE_MS).toFloat()) else 0f
+            val a = fadeOf(f, now)
             when (p.style) {
                 Style.PVC -> {
-                    val t = PaneFit.profile(r, w)
-                    val geo = WinGeo(r, t, w, h)
-                    if (a > 0f) drawVideo(f, r.inset(geo.tf), w, h, a)
-                    if (still) drawFrames(if (open == 0.0) r else null, w, h) else drawWindow(geo, open, w, h)
+                    if (a > 0f) drawVideo(f, r.inset(WindowFrames.Geo(r, w, h).tf), w, h, a)
+                    frames.draw(framed.indexOf(i), open, WindowFrames.Glow(f.glow, if (f.glowAt != 0L) a else 0f), w, h)
                 }
                 Style.PORTHOLE -> {
                     if (a > 0f) drawVideo(f, g, w, h, a, circle = true)
-                    if (still) drawFrames(r, w, h) else drawPorthole(r, w, h)
+                    frames.draw(framed.indexOf(i), open, null, w, h)
                 }
                 Style.MONITOR -> {
                     if (a > 0f) drawVideo(f, g, w, h, a)
@@ -162,68 +167,13 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         }
         drawTitle(place, w, h, scale, now)
         glDisable(GL_BLEND)
+        if (lab) { glBindVertexArray(0); labFeeds = feeds.values.map { it.live }; watchdog.removeCallbacks(labEnd); watchdog.postDelayed(labEnd, 20_000L); return n }
         if (now - checkedAt > CHECK_MS) { checkedAt = now; instead = bad.filterValues { it > now }.keys.toList(); for (p in panes) feeds[keyOf[panes.indexOf(p)]]?.let { check(p, it, w, h, now) } }
         glBindVertexArray(0)
         if (now - statusAt > 1000) { statusAt = now; status = feeds.values.map { it.live } }
         drawnAt = now
         watch(feeds.values.map { it.live })
         return n
-    }
-
-    // ---- the frames, kept ---------------------------------------------------------------------------------------------
-
-    /**
-     * A window that does not move is the same picture every frame, and its aluminium or brass costs more than the video
-     * (p2, 2026-12-22: 20 fps with one window). So the frames at rest are drawn once into [layerTex] and only laid over
-     * the video. Not while a window turns, nor when an open sash could cover another window.
-     */
-    private var layerFbo = 0; private var layerTex = 0
-    private var layerKey: Any? = null
-
-    private fun frames(panes: List<Pane>, open: Double, w: Int, h: Int): Boolean {
-        val framed = panes.filter { it.style == Style.PVC || it.style == Style.PORTHOLE }
-        if (framed.isEmpty() || (open != 0.0 && open != 1.0)) return false
-        val rects = framed.map { PaneFit.rect(it, w, h) }
-        if (framed.size > 1) {
-            if (open != 0.0 && framed.any { it.style == Style.PVC }) return false
-            for (i in rects.indices) for (j in 0 until i) { val a = rects[i]; val b = rects[j]; if (a.l < b.r && b.l < a.r && a.b < b.t && b.b < a.t) return false }
-        }
-        val key = listOf(framed.map { it.style }, rects.map { listOf(it.l, it.b, it.r, it.t) }, open, w, h)
-        if (key == layerKey) return layerTex != 0
-        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
-        if (layerTex != 0) glDeleteTextures(1, intArrayOf(layerTex), 0)
-        layerTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-        if (layerFbo == 0) layerFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        glBindTexture(GL_TEXTURE_2D, layerTex)
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-        glBindTexture(GL_TEXTURE_2D, 0)
-        glBindFramebuffer(GL_FRAMEBUFFER, layerFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layerTex, 0)
-        val ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
-        if (ok) {
-            glViewport(0, 0, w, h)
-            glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT)
-            for ((i, p) in framed.withIndex()) if (p.style == Style.PVC) drawWindow(WinGeo(rects[i], PaneFit.profile(rects[i], w), w, h), open, w, h) else drawPorthole(rects[i], w, h)
-        }
-        glBindFramebuffer(GL_FRAMEBUFFER, was)
-        glViewport(0, 0, w, h)
-        if (!ok) { glDeleteTextures(1, intArrayOf(layerTex), 0); layerTex = 0 }
-        layerKey = key
-        return ok
-    }
-
-    /** The kept frames over the picture, only where [r] is; null = everywhere (an open sash reaches past its frame). */
-    private fun drawFrames(r: PaneFit.Rect?, w: Int, h: Int) {
-        glUseProgram(lprog)
-        if (r == null) glUniform4f(glGetUniformLocation(lprog, "u_quad"), 0f, 0f, w.toFloat(), h.toFloat())
-        else glUniform4f(glGetUniformLocation(lprog, "u_quad"), r.l.toFloat() - 2, r.b.toFloat() - 2, r.r.toFloat() + 2, r.t.toFloat() + 2)
-        glUniform2f(glGetUniformLocation(lprog, "u_res"), w.toFloat(), h.toFloat())
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, layerTex)
-        glUniform1i(glGetUniformLocation(lprog, "u_tex"), 0)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-        glBindTexture(GL_TEXTURE_2D, 0)
     }
 
     // ---- a camera instead of another, and the place's name -----------------------------------------------------------
@@ -269,14 +219,8 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     /** The camera's picture at 16 x 9, read back; null when this GPU will not. */
     private fun tiny(f: Feed, w: Int, h: Int): ByteArray? {
         val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
-        if (tinyFbo == 0) {
-            tinyTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-            glBindTexture(GL_TEXTURE_2D, tinyTex)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, PictureCheck.W, PictureCheck.H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glBindTexture(GL_TEXTURE_2D, 0)
-            tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        }
+        if (tinyFbo == 0) tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        if (tinyTex == 0) tinyTex = tinyTexture()
         glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tinyTex, 0)
         try {
@@ -292,6 +236,43 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         }
     }
 
+    /** The newest picture of [f]'s camera into its texture. */
+    private fun latch(f: Feed) {
+        if (f.live.paused) f.live.resume()
+        if (f.fresh) { f.fresh = false; try { f.st.updateTexImage(); f.st.getTransformMatrix(f.m) } catch (e: Exception) { /* not yet attached */ } }
+        noteSizes(f)
+    }
+
+    private fun fadeOf(f: Feed, now: Long): Float = if (f.live.showing && f.live.videoW > 0) smooth(((now - f.live.firstFrameMs) / FADE_MS).toFloat()) else 0f
+
+    /** The colours behind window [r], several times a second, each mixed into the last ones so the frame never flickers. */
+    private fun glow(f: Feed, r: PaneFit.Rect, w: Int, h: Int, now: Long) {
+        if (fadeOf(f, now) <= 0f || now - f.glowAt < GLOW_MS) return
+        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
+        if (tinyFbo == 0) tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        if (f.glow == 0) f.glow = tinyTexture()
+        glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f.glow, 0)
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glViewport(0, 0, PictureCheck.W, PictureCheck.H)
+            val glass = r.inset(WindowFrames.Geo(r, w, h).tf)
+            drawVideo(f, PaneFit.Rect(0.0, 0.0, PictureCheck.W.toDouble(), PictureCheck.H.toDouble()), PictureCheck.W, PictureCheck.H, if (f.glowAt == 0L) 1f else 0.25f, fit = glass)
+            f.glowAt = now
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, was)
+        glViewport(0, 0, w, h)
+    }
+
+    private fun tinyTexture(): Int {
+        val t = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, t)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, PictureCheck.W, PictureCheck.H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return t
+    }
+
     private var titleOf: String? = null
     private var titleAt = 0L
 
@@ -299,7 +280,12 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     private fun drawTitle(p: io.github.bogdanr.polyorama.core.windows.WindowPlace?, w: Int, h: Int, scale: Float, now: Long) {
         val id = p?.id ?: WindowsStore.placeId()
         if (id != titleOf) { titleOf = id; titleAt = now }
-        if (p == null || now - titleAt > TITLE_MS || WindowsStore.mySurface() != io.github.bogdanr.polyorama.core.room.Surface.FRONT) return
+        if (now - titleAt > TITLE_MS || WindowsStore.mySurface() != io.github.bogdanr.polyorama.core.room.Surface.FRONT) return
+        if (p == null) {
+            val t = label("title", ctx.getString(R.string.windows_home), scale * 1.3f, null)
+            quad(t, w / 2.0 - t.w / 2, (48 * scale).toDouble(), w, h)
+            return
+        }
         val name = p.title(ctx.resources.configuration.locales[0]?.language ?: "en")
         val at = Source("place-${p.id}", name, "", place = name, tz = p.tz, lat = p.lat, lon = p.lon)
         val t = label("title", PlaceLine.text(at, System.currentTimeMillis(), WindowsPlaces.tempC(at)).ifEmpty { name }, scale * 1.3f, null)
@@ -351,7 +337,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         f.live.close()
         // The player lets go of the surface on its own thread first; then the surface goes (no frame into a dead one).
         android.os.Handler(LiveFeed.sharedLooper()).post { try { surface.release(); st.release() } catch (e: Exception) {} }
-        if (gl) glDeleteTextures(1, intArrayOf(f.tex), 0)
+        if (gl) { glDeleteTextures(1, intArrayOf(f.tex), 0); if (f.glow != 0) glDeleteTextures(1, intArrayOf(f.glow), 0) }
     }
 
     private fun releaseAll(gl: Boolean) {
@@ -364,8 +350,8 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
 
     // ---- the video ----------------------------------------------------------------------------------------------
 
-    private fun drawVideo(f: Feed, g: PaneFit.Rect, w: Int, h: Int, alpha: Float, circle: Boolean = false) {
-        val c = PaneFit.cover(f.live.videoW, f.live.videoH, g.w, g.h, f.live.source.trim)
+    private fun drawVideo(f: Feed, g: PaneFit.Rect, w: Int, h: Int, alpha: Float, circle: Boolean = false, fit: PaneFit.Rect = g) {
+        val c = PaneFit.cover(f.live.videoW, f.live.videoH, fit.w, fit.h, f.live.source.trim)
         glUseProgram(vprog)
         glUniform4f(glGetUniformLocation(vprog, "u_rect"), g.l.toFloat(), g.b.toFloat(), g.r.toFloat(), g.t.toFloat())
         glUniform2f(glGetUniformLocation(vprog, "u_res"), w.toFloat(), h.toFloat())
@@ -378,120 +364,6 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
         glUniform1i(glGetUniformLocation(vprog, "u_tex"), 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
-    }
-
-    // ---- the window -------------------------------------------------------------------------------------------------
-
-    /**
-     * A window's geometry: the frame [r] on the picture is set [depth] px into the wall; the eye looks at the wall's
-     * middle from [dist] px away. Points are (x, y) on the picture and z towards the room (0 = the wall's face).
-     */
-    private class WinGeo(val r: PaneFit.Rect, val t: Double, w: Int, h: Int) {
-        val ex = w / 2.0
-        val ey = h * 0.55
-        val dist = w * 1.2
-        val depth = dist * 0.11
-        /** The fixed frame's and the sash's profile widths (px). */
-        val tf = t * 0.42
-        val ts = t - tf
-        /** The frame's world size factor: it is [depth] behind the picture's plane. */
-        val k = (dist + depth) / dist
-        /** A point at depth z (world x, y): on the picture, and its perspective weight. */
-        fun proj(x: Double, y: Double, z: Double): DoubleArray {
-            val s = dist / (dist - z)
-            return doubleArrayOf(ex + (x - ex) * s, ey + (y - ey) * s, (dist - z) / dist)
-        }
-        /** The world point behind picture point (px, py) at the frame's depth. */
-        fun wx(px: Double) = ex + (px - ex) * k
-        fun wy(py: Double) = ey + (py - ey) * k
-    }
-
-    private val pts = FloatArray(8)
-    private val ws = FloatArray(4)
-
-    private fun quad4(prog: Int, c: List<DoubleArray>, w: Int, h: Int) {
-        for (i in 0 until 4) { pts[i * 2] = c[i][0].toFloat(); pts[i * 2 + 1] = c[i][1].toFloat(); ws[i] = (if (c[i].size > 2) c[i][2] else 1.0).toFloat() }
-        glUniform2fv(glGetUniformLocation(prog, "u_p"), 4, pts, 0)
-        glUniform1fv(glGetUniformLocation(prog, "u_w"), 4, ws, 0)
-        glUniform2f(glGetUniformLocation(prog, "u_res"), w.toFloat(), h.toFloat())
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-    }
-
-    private fun pt(x: Double, y: Double) = doubleArrayOf(x, y, 1.0)
-
-    /** One face of the reveal or the sill: corners in strip order (frame side first), how lit it is at either end. */
-    private fun face(kind: Int, c: List<DoubleArray>, lit0: Double, lit1: Double, aa: FloatArray, w: Int, h: Int) {
-        val sizeX = max(hyp(c[0], c[1]), hyp(c[2], c[3]))
-        val sizeY = max(hyp(c[0], c[2]), hyp(c[1], c[3]))
-        if (sizeX < 0.5 || sizeY < 0.5) return
-        glUniform1f(glGetUniformLocation(sprog, "u_kind"), kind.toFloat())
-        glUniform2f(glGetUniformLocation(sprog, "u_light"), lit0.toFloat(), lit1.toFloat())
-        glUniform2f(glGetUniformLocation(sprog, "u_size"), sizeX.toFloat(), sizeY.toFloat())
-        glUniform4fv(glGetUniformLocation(sprog, "u_aa"), 1, aa, 0)
-        quad4(sprog, c, w, h)
-    }
-
-    private fun hyp(a: DoubleArray, b: DoubleArray) = Math.hypot(a[0] - b[0], a[1] - b[1])
-
-    /**
-     * The aluminium: the fixed frame round the opening, then the sash (two on a wide window, meeting in the middle),
-     * swung into the room by [open] (the handle turns first, as a real one does).
-     */
-    private fun drawWindow(g: WinGeo, open: Double, w: Int, h: Int) {
-        val r = g.r
-        glUseProgram(aprog)
-        // The fixed frame: flat in the wall.
-        alu(listOf(pt(r.l, r.b), pt(r.r, r.b), pt(r.l, r.t), pt(r.r, r.t)), r.w, r.h, g.tf, kind = 0, rot = 0.0, mirror = 1.0,
-            handle = -1.0, w = w, h = h)
-        val handleTurn = smooth(((open / 0.3)).toFloat()).toDouble() * Math.PI / 2
-        val theta = PaneFit.swing(((open - 0.3) / 0.7))
-        val s = r.inset(g.tf)
-        val two = PaneFit.sashes(r) == 2
-        val sashes = if (two) listOf(Triple(s.l, s.cx, false), Triple(s.cx, s.r, true)) else listOf(Triple(s.l, s.r, false))
-        for ((i, sash) in sashes.withIndex()) {
-            val (l, rr, rightHinge) = sash
-            val hasHandle = if (two) i == 1 else true
-            drawSash(g, l, rr, s.b, s.t, rightHinge, theta, if (hasHandle) handleTurn else -1.0, w, h)
-        }
-    }
-
-    /** One sash from picture x [l]..[rr], y [b]..[t]; hinged on its left (or right) edge, swung [theta] into the room. */
-    private fun drawSash(g: WinGeo, l: Double, rr: Double, b: Double, t: Double, rightHinge: Boolean, theta: Double, handle: Double, w: Int, h: Int) {
-        val z0 = -g.depth
-        val wl = g.wx(l); val wr = g.wx(rr); val wb = g.wy(b); val wt = g.wy(t)
-        val width = wr - wl
-        val hx = if (rightHinge) wr else wl
-        val dir = if (rightHinge) -1.0 else 1.0
-        val c = cos(theta); val sn = sin(theta)
-        // Local x runs from the hinge to the free edge.
-        fun at(s: Double, y: Double, back: Double = 0.0): DoubleArray {
-            // back: behind the sash's face, along its normal.
-            val x = hx + dir * (s * c + back * sn)
-            val z = z0 + s * sn - back * c
-            return g.proj(x, y, z)
-        }
-        val corners = listOf(at(0.0, wb), at(width, wb), at(0.0, wt), at(width, wt))
-        // The free edge's face, seen once the sash turns.
-        if (theta > 0.02) {
-            glUseProgram(sprog)
-            val d = g.ts * g.k * 1.4
-            val lit = 0.34 + 0.22 * c
-            face(3, listOf(at(width, wb), at(width, wt), at(width, wb, d), at(width, wt, d)), lit, lit * 0.7, floatArrayOf(1f, 1f, 1f, 1f), w, h)
-            glUseProgram(aprog)
-        }
-        val sizeX = width / g.k; val sizeY = (wt - wb) / g.k
-        alu(corners, sizeX, sizeY, g.ts, kind = 1, rot = dir * theta, mirror = dir, handle = handle, w = w, h = h)
-    }
-
-    private fun alu(c: List<DoubleArray>, sizeX: Double, sizeY: Double, band: Double, kind: Int, rot: Double, mirror: Double,
-                    handle: Double, w: Int, h: Int) {
-        glUniform2f(glGetUniformLocation(aprog, "u_size"), sizeX.toFloat(), sizeY.toFloat())
-        glUniform1f(glGetUniformLocation(aprog, "u_band"), band.toFloat())
-        glUniform1f(glGetUniformLocation(aprog, "u_kind"), kind.toFloat())
-        glUniform1f(glGetUniformLocation(aprog, "u_rot"), rot.toFloat())
-        glUniform1f(glGetUniformLocation(aprog, "u_mirror"), mirror.toFloat())
-        glUniform1f(glGetUniformLocation(aprog, "u_handle"), handle.toFloat())
-        quad4(aprog, c, w, h)
     }
 
     // ---- the porthole and the monitor --------------------------------------------------------------------------------
@@ -608,6 +480,7 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
     companion object {
         private const val FADE_MS = 600.0
         private const val TITLE_MS = 5_000L
+        private const val GLOW_MS = 120L
         private const val CHECK_MS = 4_000L
         private const val NO_PICTURE_MS = 25_000L
         /** A camera whose address answers with an error gets less time. */
@@ -635,6 +508,17 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
                 }
                 watchdog.postDelayed(this, 2_000L)
             }
+        }
+
+        @Volatile private var labPanes: List<Pane>? = null
+        @Volatile private var labOpen = 0.0
+        @Volatile private var labFeeds: List<LiveFeed> = emptyList()
+        /** Nobody asks for test frames any more: their streams are let go (the next one takes them again). */
+        private val labEnd = Runnable { labFeeds.forEach { it.pause() } }
+
+        /** What the next test frames show: [panes] (JSON, as a wall's; null: this wall's own), [open] 0..1. */
+        fun labView(panes: String?, open: Double) {
+            labPanes = panes?.let { io.github.bogdanr.polyorama.core.windows.Windows.panes(it) }; labOpen = open.coerceIn(0.0, 1.0)
         }
 
         /** The players the watchdog looks after (the GL thread's list, after every frame). */
@@ -738,14 +622,6 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             void main() { o = texture(u_tex, v_uv); }
         """
 
-        /** The kept frames, pixel for pixel. */
-        private const val FS_LAYER = """#version 300 es
-            precision mediump float;
-            uniform sampler2D u_tex;
-            out vec4 o;
-            void main() { o = texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0); }
-        """
-
         /** A monitor: one line round the picture, every edge anti-aliased by its own distance. */
         private const val FS_MONITOR = """#version 300 es
             precision highp float;
@@ -767,159 +643,11 @@ internal class WindowsDraw(private val ctx: Context) : SceneDraw {
             }
         """
 
-        /** Any four corners on the picture (strip order), each with its perspective weight: perspective-correct uv. */
-        private val VS_QUAD4 = """
-            #version 300 es
-            uniform vec2 u_p[4];
-            uniform float u_w[4];
-            uniform vec2 u_res;
-            out vec2 v_uv;
-            $QUAD
-            void main() {
-                int i = gl_VertexID;
-                v_uv = C[i];
-                float w = u_w[i];
-                gl_Position = vec4((u_p[i] / u_res * 2.0 - 1.0) * w, 0.0, w);
-            }
-        """.trimIndent()
-
         private const val NOISE = """
             float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
             float vnoise(vec2 p) {
                 vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
                 return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-            }
-        """
-
-        /** The sash's edge, seen once it turns: anthracite, lit by [u_light] along it; u_aa: which edges are smoothed. */
-        private const val FS_SURFACE = """#version 300 es
-            precision highp float;
-            in vec2 v_uv;
-            uniform float u_kind;
-            uniform vec2 u_light;
-            uniform vec2 u_size;
-            uniform vec4 u_aa;
-            out vec4 o;
-            $NOISE
-            void main() {
-                vec2 px = v_uv * u_size;
-                vec3 c = vec3(0.22, 0.243, 0.26) * (0.97 + hash(floor(px)) * 0.06) * mix(u_light.x, u_light.y, v_uv.y);
-                float a = 1.0;
-                if (u_aa.x > 0.5) a = min(a, clamp(px.x + 0.5, 0.0, 1.0));
-                if (u_aa.y > 0.5) a = min(a, clamp(u_size.x - px.x + 0.5, 0.0, 1.0));
-                if (u_aa.z > 0.5) a = min(a, clamp(px.y + 0.5, 0.0, 1.0));
-                if (u_aa.w > 0.5) a = min(a, clamp(u_size.y - px.y + 0.5, 0.0, 1.0));
-                o = vec4(c * a, a);
-            }
-        """
-
-        /**
-         * Anthracite aluminium (RAL 7016, satin powder coat): u_kind 0 the fixed frame (a ring u_band wide), 1 a sash
-         * (its ring, the glazing bead, the black gasket, then the double glass: the spacer, a faint tint and
-         * reflection). Each profile is a height across its width; its slope bends the normal, lit by the room
-         * (from the upper left) and by the window's own light on the faces that look into it. The sash's normal turns
-         * with it (u_rot); u_mirror = -1 when its local x runs leftwards on the picture. u_handle >= 0: the handle on
-         * the free edge, its lever turned that many radians from pointing down.
-         */
-        private const val FS_ALU = """#version 300 es
-            precision highp float;
-            in vec2 v_uv;
-            uniform vec2 u_size;
-            uniform float u_band;
-            uniform float u_kind;
-            uniform float u_rot;
-            uniform float u_mirror;
-            uniform float u_handle;
-            out vec4 o;
-            $NOISE
-            const vec3 ANTH = vec3(0.22, 0.243, 0.26);
-            const vec3 LDIR = vec3(-0.35, 0.55, 0.75);
-            vec3 lit(vec3 n, vec3 alb, float spec, float pw, vec2 inward) {
-                n.x *= u_mirror;
-                float cr = cos(u_rot); float sr = sin(u_rot);
-                n = vec3(n.x * cr - n.z * sr, n.y, n.x * sr + n.z * cr);
-                vec3 L = normalize(LDIR);
-                float dif = max(dot(n, L), 0.0);
-                float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), pw) * spec;
-                float win = max(dot(n.xy, vec2(inward.x * u_mirror, inward.y)), 0.0) * 0.45;
-                return alb * (0.30 + 0.85 * dif + win) + vec3(sp);
-            }
-            float rbox(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - h + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
-            float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a; vec2 ba = b - a; float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * t); }
-            void main() {
-                vec2 p = v_uv * u_size;
-                float dl = p.x; float dr = u_size.x - p.x; float db = p.y; float dt = u_size.y - p.y;
-                float dx = min(dl, dr); float dy = min(db, dt);
-                float d = min(dx, dy);
-                vec2 g = dx < dy ? vec2(dl < dr ? 1.0 : -1.0, 0.0) : vec2(0.0, db < dt ? 1.0 : -1.0);
-                float u = d / u_band;
-                float px = max(fwidth(p.x), 0.5);
-                vec4 col = vec4(0.0);
-                if (u < 1.0) {
-                    float s = 0.0; float ao = 1.0; vec3 alb = ANTH; float spec = 0.30;
-                    if (u_kind < 0.5) {
-                        if (u < 0.12) s = 1.5 * (1.0 - u / 0.12);
-                        else if (u > 0.86 && u < 0.92) s = -1.3;
-                        else if (u >= 0.92) { ao = 0.30; }
-                    } else {
-                        if (u < 0.10) s = 1.7 * (1.0 - u / 0.10);
-                        else if (u > 0.64 && u < 0.69) s = -1.6;
-                        else if (u >= 0.69 && u < 0.90) s = -0.12;
-                        else if (u >= 0.90) { alb = vec3(0.035); s = -0.4; spec = 0.12; }
-                        // the shadow line where the glazing bead meets the sash
-                        ao *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 1.5, abs(u - 0.69) * u_band));
-                    }
-                    vec3 n = normalize(vec3(-g * s, 1.0));
-                    vec3 c = lit(n, alb, spec * 1.5, 32.0, g);
-                    // the room's light falls from above: the top of the window a little brighter than its foot
-                    c *= ao * (0.975 + 0.05 * hash(floor(p))) * (0.90 + 0.16 * v_uv.y);
-                    // the mitre where two profiles meet at a corner
-                    if (dx < u_band && dy < u_band) c *= 0.62 + 0.38 * smoothstep(0.0, 1.2, abs(dx - dy));
-                    float a = clamp(d + 0.5, 0.0, 1.0);
-                    col = vec4(c * a, a);
-                } else if (u_kind > 0.5) {
-                    float gd = d - u_band;
-                    float sp = 1.0 - smoothstep(u_band * 0.22, u_band * 0.22 + 1.0, gd);
-                    vec3 sc = vec3(0.12, 0.12, 0.13) + 0.25 * (1.0 - smoothstep(0.0, 1.2, abs(gd - u_band * 0.22)));
-                    col = vec4(sc * sp * 0.95, sp * 0.95);
-                    // the glass: a faint tint and a soft reflection across it
-                    vec2 q = v_uv - 0.5;
-                    float band = abs(dot(q, normalize(vec2(1.0, 1.4))) + 0.12);
-                    float refl = 0.07 * (1.0 - smoothstep(0.0, 0.25, band)) + 0.03 * (1.0 - v_uv.y);
-                    // low-e double glazing: about a tenth darker, a touch green-grey, and the room faintly in it
-                    vec4 gl = vec4(vec3(0.80, 0.84, 0.84) * refl, 0.10 + refl);
-                    col = col + gl * (1.0 - col.a);
-                }
-                vec2 hc = vec2(u_size.x - u_band * 0.5, u_size.y * 0.5);
-                // the handle (only near it: most of the sash is glass)
-                if (u_handle >= 0.0 && length(p - hc) < u_band * 2.8) {
-                    vec2 dir = vec2(-sin(u_handle), -cos(u_handle));
-                    vec2 tip = hc + dir * u_band * 2.3;
-                    float ros = rbox(p, hc, vec2(u_band * 0.2, u_band * 0.62), u_band * 0.12);
-                    float lev = seg(p, hc, tip) - u_band * 0.15;
-                    float hd = min(ros, lev);
-                    // its shadow on the sash, down and to the right
-                    vec2 so = vec2(0.14 * u_mirror, -0.16) * u_band;
-                    float shd = min(rbox(p - so, hc, vec2(u_band * 0.2, u_band * 0.62), u_band * 0.12), seg(p - so, hc, tip) - u_band * 0.15);
-                    float sa = 0.45 * (1.0 - smoothstep(-u_band * 0.05, u_band * 0.12, shd));
-                    col = vec4(col.rgb * (1.0 - sa), col.a + sa * (1.0 - col.a));
-                    float ha = clamp(0.5 - hd / px, 0.0, 1.0);
-                    if (ha > 0.0) {
-                        vec3 n;
-                        if (lev < ros) {
-                            vec2 ba = tip - hc; float t = clamp(dot(p - hc, ba) / dot(ba, ba), 0.0, 1.0);
-                            vec2 off = (p - (hc + ba * t)) / (u_band * 0.15);
-                            n = normalize(vec3(off, sqrt(max(0.0, 1.0 - dot(off, off))) + 0.15));
-                        } else {
-                            float e = clamp(-ros / (u_band * 0.08), 0.0, 1.0);
-                            vec2 gr = normalize(vec2(dFdx(ros), dFdy(ros)) + 1e-6);
-                            n = normalize(vec3(gr * (1.0 - e) * 0.9, 1.0));
-                        }
-                        vec3 c = lit(n, vec3(0.62, 0.63, 0.64), 0.7, 28.0, vec2(0.0));
-                        col = vec4(c * ha, ha) + col * (1.0 - ha);
-                    }
-                }
-                o = col;
             }
         """
 
