@@ -731,6 +731,14 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/learn" || p.startsWith("/api/learn/") -> svc.learn.handle(m, p, q, caller)!!.let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type)
             }
+            // Sport (plan sport-v1): who trains, what they did, the wall's session.
+            p == "/api/sport/preview" -> {
+                if (!Sys.devBuild(svc)) return err("404 Not Found", "dev builds only")
+                Reply("200 OK", io.github.bogdanr.polyorama.agent.sport.SportView.preview(io.github.bogdanr.polyorama.agent.launcher.L10n.wrap(svc), q["screen"] ?: "today"), "image/png")
+            }
+            p == "/api/sport" || p.startsWith("/api/sport/") -> svc.sport.handle(m, p, q, caller)!!.let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body, o.type)
+            }
             // Automatic updates (plan updates-v1).
             p == "/api/update" || p.startsWith("/api/update/") -> svc.updater.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
@@ -3300,7 +3308,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.VIDEO -> "video"
             card.action == Tiles.Action.SYSTEM -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "game"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.SPORT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB -> "headband"
             card.id == Catalog.ENTITY -> "entity"
@@ -3311,7 +3319,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val placement = when {
             card.action == Tiles.Action.SYSTEM -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT -> "camera"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.SPORT -> "camera"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB || card.id == Catalog.ENTITY || card.id == Catalog.LEARN || card.id == Catalog.TYPING -> "wall"
             else -> "room"
         }

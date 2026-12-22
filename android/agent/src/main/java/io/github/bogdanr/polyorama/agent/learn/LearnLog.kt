@@ -24,9 +24,9 @@ import kotlin.random.Random
  *
  * Names never go here: records carry the child's id only.
  */
-class LearnLog(filesDir: File, unitId: String, private val gradeOf: (String) -> Int = { 3 }) {
+class LearnLog(filesDir: File, unitId: String, private val gradeOf: (String) -> Int = { 3 }) : HouseLog {
     private val root = File(filesDir, "learn/log")
-    val writer: String
+    override val writer: String
     private var seq = 0L
     private val lock = Any()
     private var progress = Progress(gradeOf = gradeOf)
@@ -60,10 +60,10 @@ class LearnLog(filesDir: File, unitId: String, private val gradeOf: (String) -> 
     }
 
     /** Each writer held here and its highest sequence. */
-    fun writers(): Map<String, Long> = synchronized(lock) { HashMap(maxSeq) }
+    override fun writers(): Map<String, Long> = synchronized(lock) { HashMap(maxSeq) }
 
     /** [w]'s lines with a sequence above [after], oldest first, at most [limit]. */
-    fun lines(w: String, after: Long, limit: Int): List<String> = synchronized(lock) {
+    override fun lines(w: String, after: Long, limit: Int): List<String> = synchronized(lock) {
         if (!WRITER.matches(w)) return emptyList()
         val out = ArrayList<Pair<Long, String>>()
         File(root, w).listFiles()?.filter { it.name.endsWith(".log") }?.forEach { f ->
@@ -73,7 +73,7 @@ class LearnLog(filesDir: File, unitId: String, private val gradeOf: (String) -> 
     }
 
     /** Another wall's [w] lines: those not held yet are appended under its folder and applied. Returns how many. */
-    fun merge(w: String, lines: List<String>): Int = synchronized(lock) {
+    override fun merge(w: String, lines: List<String>): Int = synchronized(lock) {
         if (w == writer || !WRITER.matches(w)) return 0
         val have = maxSeq[w] ?: 0L
         val fresh = lines.mapNotNull { LogCodec.decode(it) }.filter { it.seq > have }.sortedBy { it.seq }.distinctBy { it.seq }

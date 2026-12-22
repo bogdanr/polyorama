@@ -167,6 +167,10 @@ class AgentService : Service() {
     lateinit var learn: io.github.bogdanr.polyorama.agent.learn.LearnService
         private set
 
+    /** Sport: the adults' profiles, the house's training log, the wall's session (plan sport-v1). */
+    lateinit var sport: io.github.bogdanr.polyorama.agent.sport.SportService
+        private set
+
     /** Connection diagnostics (plan connection-diagnostics v1): drops, router probe, incidents. */
     lateinit var net: NetMonitor
         private set
@@ -516,6 +520,8 @@ class AgentService : Service() {
         bootMark("journey = journey.JourneyService(this).a")
         learn = io.github.bogdanr.polyorama.agent.learn.LearnService(this).also { it.start() }
         bootMark("learn = learn.LearnService(this).also {")
+        sport = io.github.bogdanr.polyorama.agent.sport.SportService(this).also { it.start() }
+        bootMark("sport = sport.SportService(this).also {")
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         })

@@ -87,6 +87,9 @@ object Catalog {
     /** Tastez (plan typing-v1): touch typing on a keyboard; in the Learn row once its pack is released. */
     const val TYPING = "typing"
 
+    /** Sport (plan sport-v1): training with a stick man who shows the move, repetitions counted by the Kinect, on its wall only. */
+    const val SPORT = "sport"
+
     /** The faces compiled into this APK. */
     val builtIn: List<Face> = listOf(
         Face(INSTRUMENT, "instrument", Mood.CREATE, kinect = Need.BETTER),
@@ -143,6 +146,8 @@ object Catalog {
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
         Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),
         Face(PAINT, "paint", Mood.PLAY, kinect = Need.REQUIRED),
+        // Sport (plan sport-v1): a programme that builds muscle for an adult, a game of jumps for a child.
+        Face(SPORT, "sport", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
         // timed arc without a camera; the other two follow bodies.
         Face("embers", "adult", Mood.ADULT, kinect = Need.REQUIRED, headband = Need.BETTER),

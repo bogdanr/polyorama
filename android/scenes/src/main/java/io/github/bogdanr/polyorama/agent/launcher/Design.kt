@@ -157,7 +157,9 @@ enum class Icon {
     // Learn (plan learn-v1, the menu's Learn section): an abacus, three rods of beads (web icons.js).
     ABACUS,
     // Ferestre (plan camera-windows v1): a window of two sashes on its sill, a handle on each (web icons.js).
-    WINDOW;
+    WINDOW,
+    // Sport (plan sport-v1): a stick man in the bottom of a squat, arms forward (web icons.js).
+    SPORT;
 
     fun draw(c: Canvas, r: RectF, paint: Paint) {
         val s = r.width() / 100f
@@ -381,6 +383,13 @@ enum class Icon {
                 c.drawPath(path, p)
             }
             // A framed picture: frame, mat, a hill and the sun.
+            SPORT -> {
+                c.drawCircle(50f, 20f, 9f, p)
+                path.moveTo(46f, 32f); path.lineTo(32f, 60f); path.lineTo(62f, 60f); path.lineTo(52f, 88f); path.lineTo(66f, 88f)
+                path.moveTo(45f, 38f); path.lineTo(82f, 40f)
+                c.drawPath(path, p)
+                c.drawLine(12f, 94f, 88f, 94f, p)
+            }
             ABACUS -> {
                 c.drawRect(RectF(10f, 12f, 90f, 88f), p)
                 for (y in floatArrayOf(31f, 50f, 69f)) c.drawLine(10f, y, 90f, y, p)

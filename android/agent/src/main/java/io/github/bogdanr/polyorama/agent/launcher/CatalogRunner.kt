@@ -114,6 +114,15 @@ class CatalogRunner(private val svc: AgentService) {
             AgentLog.add("catalog: typing by $who")
             Result(true, started = id)
         }
+        // Sport (plan sport-v1): on the wall with the camera, "Who trains?" first; [settings] who= picks one.
+        Catalog.SPORT -> {
+            if (!svc.sport.hasCamera()) Result(false, "no camera on this wall")
+            else {
+                openSport(settings["who"])
+                AgentLog.add("catalog: sport by $who")
+                Result(true, started = id)
+            }
+        }
         // Not a scene: it comes over whatever runs (plan entity-v1), on this wall only.
         Catalog.ENTITY -> {
             // which one comes may be chosen per summon (the phone's picker); else the room's setting
@@ -236,6 +245,14 @@ class CatalogRunner(private val svc: AgentService) {
         val i = Intent(svc, io.github.bogdanr.polyorama.agent.learn.TypingActivity::class.java)
         if (who != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.TypingActivity.EXTRA_WHO, who)
         if (game != null) i.putExtra(io.github.bogdanr.polyorama.agent.learn.TypingActivity.EXTRA_GAME, game)
+        launch(i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    /** Sport in front of the launcher (plan sport-v1), for [who] (an adult or a child) if given. */
+    fun openSport(who: String?) {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        val i = Intent(svc, io.github.bogdanr.polyorama.agent.sport.SportActivity::class.java)
+        if (who != null) i.putExtra(io.github.bogdanr.polyorama.agent.sport.SportActivity.EXTRA_WHO, who)
         launch(i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 

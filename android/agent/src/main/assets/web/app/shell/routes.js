@@ -15,6 +15,7 @@ export const SECTIONS = [
     ['stories', 'SPARK', 'ux_stories', 'play/journey.js', 'Journey'],
     ['games', 'PONG', 'web_games_title', 'play/games.js', 'Games'],
     ['learn', 'SPARK', 'ux_learn', 'learn/learn.js', 'Learn'],
+    ['sport', 'SPORT', 'ux_sport', 'play/sport.js', 'Sport'],
     ['light', 'SUN', 'light_title', 'play/light.js', 'Light'],
     ['shows', 'CLOCK', 'ux_shows', 'play/show.js', 'Show', { presetsOnly: true }],
     ['apps', 'APP', 'ux_apps', 'library/apps.js', 'Apps', { pills: true }],

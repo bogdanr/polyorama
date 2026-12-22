@@ -39,6 +39,15 @@ FIX = {
     '/api/immich/collections': {'collections': []},
     '/api/music': {'visuals': [], 'groups': ['all', 'favs'], 'changes': ['off', 'track'], 'change': 'off', 'favs': [], 'running': False},
     '/api/journey': {'stories': []},
+    # Sport (plan sport-v1): an adult with two sessions, a child who only plays.
+    '/api/sport': {'camera': True, 'accents': ['#3FD8E8', '#F2A93B', '#E85D9E', '#8BD45A', '#A98BF0', '#F0745A'], 'wall': {'open': False, 'who': None, 'screen': ''},
+                   'gear': {'hand': [2.5, 3.5, 4.5, 5.5, 7], 'vest': [], 'bar': [], 'band': False, 'adjust': False},
+                   'people': [{'id': 'adt1abcd', 'name': 'Dan', 'accent': 3, 'kind': 'adult', 'height': 174, 'jump_cm': 31.4,
+                               'today': {'mode': 'beat', 'why': 'rested', 'minutes': 14, 'away_days': 2},
+                               'exercises': [{'group': 'legs', 'id': 'squat', 'best': 21, 'expected': [18, 22], 'in_2_weeks': [20, 25]}, {'group': 'pull', 'id': 'row', 'kg': '2 × 10 kg', 'best': 12, 'expected': [11, 13], 'in_2_weeks': None}, {'group': 'push', 'id': 'push', 'kg': '', 'best': 11, 'expected': [10, 12], 'in_2_weeks': None}],
+                               'sessions': [{'id': 1766000000000, 'mode': 'beat', 'minutes': 14, 'effort': 8, 'jump_cm': 31.4, 'sets': [{'id': 'squat', 'reps': [15, 17, 21]}, {'id': 'push', 'reps': [8, 9, 11]}, {'id': 'row', 'kg': '2 × 10 kg', 'reps': [10, 10, 12]}]},
+                                            {'id': 1765800000000, 'mode': 'test', 'minutes': 9, 'effort': None, 'jump_cm': 30.1, 'sets': [{'id': 'squat', 'reps': [19]}]}]},
+                              {'id': 'kid1abcd', 'name': 'Ana', 'accent': 0, 'kind': 'child', 'height': 118, 'jump_cm': None, 'today': None, 'exercises': None, 'sessions': []}]},
     '/api/learn': {'children': [{'id': 'kid1abcd', 'name': 'Ana', 'grade': 1, 'accent': 0, 'daily': 15, 'cap': 40, 'preview': False, 'heights': 2,
                                  'today': {'minutes': 6, 'rounds': 2, 'points': 13}, 'next': ['add20', 'line20'],
                                  'skills': [{'id': 'add20', 'title': 'Adunări peste 10', 'format': 'pick', 'state': 'learning', 'answers': 24, 'right': 19, 'recent': 0.8},
@@ -714,6 +723,24 @@ class Unit(http.server.BaseHTTPRequestHandler):
             return self._json({'ok': True, 'in_ms': 50, 'step_ms': 300, 'steps': steps, 'units': {'u1': '1'}})
         if p in ('/api/audio/fx', '/api/audio/probe'):
             return self._json({'ok': True, 'units': {'u1': '1'}})
+        if p in ('/api/sport/move', '/api/sport/adult', '/api/sport/gear'):
+            # Sport: a session given to somebody else (or deleted), an adult added: the page gets the overview back.
+            params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})
+            sport = json.loads(json.dumps(self.state.get('/api/sport') or FIX['/api/sport']))
+            by = {x['id']: x for x in sport['people']}
+            if p == '/api/sport/move':
+                l = by[params['who']]['sessions']
+                s = next(x for x in l if str(x['id']) == params['session'])
+                l.remove(s)
+                if params['to'] in by: by[params['to']]['sessions'].insert(0, s)
+            elif p == '/api/sport/gear':
+                kg = lambda s: [float(x) for x in s.replace(',', ' ').split() if x.replace('.', '').isdigit()]
+                sport['gear'] = {'hand': kg(params['hand']), 'vest': kg(params['vest']), 'bar': kg(params['bar']), 'band': params['band'] == '1', 'adjust': params['adjust'] == '1'}
+            elif not params.get('id'):
+                sport['people'].insert(1, {'id': 'adt2abcd', 'name': params['name'], 'accent': int(params.get('accent', 1)), 'kind': 'adult', 'height': None, 'jump_cm': None,
+                                           'today': {'mode': 'test', 'why': 'first', 'minutes': 9, 'away_days': 0}, 'exercises': [], 'sessions': []})
+            self.state['/api/sport'] = sport
+            return self._json(sport)
         if p in ('/api/learn/release', '/api/learn/child'):
             # Învățăm v2: a pack released (or taken back), a child's profile changed: the page gets the overview back.
             params = dict({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}, **{k: str(v) for k, v in body.items()})

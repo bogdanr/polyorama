@@ -287,6 +287,13 @@
             android:windowSoftInputMode="stateAlwaysHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Sport (plan sport-v1): training on the wall that has the Kinect. -->
+        <activity
+            android:name=".sport.SportActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Pong scoreboards on the other walls (plan v4 Phase 7.4): opened by the game wall. -->
         <activity
             android:name=".launcher.PongBoardActivity"

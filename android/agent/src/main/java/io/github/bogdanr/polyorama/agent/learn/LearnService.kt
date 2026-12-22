@@ -50,7 +50,7 @@ class LearnService(private val svc: AgentService) {
     /** The table's speeds follow each child's age (grade): [io.github.bogdanr.polyorama.core.learn.TablePace]. */
     val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) { id -> child(id)?.grade ?: 3 } }
     val voice: LearnVoice by lazy { LearnVoice(svc) }
-    private val sync = LearnSync(svc, this)
+    private val sync = LearnSync(svc, "learn", "/api/learn/log", { log }, ::changed)
 
     /** What is released to the children (plan v1 §1.5): the cluster key, every wall alike. */
     fun releases(): Releases = Releases.decode(svc.store.doc.get(Releases.KEY))

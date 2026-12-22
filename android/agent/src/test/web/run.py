@@ -32,7 +32,7 @@ planner_run = _load('planner_run', os.path.join(HERE, '..', 'planner', 'run.py')
 
 POLY = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', 'tools', 'poly'))
 
-ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/learn', 'library/light', 'library/shows', 'library/apps', 'library/help',
+ROUTES = ['home/overview', 'library/browse', 'library/scenes', 'library/music', 'library/instruments', 'library/video', 'library/art', 'library/photos', 'library/stories', 'library/games', 'library/learn', 'library/sport', 'library/light', 'library/shows', 'library/apps', 'library/help',
           'room/overview', 'room/layout', 'room/plan', 'room/devices', 'room/calibrate', 'room/monitor', 'room/advanced', 'room/sensors', 'room/sound', 'room/members', 'room/projectors',
           'studio/workspace', 'studio/organize', 'remote/control', 'settings/preferences', 'settings/connections', 'settings/security', 'settings/developer']
 # Browser noise that is not the page's fault (the pretend unit has no images, no WebGL on some hosts).
@@ -1628,6 +1628,63 @@ def learn_tests(c, base, shots=None):
     return fails
 
 
+def sport_tests(c, base, shots=None):
+    """Sport's page (plan sport-v1): the adult's numbers, the child only plays; an adult added; a session that was the
+    child's moves to them and leaves the adult's history. Looking posts nothing."""
+    fails = 0
+
+    def check(name, ok, detail=''):
+        nonlocal fails
+        print(('ok  ' if ok else 'FAIL') + ' SPORT   ' + name + (' — ' + str(detail) if detail else ''))
+        fails += not ok
+
+    def posted(path):
+        return [r for r in mockunit.Unit.requests if r[0].split('?')[0].endswith(path)]
+
+    def sent(r, key):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(r[0]).query)
+        return str((r[1] or {}).get(key, (q.get(key) or [None])[0]))
+    buttons = lambda rx: f"[...document.querySelectorAll('button')].filter(b => /{rx}/.test(b.textContent))"
+    card = lambda name: f"[...document.querySelectorAll('.card')].find(x => x.querySelector('.title')?.textContent.includes('{name}'))"
+
+    for (w, h, tag) in ((1440, 900, 'desktop'), (390, 844, 'phone')):
+        mockunit.Unit.state.pop('/api/sport', None); mockunit.Unit.requests.clear()
+        c.open(base + '/#/library/sport', w, h)
+        check(f'{tag}: the adult with what they can do', c.wait_for(f"!!document.body && /15, 17, 21/.test(({card('Dan')})?.textContent || '')", 10))
+        check(f'{tag}: the child has a card with no numbers to beat', c.eval(f"!!{card('Ana')} && !/best|bun/.test({card('Ana')}.textContent)"))
+        check(f'{tag}: the weights stand beside the exercise', c.eval(f"/2 × 10 kg: 10, 10, 12/.test({card('Dan')}.textContent)"))
+        check(f'{tag}: nothing was posted by looking', not [r for r in mockunit.Unit.requests if '/api/sport/' in r[0]])
+        check(f'{tag}: no sideways scroll', c.eval("document.documentElement.scrollWidth <= innerWidth"))
+        if shots: c.shot(os.path.join(shots, f'sport-{tag}.png'))
+        check(f'{tag}: the dumbbells are shown as a range', c.eval("document.querySelector('.gear input[name=hand]').value") == '2.5-5.5/1, 7')
+        c.eval("(() => { const set = (n, v) => { const i = document.querySelector(`.gear input[name=${n}]`); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('hand', '5, 7,5, 10'); })()")
+        c.eval("(() => { const i = document.querySelector('.gear input[name=vest]'); i.value = '10'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+        c.eval("document.querySelector('.gear input[name=band]').click()")
+        c.eval("document.querySelector('.gear input[name=adjust]').click()")
+        c.wait_for("!document.querySelector('.gear button.primary').disabled", 5)
+        c.eval("document.querySelector('.gear button.primary').click()")
+        check(f'{tag}: the weights are kept', c.wait_for("document.querySelector('.gear input[name=hand]').value === '5, 7.5, 10' && document.querySelector('.gear input[name=band]').checked", 5), c.eval("document.querySelector('.gear input[name=hand]').value"))
+        gr = posted('/api/sport/gear')
+        check(f'{tag}: ... by one request', len(gr) == 1 and (sent(gr[0], 'hand'), sent(gr[0], 'vest'), sent(gr[0], 'band'), sent(gr[0], 'adjust')) == ('5, 7.5, 10', '10', '1', '1'), gr)
+        c.eval("window.confirm = () => true")
+        c.eval(f"(() => {{ const s = {card('Dan')}.querySelector('select'); s.value = 'kid1abcd'; s.dispatchEvent(new Event('change', {{ bubbles: true }})) }})()")
+        check(f'{tag}: a session moves to the child', c.wait_for(f"/15, 17, 21/.test({card('Ana')}.textContent) && !/15, 17, 21/.test({card('Dan')}.textContent)", 5))
+        mv = posted('/api/sport/move')
+        check(f'{tag}: ... by one request, with who, session, to', len(mv) == 1 and (sent(mv[0], 'who'), sent(mv[0], 'session'), sent(mv[0], 'to')) == ('adt1abcd', '1766000000000', 'kid1abcd'), mv)
+        c.eval(f"{buttons('Add an adult|Adaugă un adult')}[0].click()")
+        c.wait_for("!!document.querySelector('form:not(.gear) input.txt')", 5)
+        c.eval("(() => { const i = document.querySelector('form:not(.gear) input.txt'); i.value = 'Eva'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
+        c.wait_for("!document.querySelector('form:not(.gear) button.primary').disabled", 5)
+        c.eval("document.querySelector('form:not(.gear) button.primary').click()")
+        check(f'{tag}: an adult is added', c.wait_for(f"!!{card('Eva')}", 5))
+        c.eval(f"[...{card('Dan')}.querySelectorAll('button.primary')][0].click()")
+        t0 = time.time()
+        while not posted('/api/sport/open') and time.time() - t0 < 4: time.sleep(0.1)
+        op = posted('/api/sport/open')
+        check(f'{tag}: opens on the wall for them', len(op) == 1 and sent(op[0], 'who') == 'adt1abcd', op)
+    return fails
+
+
 LEGACY_ROUTES = (('#room', '#/room/setup?view=pictures'), ('#/room/check', '#/room/setup?tab=results&view=physical'), ('#members', '#/room/setup?view=pictures'), ('#kinect', '#/room/sensors'), ('', '#/home/overview'))
 SIZES = {'desktop': (1280, 800, False), 'phone': (390, 844, True)}
 
@@ -1677,6 +1734,7 @@ PARTS = {
     'midilive': lambda c, base, shots, port: midilive_tests(c, base, shots),
     'help': lambda c, base, shots, port: help_tests(c, base, shots) + songs_tests(c, base, shots),
     'learn': lambda c, base, shots, port: learn_tests(c, base, shots),
+    'sport': lambda c, base, shots, port: sport_tests(c, base, shots),
     'media': lambda c, base, shots, port: media_tests(c, base, shots),
     'setup': lambda c, base, shots, port: setup_tests(c, base, shots),
     'legacy': lambda c, base, shots, port: legacy_tests(c, base),
