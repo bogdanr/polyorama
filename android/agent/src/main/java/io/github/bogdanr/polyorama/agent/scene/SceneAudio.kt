@@ -140,6 +140,7 @@ object SceneAudio {
         "voices" to voices,
         "rms_dbfs" to if (rms > 0) r1(20 * kotlin.math.log10(rms)) else null,
         "error" to error,
+        "subwoofer" to subHas,
     )
 
     private fun showS(s: SceneSnap): Double {
@@ -162,6 +163,23 @@ object SceneAudio {
     private fun awake(): Boolean =
         (runCatching { AgentService.instance?.power?.interactive }.getOrNull() ?: true) && !io.github.bogdanr.polyorama.agent.Dark.on
 
+    private var subAt = 0L
+    private var subHas = false
+
+    /** The room is turned up for a subwoofer: as the scene's setting says, or as the room's speakers are set up (looked at every 2 s). */
+    private fun subwoofer(s: SceneSnap): Boolean = when (s.def?.option(s.params, io.github.bogdanr.polyorama.core.timemachine.TimeMachine.SUBWOOFER)) {
+        "with" -> true
+        "without" -> false
+        else -> {
+            val now = System.nanoTime()
+            if (subAt == 0L || now - subAt > 2_000_000_000L) {
+                subAt = now
+                subHas = runCatching { AgentService.instance?.roomAudio?.setup()?.on(io.github.bogdanr.polyorama.core.audio.Ch.LFE) }.getOrNull() == true
+            }
+            subHas
+        }
+    }
+
     /** Where this wall is, seen from the listening spot (degrees, 0 = the front wall): its sound comes from there. */
     private fun lineAz(s: SceneSnap?): Double = s?.cabin?.takeIf { it.pitch == 0 }?.let { Math.toDegrees(it.yaw.toDouble()) } ?: 0.0
 
@@ -171,6 +189,9 @@ object SceneAudio {
         // With room speakers driven by this projector the scene sounds through them (room sound v2, RS4), from this
         // wall's side; else, or when they go, through the projector's own output as before.
         var line: io.github.bogdanr.polyorama.agent.audio.RoomAudio.Line? = null
+        // What walks round the time machine has a line of its own in the room's speakers: it moves.
+        var beast: io.github.bogdanr.polyorama.agent.audio.RoomAudio.Line? = null
+        fun beastOff() { beast?.close(); beast = null }
         try {
             line = runCatching { AgentService.instance?.roomAudio?.openLine(lineAz(snap)) }.getOrNull()
             val minBytes = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -187,6 +208,7 @@ object SceneAudio {
                 .build()
             if (line == null) track = openTrack()
             var lineParked = false
+            val beastBuf = FloatArray(BLOCK)
             val buf = FloatArray(BLOCK)
             val pcm = ShortArray(BLOCK)
             var synth: CemeterySynth? = null
@@ -218,6 +240,7 @@ object SceneAudio {
                     // screen comes back, then resync to the show clock.
                     if (state != "standby") {
                         // Parked, the room output may close too: the line is given back and asked for again.
+                        beastOff()
                         line?.let { it.close(); line = null; lineParked = true }
                         track?.let { it.pause(); it.flush(); written = it.playbackHeadPosition.toLong() }
                         state = "standby"; voices = 0; rms = 0.0; cpuPct = 0.0
@@ -268,6 +291,7 @@ object SceneAudio {
                     errMs = e * 1000
                 }
                 val t0 = System.nanoTime()
+                if (machine == null) beastOff()
                 val g = ghosts
                 val c = synth
                 val tm = machine
@@ -281,12 +305,16 @@ object SceneAudio {
                     val def = cur.def!!
                     val trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.trip(def, cur.params, cur.t0Ms, cur.pace)
                     if (playing) TimeMachineVoice.feed(tm, cur, trip, pos.toDouble() / RATE, RATE)
+                    if (line == null) beastOff() else if (beast == null) beast = runCatching { AgentService.instance?.roomAudio?.openLine(0.0) }.getOrNull()
                     tm.render(buf, BLOCK, pos, trip, cur.t0Ms, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), cur.seed,
                         cur.x0 + cur.span / 2, cur.total,
                         // the walls carry the sound; a ceiling or a floor (its own world, not the walls' strip) would place it wrong
                         if (cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL) io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth.LEVEL else 0.0, playing,
                         // how much this wall faces the way ahead: what flies through the room passes the front walls first
-                        cur.cabin?.takeIf { it.pitch == 0 }?.let { kotlin.math.cos(it.yaw) } ?: 0.0)
+                        cur.cabin?.takeIf { it.pitch == 0 }?.let { kotlin.math.cos(it.yaw) } ?: 0.0,
+                        lineAz(cur), if (beast != null) beastBuf else null,
+                        io.github.bogdanr.polyorama.core.timemachine.TimeMachine.did(cur.pace), sub = subwoofer(cur))
+                    beast?.let { b -> b.az = tm.beastAz; if (!b.write(beastBuf, BLOCK)) beastOff() }
                     voices = tm.voiceCount
                     rms = tm.rms(buf, BLOCK)
                 } else if (g != null) {
@@ -354,6 +382,7 @@ object SceneAudio {
             state = "error"
             synchronized(lock) { thread = null }
         } finally {
+            beastOff()
             line?.close()
             track?.runCatching { pause(); flush(); release() }
             if (state != "error") AgentLog.add("scene: sound off")

@@ -51,7 +51,7 @@ object Interwar : World {
         Role(p, lane, size, 0.0, start = at, y = y, color = -1, sway = 0.0, shift = shift, flip = flip)
     /** Someone on foot at [strides] strides a second (negative = to the left): a stroll is about 0.7, a run 1.3. */
     private fun stroller(p: Puppet, at: Double, size: Double, strides: Double) =
-        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = WARM)
+        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = WARM, halt = if (kotlin.math.abs(strides) > 1) 0.0 else -1.0)
     /** Someone on wheels, at [speed] heights a second. */
     private fun rider(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = WARM)
 
@@ -65,8 +65,8 @@ object Interwar : World {
         HOUSES.mapNotNull { (at, style) -> Bucharest.chimney(style)?.let { (cx, cy) -> prop(TownSmoke, at, 0.16, ROW + cy, shift = cx) } } +
         listOf(
             prop(BigWheel, FAIR, 0.42, ROW - 0.004),
-            Role(Tram, Lane.SKY, 0.042, 0.045, start = 0.10, y = 0.206, color = 0xFFE4EAFF.toInt(), sway = 0.0),
-            Role(Tram, Lane.SKY, 0.042, -0.040, start = 0.55, y = 0.206, color = 0xFFE4EAFF.toInt(), sway = 0.0),
+            Role(Tram, Lane.SKY, 0.042, 0.045, start = 0.10, y = 0.206, color = 0xFFE4EAFF.toInt(), sway = 0.0, halt = 7.0),
+            Role(Tram, Lane.SKY, 0.042, -0.040, start = 0.55, y = 0.206, color = 0xFFE4EAFF.toInt(), sway = 0.0, halt = 7.0),
             Role(Biplane, Lane.SKY, 0.075, 0.11, y = 0.76, color = -1, every = 170.0, reach = 5.0, sway = 0.4),
         ) +
         (0 until 10).map { prop(GasLamp, (it + 0.35) / 10.0, 0.37, NEAR_Y, lane = Lane.NEAR) } +

@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.agent.scene
 
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.core.timemachine.Prowl
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineFacts
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineScript
@@ -40,13 +41,13 @@ object TimeMachineVoice {
         return File(File(svc.filesDir, "timemachine-voice").apply { mkdirs() }, "$h.pcm")
     }
 
-    /** [pcm] at [rate] as floats at [to] Hz, its peak at 0.5, with a few ms of fade at both ends. */
-    private fun prepare(pcm: ShortArray, rate: Int, to: Int): FloatArray {
+    /** [pcm] at [rate] as floats at [to] Hz, its peak at 0.5 (unless its [level] was already set: the whispers would come out shouted), with a few ms of fade at both ends. */
+    private fun prepare(pcm: ShortArray, rate: Int, to: Int, level: Boolean = true): FloatArray {
         if (pcm.isEmpty() || rate <= 0) return FloatArray(0)
         val n = (pcm.size.toLong() * to / rate).toInt()
         var peak = 1
         for (s in pcm) peak = maxOf(peak, kotlin.math.abs(s.toInt()))
-        val g = 0.5f / peak
+        val g = if (level) 0.5f / peak else 1f / 32768
         val out = FloatArray(n)
         for (i in 0 until n) {
             val p = i.toDouble() * rate / to
@@ -99,6 +100,82 @@ object TimeMachineVoice {
         return null
     }
 
+    // ---- the narrator's own recordings (plan time-machine v2) ----------------------------------------
+
+    /** The narrator's voice (owner 2026-12-22, of four): a folder of the bucket's `timemachine/voice/`; a new recording is a new folder. */
+    private const val VOICE = "batran1"
+
+    /** Recorded line [id]: from memory, else on its way (kept on the wall as it came, some tens of KB) and null for now. */
+    private fun recorded(svc: AgentService, lang: String, id: String, rate: Int): FloatArray? {
+        val name = "$VOICE/$lang/$id"
+        clips[name]?.let { if (it.isNotEmpty()) return it }
+        val now = System.currentTimeMillis()
+        if (now - (asked[name] ?: 0L) < 30_000) return null
+        asked[name] = now
+        worker.execute {
+            try {
+                val f = File(svc.filesDir, "timemachine-voice/$name.ogg")
+                if (!f.isFile) {
+                    f.parentFile?.mkdirs()
+                    val c = java.net.URL("https://polyorama.vpn.cafe/timemachine/voice/$name.ogg").openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 8000; c.readTimeout = 15_000; c.setRequestProperty("User-Agent", "Polyorama")
+                    try {
+                        if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
+                        val b = c.inputStream.use { io.github.bogdanr.polyorama.agent.update.Updater.readUpTo(it, 1 shl 20) }
+                        if (b.size < 4 || String(b, 0, 4, Charsets.ISO_8859_1) != "OggS") throw IllegalStateException("not an Ogg file")
+                        val tmp = File(f.path + ".part"); tmp.writeBytes(b)
+                        if (!tmp.renameTo(f)) throw IllegalStateException("could not keep it")
+                    } finally { c.disconnect() }
+                }
+                val (pcm, srcRate) = decode(f)
+                clips[name] = prepare(pcm, srcRate, rate / 2, level = false)
+            } catch (t: Throwable) {
+                AgentLog.add("time machine: line $name did not come (${t.javaClass.simpleName}: ${t.message})")
+            }
+        }
+        return null
+    }
+
+    /** A small sound file as mono samples and their rate. */
+    private fun decode(f: File): Pair<ShortArray, Int> {
+        val ex = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            ex.setDataSource(f.path)
+            ex.selectTrack(0)
+            val format = ex.getTrackFormat(0)
+            val c = android.media.MediaCodec.createDecoderByType(format.getString(android.media.MediaFormat.KEY_MIME)!!)
+            codec = c
+            c.configure(format, null, null, 0); c.start()
+            val out = java.io.ByteArrayOutputStream()
+            val info = android.media.MediaCodec.BufferInfo()
+            var ended = false
+            val until = System.nanoTime() + 20_000_000_000L
+            while (System.nanoTime() < until) {
+                if (!ended) c.dequeueInputBuffer(5000).let { i ->
+                    if (i >= 0) {
+                        val n = ex.readSampleData(c.getInputBuffer(i)!!, 0)
+                        ended = n < 0
+                        c.queueInputBuffer(i, 0, maxOf(0, n), maxOf(0L, ex.sampleTime), if (ended) android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                        ex.advance()
+                    }
+                }
+                val o = c.dequeueOutputBuffer(info, 5000)
+                if (o >= 0) {
+                    val b = ByteArray(info.size); c.getOutputBuffer(o)!!.apply { position(info.offset); get(b) }
+                    out.write(b); c.releaseOutputBuffer(o, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+            val got = c.outputFormat
+            val ch = got.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            val all = ByteBuffer.wrap(out.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            return ShortArray(all.remaining() / ch) { all.get(it * ch) } to got.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+        } finally {
+            codec?.release(); ex.release()
+        }
+    }
+
     fun ahead(s: SceneSnap): Boolean = TimeMachine.ahead(s.cabin, s.x0, s.span, s.total, s.hero)
 
     /**
@@ -122,7 +199,7 @@ object TimeMachineVoice {
             talkKey = tripKey + System.identityHashCode(synth)
             talkUntil = sec + 90
             val w = ArrayList<Double>()
-            for (l in script) { w += off + l.atS; w += off + l.atS + TimeMachineScript.duration(l.text) }
+            for (l in script) { w += off + l.atS; w += off + l.atS + l.lenS }
             for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 30, talkUntil, mechanism)) {
                 val t = f.fact.text(lang)
                 w += off + f.atS + FACT_DELAY_S; w += off + f.atS + FACT_DELAY_S + TimeMachineScript.duration(t)
@@ -145,11 +222,12 @@ object TimeMachineVoice {
             warmed = "$lang/$era"
             // only this world's recordings stay in memory
             val need = HashSet<String>()
-            for (l in script) need += l.text
-            for (f in TimeMachineFacts.BY_ERA.getValue(era)) need += f.text(lang)
+            val facts = if (era in TimeMachineScript.MYSTERIES) emptyList() else TimeMachineFacts.BY_ERA.getValue(era)
+            for (l in script) if (l.clip.isEmpty()) need += l.text
+            for (f in facts) need += f.text(lang)
             clips.keys.retainAll(need); asked.keys.retainAll(need)
-            for (l in script) clip(svc, lang, l.text, rate)
-            for (f in TimeMachineFacts.BY_ERA.getValue(era)) clip(svc, lang, f.text(lang), rate)
+            for (l in script) if (l.clip.isEmpty()) clip(svc, lang, l.text, rate)
+            for (f in facts) clip(svc, lang, f.text(lang), rate)
             for (t in TimeMachineScript.all(lang)) if (t !in need) clip(svc, lang, t, rate, keep = false)
         }
         val due = ArrayList<Pair<String, TimeMachineScript.Line>>()
@@ -157,14 +235,21 @@ object TimeMachineVoice {
         // a fact is said a moment after its card appears (the eyes go to it first)
         for (f in TimeMachineFacts.between(trip, s.seed, lang, sec - 2, sec + 2, mechanism)) if (mine(f.station))
             due += "${trip.startMs}/f/${f.round}/${f.index}" to TimeMachineScript.Line(f.atS + FACT_DELAY_S, f.fact.text(lang), 6.0)
+        // the prowler's: asked for well ahead (a phone line or a disk may be slow), said when it is where the line needs it
+        if (ahead) {
+            if (sec > trip.arriveS - 20) for (id in Prowl.LINES) if (era == TimeMachine.Era.DINOSAURS) recorded(svc, lang, id, rate)
+            Prowl.at(trip, s.seed, TimeMachine.did(s.pace), sec)?.let { (p, t) ->
+                for (l in p.says) if (l.atS > t - 2 && l.atS < t + 2) due += "${trip.startMs}/p/${p.round}/${l.id}" to TimeMachineScript.Line(sec - t + l.atS, "", 1.5, l.id)
+            }
+        }
         for ((key, line) in due) {
             if (done.containsKey(key) || sec < line.atS - 1.0) continue
             if (sec > line.atS + line.lateS) {
                 done[key] = true
-                AgentLog.add("time machine: narrator: \"${line.text.take(24)}…\" not ready in time, skipped")
+                AgentLog.add("time machine: narrator: \"${line.clip.ifEmpty { line.text.take(24) }}…\" not ready in time, skipped")
                 continue
             }
-            val c = clip(svc, lang, line.text, rate) ?: continue
+            val c = (if (line.clip.isEmpty()) clip(svc, lang, line.text, rate) else recorded(svc, lang, line.clip, rate)) ?: continue
             // on time when it can be; else from now (a little ahead: the block being made is already on its way)
             val at = maxOf(line.atS, sec + 0.06)
             synth.say(key, c, Math.round((off + at) * rate))

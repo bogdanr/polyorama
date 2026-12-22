@@ -426,7 +426,7 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
             val hx = if (near) s.handNx else s.handFx
             val up: Puppet.Frame; val fo: Puppet.Frame
             if (!hx.isNaN()) {
-                val r = Rig.reach(base, j.x(sh), j.y(sh), hx, if (near) s.handNy else s.handFy, UPPER, FORE, -1.0)
+                val r = Rig.reach(base, j.x(sh), j.y(sh), hx, if (near) s.handNy else s.handFy, UPPER, FORE, -1.0, soft = 0.035)
                 up = r.first; fo = r.second
             } else {
                 up = Puppet.Frame(base.a, base.b, base.c, base.d, sh.tx, sh.ty).turn(-PI / 2 + (if (near) s.armN else s.armF) - s.lean * 0.5)
@@ -481,16 +481,16 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
      * one at a half. The feet plant and roll and the legs reach them; the hips fall as the weight
      * lands and rise over the standing leg; the chest turns against the hips and the arms swing with
      * it, the elbows and wrists a moment late; the head stays level with a small nod after each step;
-     * what hangs swings behind. [mood] 0..1 = a look up now and then.
+     * what hangs swings behind. [how] = is it stopping, standing, setting off ([Halt]). [mood] 0..1 = a look up now and then.
      */
-    fun walk(s: Stance, phase: Double, t: Double, mood: Double, g: Gait) {
+    fun walk(s: Stance, phase: Double, t: Double, mood: Double, g: Gait, how: Puppet.Pose) {
         val c = Rig.frac(phase); val u = 2 * PI * phase
         val run = g.kick > 0
         // every walker's own measure of it
         val big = 0.88 + 0.24 * Rig.own(g.salt, 1); val loose = 0.85 + 0.30 * Rig.own(g.salt, 2)
         val ball = 0.13; val heel = 0.06
-        val n = Rig.step(c, g.stride, g.stance, g.lift, ANKLE, heel, ball, kick = g.kick)
-        val fr = Rig.step(c + 0.5, g.stride, g.stance, g.lift, ANKLE, heel, ball, kick = g.kick)
+        val n = Rig.step(c, g.stride, g.stance, g.lift, ANKLE, heel, ball, kick = g.kick, stand = how.stand)
+        val fr = Rig.step(c + 0.5, g.stride, g.stance, g.lift, ANKLE, heel, ball, kick = g.kick, stand = how.stand)
         s.footNx = n.x; s.footNy = n.y; s.pitchN = n.pitch
         s.footFx = fr.x; s.footFy = fr.y; s.pitchF = fr.pitch
         // the hips: down as the weight lands, up over the standing leg; never higher than a planted leg can reach
@@ -505,7 +505,8 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
         s.lean = g.lean + 0.5 * g.lean + 0.022 * big * sin(2 * u - 0.7) + 0.02 * Rig.drift(t, 5.0, g.salt + 3)
         s.twist = -g.twist * big * cos(u)
         // the arms against the legs, a little late; the forearm later still, the hand last
-        val sw = g.swing * big
+        val going = 1 - 0.8 * how.stand
+        val sw = g.swing * big * going
         fun armAt(side: Double, near: Boolean) {
             val a = side * -sw * cos(u - 0.30) + (if (run) 0.10 else 0.03)
             val fwd = side * -cos(u - 0.75)
@@ -526,7 +527,19 @@ internal class Figure(val o: Outfit, private val seed: Long, private val reg: (S
         s.flare = 0.10 * abs(cos(u - 0.2)) * (if (o.skirt > 0.45) 1.6 else if (o.cloth == Cloth.COAT && !o.woman) 0.5 else 1.0)
         s.cloak = 0.10 * pace + 0.07 * sin(2 * u - 1.4) + 0.03 * sin(t * 1.3)
         s.hair = 0.14 * pace + 0.09 * sin(2 * u - 1.9) + 0.03 * Rig.drift(t, 2.3, g.salt + 7)
-        s.scarf = (if (run) 1.25 + 0.16 * sin(t * 7.0) + 0.10 * sin(2 * u - 2.2) else 0.10 * sin(2 * u - 2.0) + 0.08 * sin(t * 2.3))
+        // stopping and setting off: it leans back against the stop and into the first step, gathering itself just before;
+        // the arms, then the skirt, the hair and the scarf swing on a moment after the body has stopped
+        s.lean += 0.085 * how.push - 0.055 * how.ready
+        s.hip -= 0.014 * how.ready + 0.006 * Halt.swing(how.since).coerceAtLeast(0.0)
+        s.tilt += 0.03 * how.push
+        s.head += 0.05 * how.ready - 0.04 * how.push + how.stand * 0.07 * Rig.drift(t, 2.1, g.salt + 8)
+        s.x += how.stand * 0.016 * Rig.drift(t, 3.6, g.salt + 9)
+        val sway = Halt.swing(how.since)
+        s.armN += 0.16 * sway; s.armF += 0.12 * Halt.swing(how.since, 0.06)
+        s.skirt -= 0.13 * Halt.swing(how.since, 0.08) + 0.05 * how.push * -1
+        s.cloak -= 0.12 * Halt.swing(how.since, 0.10) - 0.10 * how.push
+        s.hair -= 0.22 * Halt.swing(how.since, 0.14) - 0.14 * how.push
+        s.scarf = -0.30 * Halt.swing(how.since, 0.18) + 0.20 * how.push + (if (run) 1.25 + 0.16 * sin(t * 7.0) + 0.10 * sin(2 * u - 2.2) else 0.10 * sin(2 * u - 2.0) + 0.08 * sin(t * 2.3))
     }
 
     /** Standing easy into [s]: the weight on one leg, breathing, a blink, a slow shift of the weight now and then. */

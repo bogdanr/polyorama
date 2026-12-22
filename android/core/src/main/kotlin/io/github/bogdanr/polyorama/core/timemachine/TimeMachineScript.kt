@@ -6,8 +6,19 @@ package io.github.bogdanr.polyorama.core.timemachine
  * keep the recordings; numbers are written as they are said. Romanian and English.
  */
 object TimeMachineScript {
-    /** [text] starts [atS] seconds into the trip; if its recording comes late it may still start up to [lateS] after that. */
-    class Line(val atS: Double, val text: String, val lateS: Double)
+    /**
+     * [text] starts [atS] seconds into the trip; if its recording comes late it may still start up to [lateS] after that.
+     * [clip] = one of the narrator's own recordings (plan v2: `tools/timemachine/lines/`) instead of fono saying [text].
+     */
+    class Line(val atS: Double, val text: String, val lateS: Double, val clip: String = "") {
+        val lenS: Double get() = if (clip.isEmpty()) duration(text) else CLIP_S
+    }
+
+    /** The longest a recorded line takes. */
+    const val CLIP_S = 6.0
+
+    /** Worlds that are a mystery (plan v2): nobody says where we are or what to look at, and no facts come up. */
+    val MYSTERIES = setOf(TimeMachine.Era.DINOSAURS)
 
     private fun ro(lang: String) = lang == "ro"
 
@@ -98,15 +109,18 @@ object TimeMachineScript {
     fun lines(trip: TimeMachine.Trip, lang: String, nowYear: Int = TimeMachine.thisYear()): List<Line> {
         val to = TimeMachine.ERAS[trip.to]
         if (trip.still) return listOf(Line(1.5, welcome(lang), 6.0))
-        if (trip.walk) return listOf(Line(trip.arriveS + 1.4, arrival(to, lang), 8.0))
-        if (trip.flying) return listOf(Line(0.2, reroute(to, lang), 1.5), Line(trip.arriveS + 1.4, arrival(to, lang), 8.0))
+        val there = if (to in MYSTERIES) emptyList() else listOf(Line(trip.arriveS + 1.4, arrival(to, lang), 8.0))
+        if (trip.walk) return there
+        if (trip.flying) return listOf(Line(0.2, reroute(to, lang), 1.5)) + there
         val out = ArrayList<Line>()
         out += Line(0.25, destination(to, lang), 1.2)
         for (k in 0 until TimeMachine.COUNT) out += Line(TimeMachine.ARM_S + k - 0.05, count(TimeMachine.COUNT - k, lang), 0.15)
         out += Line(TimeMachine.LAUNCH_S, go(lang), 0.3)
-        out += Line(TimeMachine.LAUNCH_S + 2.6, flight(trip.dir < 0, lang), 2.0)
+        // leaving a mystery: one true thing about it, once it can no longer be seen
+        if (TimeMachine.ERAS[trip.from] in MYSTERIES) out += Line(TimeMachine.LAUNCH_S + 2.6, "", 2.0, "truth")
+        else out += Line(TimeMachine.LAUNCH_S + 2.6, flight(trip.dir < 0, lang), 2.0)
         if (trip.long) {
-            var free = TimeMachine.LAUNCH_S + 2.6 + duration(flight(trip.dir < 0, lang)) + 1.0
+            var free = out.last().let { it.atS + it.lenS } + 1.0
             val slowAt = maxOf(free, TimeMachine.LAUNCH_S + 9.0)
             out += Line(slowAt, slow(lang), 2.0)
             free = slowAt + duration(slow(lang)) + 1.0
@@ -124,12 +138,11 @@ object TimeMachineScript {
                 free = at + duration(text) + 0.8
             }
         }
-        out += Line(trip.arriveS + 1.4, arrival(to, lang), 8.0)
-        return out
+        return out + there
     }
 
     /** Every line there is in [lang], the ones needed first first: for having them all recorded ahead. */
     fun all(lang: String): List<String> = (1..TimeMachine.COUNT).map { count(it, lang) } + go(lang) + flight(true, lang) + flight(false, lang) + welcome(lang) +
-        TimeMachine.ERAS.flatMap { listOf(destination(it, lang), arrival(it, lang)) } + TimeMachine.ERAS.map { reroute(it, lang) } +
+        TimeMachine.ERAS.flatMap { listOfNotNull(destination(it, lang), if (it in MYSTERIES) null else arrival(it, lang)) } + TimeMachine.ERAS.map { reroute(it, lang) } +
         slow(lang) + WAYPOINTS.map { if (ro(lang)) it.ro else it.en } + TimeMachineFacts.all(lang)
 }

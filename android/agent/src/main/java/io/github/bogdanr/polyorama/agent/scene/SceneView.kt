@@ -66,6 +66,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
         SnowGlobeInput.play(s) // the Snow Globe's pad and Kinect cues (only while it runs)
+        TimeMachineInput.play(s) // the time machine's ear (only while it runs)
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
         if (visibility != VISIBLE) visibility = VISIBLE
         // An ambient scene runs for hours: Android's screen timeout (5 min here) must not end it.
@@ -202,6 +203,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         surfaceDark(false)
         SceneAudio.stop()
         SnowGlobeInput.stop()
+        TimeMachineInput.stop()
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(null)
         keepScreenOn = false
         // Before the surface goes: the GL thread runs queued events ahead of losing it, so the

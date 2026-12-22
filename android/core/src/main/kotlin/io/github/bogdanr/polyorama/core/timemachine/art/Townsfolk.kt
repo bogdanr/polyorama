@@ -70,6 +70,7 @@ abstract class Troupe(name: String) : Puppet(name) {
     protected fun take(p: Puppet): Int { val at = parts.size; parts.addAll(p.parts); return at }
     /** Adds [p] (taken at [from]) in the pose [pose] gives it, seen from [root]. */
     protected fun put(out: Pose, from: Int, root: Frame, pose: (Pose) -> Unit) {
+        tmp.like(out)
         pose(tmp)
         for (i in 0 until tmp.n) out.add(from + tmp.part[i], within(root, tmp.m, i * 6, tmp.k[i]))
     }
@@ -270,14 +271,15 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
         val u = TAU * phase
         val s = Stance()
         var base = base0
-        if (pace == Pace.STAND) fig.stand(s, t, salt) else fig.walk(s, phase, t, mood, gait)
+        if (pace == Pace.STAND) fig.stand(s, t, salt) else fig.walk(s, phase, t, mood, gait, out)
 
         // ---- their own way of going
         when {
             skips -> {
                 // a skip: long in the air, short and round as the weight lands (squash and stretch), the head up
                 val q = cos(2 * (u - TAU * 0.34))
-                base = base0.scale(1 - 0.014 * q, 1 + 0.020 * q)
+                val live = 1 - out.stand
+                base = base0.scale(1 - 0.034 * q * live, 1 + 0.046 * q * live)
                 s.head += 0.07; s.hair += 0.12 * sin(2 * u - 2.4)
             }
             pace == Pace.RUN && d.woman -> s.hair = 0.55 + 0.38 * sin(2 * u - 2.1) + 0.04 * sin(t * 6.3)     // the ponytail, up as she comes down
@@ -297,7 +299,7 @@ internal class Citizen(name: String, val d: Dress, val carry: Carry = Carry.NONE
         when (carry) {
             Carry.CANE -> {
                 // the cane goes with the far foot: planted as that foot lands, it stays where it stands while he walks past it, then swings forward
-                val cs = Rig.step(phase + 0.5, stride, stance = 0.50, lift = 0.075, ankle = 0.0, heel = 0.0, ball = 0.0, strike = 0.0, peel = 0.0)
+                val cs = Rig.step(phase + 0.5, stride, stance = 0.50, lift = 0.075, ankle = 0.0, heel = 0.0, ball = 0.0, strike = 0.0, peel = 0.0, stand = out.stand)
                 caneX = 0.28 + cs.x; caneY = cs.y
                 val hx = 0.22 + 0.50 * cs.x
                 s.handNx = hx; s.handNy = min(1.03, caneY + sqrt(max(0.0, CANE * CANE - (caneX - hx) * (caneX - hx)))) - 0.012
@@ -521,6 +523,8 @@ object BalloonGirl : Puppet("balloon-girl") {
 object Cab : Troupe("cab") {
     override val height = 2.5
     override val stride = 1.15
+    override val rest get() = FOUR
+    override val restStep get() = 0.25
     private const val HX = 1.62          // the horse's middle
     private const val CX = -1.05         // the carriage's
     private const val LIT = 0.42
@@ -679,7 +683,7 @@ object Cab : Troupe("cab") {
      * carries stays straight; a hind leg (slack 0) keeps its hock bent.
      */
     private fun leg(out: Pose, h: Frame, upper: Int, lower: Int, foot: Int, jx: Double, jy: Double, restX: Double, c: Double, l1: Double, l2: Double, bend: Double, slack: Double, lift: Double) {
-        val ft = Rig.step(c, stride, STANCE, lift, FET, 0.0, 0.085, 0.0, 0.55, 0.05)
+        val ft = Rig.step(c, stride, STANCE, lift, FET, 0.0, 0.085, 0.0, 0.55, 0.05, stand = out.stand)
         val tx = restX + ft.x; val ty = ft.y
         var ax = jx + 0.35 * ft.x; var ay = jy
         val dx = ax - tx; val dy = ay - ty; val dist = hypot(dx, dy)

@@ -258,7 +258,7 @@ internal class Forager(name: String, private val garb: Garb, val carry: Carry, l
         out.clear()
         val s = Stance()
         val u = 2 * PI * phase
-        if (still) fig.stand(s, t, salt) else fig.walk(s, phase, t, mood, gait)
+        if (still) fig.stand(s, t, salt) else fig.walk(s, phase, t, mood, gait, out)
         when (carry) {
             Carry.SPEAR -> {
                 // the spear held low at his side: the arm gives with each step, and lifts it as he looks up
@@ -575,6 +575,7 @@ private fun wolfHead(reg: (Shape, ((Painter) -> Unit)?) -> Int, lit: Boolean, c:
 internal class WolfTrot(name: String, private val lit: Boolean) : Puppet(name) {
     override val height = 0.95
     override val stride = 0.95
+    override val rest get() = 0.21
     private val STANCE = 0.42
     private val PAW = 0.05
     private val XF = 0.33
@@ -679,6 +680,8 @@ object Wolf : Puppet("wolf") {
     private val w = WolfTrot("wolf-t", false)
     override val height get() = w.height
     override val stride get() = w.stride
+    override val rest get() = w.rest
+    override val restStep get() = w.restStep
     init { parts.addAll(w.parts) }
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) = w.pose(phase, t, mood, out)
 }
@@ -739,14 +742,14 @@ object RestingWolf : Puppet("resting-wolf") {
         val brLate = quiet * Rig.breath(t - 0.30, 3.4, SALT) + 1.7 * sigh
         // a sound in the dark: the ears first, then the head comes up to it (a small dip before), holds, settles
         val prick = Ease.smooth(0.0, 0.30, mood)
-        val alert = Ease.anticipate(Ease.smooth(0.10, 1.0, mood), 0.10, 0.07)
-        val awake = alert.coerceIn(0.0, 1.0)
-        // nothing happening: the chin goes down on the paws for a while
-        val doze = Rig.nowAndThen(t, 61.0, 21.0, SALT + 2, 0.76) * (1 - awake)
+        // nothing happening: the chin goes down on the paws for a while; then a sound only turns its ears (it used to jump up out of its sleep)
+        val doze = Rig.nowAndThen(t, 61.0, 21.0, SALT + 2, 0.76)
+        val alert = Ease.anticipate(Ease.smooth(0.10, 1.0, mood), 0.10, 0.07) * (1 - doze)
         // a yawn: the head tips up, the jaw drops (the lips press first), the eyes shut
-        val yu = if (doze > 0.05) -1.0 else Rig.now(t, 37.0, 3.8, SALT + 3)
-        val yawn = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.10, -0.05, 0.42, 1.0, 0.60, 1.0, 0.86, 0.0, 0.97, 0.0)
-        val tip = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.38, 1.0, 0.62, 1.0, 0.94, 0.0)
+        val yu = Rig.now(t, 37.0, 3.8, SALT + 3)
+        val up = 1 - Ease.smooth(0.0, 0.25, doze)     // no yawn once it sleeps (it used to be cut off in a single frame)
+        val yawn = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.10, -0.05, 0.42, 1.0, 0.60, 1.0, 0.86, 0.0, 0.97, 0.0) * up
+        val tip = if (yu < 0) 0.0 else Ease.keys(yu, 0.0, 0.0, 0.38, 1.0, 0.62, 1.0, 0.94, 0.0) * up
         // the tail thumps the ground a few times
         val tu = Rig.now(t, 17.0, 2.4, SALT + 4)
         fun thump(lag: Double): Double { val u = tu - lag; return if (tu < 0 || u <= 0 || u >= 1) 0.0 else abs(sin(3 * PI * u)) * Ease.pulse(u, 0.0, 0.2, 0.8, 1.0) }
@@ -793,6 +796,7 @@ object NightWalk : Puppet("night-walk") {
 
     override fun pose(phase: Double, t: Double, mood: Double, out: Pose) {
         out.clear()
+        tmp.like(out)
         // the wolf first (it is on his far side); it trots, so its legs go round faster than his to cover the same ground
         wolf.pose(phase * man.stride / (wolf.stride * WOLF_SCALE) + 0.3, t, mood, tmp)
         for (i in 0 until tmp.n) {
@@ -820,6 +824,8 @@ object NightWalk : Puppet("night-walk") {
 internal class Aurochs(name: String, private val coat: Coat) : Puppet(name) {
     override val height = 1.95
     override val stride = 1.25
+    override val rest get() = FOUR
+    override val restStep get() = 0.25
 
     private val salt = name.hashCode().toLong()
     private val far = coat.far(0.60)

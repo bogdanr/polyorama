@@ -223,7 +223,7 @@ private object DinoCel {
 
     /** How four feet walk: the stride, the part of it on the ground, how high the wrists and ankles stand. */
     class Walk(val stride: Double, val stance: Double, val hoof: Double) {
-        private fun foot(c: Double, lift: Double) = Rig.step(c, stride, stance, lift, hoof, 0.0, 0.0, 0.0, 0.0)
+        private fun foot(c: Double, lift: Double, stand: Double = 0.0) = Rig.step(c, stride, stance, lift, hoof, 0.0, 0.0, 0.0, 0.0, stand = stand)
         /** The highest a pair's joints can ride for legs [len] long, their feet at [c1] and [c2] of their steps: up over the standing leg, down as the next reaches out. */
         fun ride(c1: Double, c2: Double, len: Double, lift: Double, cap: Double): Double {
             val a = foot(c1, lift); val b = foot(c2, lift)
@@ -231,13 +231,13 @@ private object DinoCel {
         }
         /** Poses one leg from its joint ([jx], [jy]) to its planted foot (its place at rest [restX]); [bend] +1 = a knee (forward), -1 = an elbow. */
         fun leg(out: Puppet.Pose, l: Leg, jx: Double, jy: Double, restX: Double, c: Double, l1: Double, l2: Double, bend: Double, lift: Double, dy: Double = 0.0, toe: Double = 0.55) {
-            val ft = foot(c, lift)
+            val ft = foot(c, lift, out.stand)
             val wx = restX + ft.x; val wy = ft.y + dy
             val (a, b) = Rig.reach(Puppet.Frame.ROOT, jx, jy, wx, wy, l1, l2, bend)
             // the lifted foot hangs from its wrist, toes down, and is level again as it lands
             val v = if (ft.down) 0.0 else (Rig.frac(c) - stance) / (1 - stance)
             out.add(l.lower, b); out.add(l.upper, a)
-            out.add(l.foot, Puppet.Frame.ROOT.at(wx, wy).turn(-toe * Ease.bell(v * 0.92)))
+            out.add(l.foot, Puppet.Frame.ROOT.at(wx, wy).turn(-toe * Ease.bell(v * 0.92) * (1 - out.stand)))
         }
     }
 }
@@ -493,6 +493,8 @@ object Tyrant : Puppet("tyrant") {
 object Sauropod : Puppet("sauropod") {
     override val height = 3.9
     override val stride = 1.6
+    override val rest get() = 0.10
+    override val restStep get() = 0.25
 
     private const val SALT = 0x5A0L
     private val COAT = Scales(0xFFF2F8DC.toInt(), 0xFF8AB698.toInt(), 0xFF467262.toInt(), 0xFFE8ECC6.toInt(), 0xFF588C76.toInt())
@@ -775,7 +777,7 @@ object Triceratops : Puppet("triceratops") {
 
         out.add(body, bodyF)
         // the short tail: it rides the hips, and now and then flicks
-        val fl = Rig.now(t, 6.5, 1.3, SALT + 1)
+        val fl = Rig.now(t, 6.5, 1.8, SALT + 1)
         val flick = if (fl < 0) 0.0 else if (fl < 0.3) Ease.inOut(fl / 0.3) else 1 - Ease.settle((fl - 0.3) / 0.7)
         var tf = DinoCel.pin(bodyF.at(-0.50, 0.03), PI + 0.52 + tip)
         for (i in tail.indices) {

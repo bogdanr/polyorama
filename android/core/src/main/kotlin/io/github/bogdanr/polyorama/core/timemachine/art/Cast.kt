@@ -51,6 +51,8 @@ class Role(
     val where: ((totalH: Double) -> Double)? = null,
     /** A prop that is not always there: from the strip's length (heights) and the tour's cue to how much of it is (0..1). */
     val shown: ((totalH: Double, cue: Double) -> Double)? = null,
+    /** How long it stands when it stops ([Halt], seconds): negative = as its size asks (a walker), 0 = it never stops (a runner, a bird). */
+    val halt: Double = -1.0,
 ) {
     /** Which way it faces along the room: +1 = +x. */
     val dir: Double get() = (if (speed < 0) -1.0 else 1.0) * (if (flip) -1.0 else 1.0)
@@ -60,7 +62,13 @@ class Role(
 enum class Lane { SKY, SHORE, NEAR }
 
 /** A creature at one moment: its feet (or middle, for a flyer) in the world (heights), its pose, how much of it is there. */
-class Actor(val role: Role, val x: Double, val y: Double, val phase: Double, val t: Double, val mood: Double, val alpha: Double)
+class Actor(val role: Role, val x: Double, val y: Double, val phase: Double, val t: Double, val mood: Double, val alpha: Double, val how: Halt? = null) {
+    /** Fills [out] with its parts as they are now. */
+    fun pose(out: Puppet.Pose) {
+        out.stand = how?.stand ?: 0.0; out.push = how?.push ?: 0.0; out.since = how?.since ?: -1.0; out.ready = how?.ready ?: 0.0
+        role.puppet.pose(phase, t, mood, out)
+    }
+}
 
 object Stage {
     private fun wrap(a: Double, b: Double) = a - b * Math.floor(a / b)
@@ -75,6 +83,22 @@ object Stage {
      * parent more, a brisk walk 0.9, a run 1.3 to 1.5; [dir] -1 = to the left.
      */
     fun pace(puppet: Puppet, size: Double, strides: Double, dir: Int = 1): Double = dir * strides * puppet.stride * size / puppet.height
+
+    /** How long [r] takes to come to a stand (seconds): about a stride of its own, so what is heavy takes its time; a tram a little longer. */
+    private fun ramp(r: Role): Double = if (r.puppet.stride > 0) (0.9 / cadence(r)).coerceIn(0.8, 5.0) else 3.0
+    private fun hold(r: Role): Double = if (r.halt >= 0) r.halt else if (r.puppet.stride <= 0) 0.0 else if (cadence(r) > 0.3) 4.5 else 13.0
+    private fun often(world: World, r: Role, i: Int, t: Double): Halt {
+        val v = abs(r.speed)
+        // the first of them sets how long all of them stand: were it each one's own, a herd would drift apart over an evening
+        val lead = if (r.halt == 0.0) r else world.cast.first { it.speed == r.speed && it.every <= 0 && it.halt != 0.0 && (it.puppet.stride > 0) == (r.puppet.stride > 0) }
+        val hold = hold(lead)
+        if (hold <= 0 || v == 0.0) return Halt.going(v * t)
+        // those who go at one speed go together: one clock, each a moment after the other
+        val key = r.speed.toRawBits()
+        val ramp = ramp(lead)
+        val every = (if (hold > 8) 85.0 else 42.0) * (0.85 + 0.3 * Rig.own(key, 1))
+        return Halt.often(t, v, every, hold, ramp, key, 0.5 * ramp * Rig.own(key, 10L + i), if (r.puppet.stride > 0) r.puppet.stride * r.size / r.puppet.height else 0.0, r.puppet.rest, r.puppet.restStep)
+    }
 
     private fun pulse(x: Double, a: Double, b: Double, c: Double, d: Double): Double {
         fun s(u: Double) = u.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
@@ -94,25 +118,39 @@ object Stage {
                 val x = wrap(r.where?.invoke(s.totalH) ?: (r.start * s.totalH + r.shift), s.totalH)
                 out += Actor(r, x, if (r.y != 0.0) r.y else world.ground(r.lane, s, x), charge, t, cue, r.shown?.invoke(s.totalH, cue) ?: 1.0)
             } else if (r.every <= 0) {
-                val travelled = r.speed * t
-                val x = wrap(r.start * s.totalH + r.shift + travelled, s.totalH)
+                val how = often(world, r, i, t)
+                val travelled = if (r.speed < 0) -how.walked else how.walked
+                // a bird gains way as it sinks and loses it as it climbs
+                val glide = if (walks || r.speed == 0.0 || r.sway < 1.0) 0.0 else 1.1 * r.speed * sin(t * 0.21 + i * 1.9)
+                val x = wrap(r.start * s.totalH + r.shift + travelled + glide, s.totalH)
                 if (walks) {
-                    // now and then it stops walking to look around (the phase rests with it: no sliding feet)
-                    out += Actor(r, x, world.ground(r.lane, s, x), abs(travelled) / (r.puppet.stride * scale), t + i * 7.3,
-                        0.5 + 0.5 * sin(t * 0.07 + i * 2.1).let { it * it * it }, 1.0)
+                    // now and then it stops to look around ([Halt]; the phase rests with it: no sliding feet)
+                    val mood = 0.5 + 0.5 * sin(t * 0.07 + i * 2.1).let { it * it * it }
+                    out += Actor(r, x, world.ground(r.lane, s, x), how.walked / (r.puppet.stride * scale), t + i * 7.3, Rig.mix(mood, 1.0, how.look), 1.0, how)
                 } else {
                     // a flyer: slow rises and falls, a few wingbeats every so often
                     val beat = pulse(wrap(t + i * 5.7, 11.0 + i * 1.3), 0.0, 0.8, 3.2, 4.4)
-                    out += Actor(r, x, r.y + r.sway * (0.035 * sin(t * 0.13 + i * 1.9) + 0.012 * sin(t * 0.41 + i)), t * (0.55 + 0.06 * i) + i * 0.37, t + i * 3.1, beat, 1.0)
+                    out += Actor(r, x, r.y + r.sway * (-0.030 * sin(t * 0.21 + i * 1.9 - 1.57) + 0.012 * sin(t * 0.41 + i)), t * (0.55 + 0.06 * i) + i * 0.37, t + i * 3.1, beat, 1.0)
                 }
             } else {
-                val dur = r.reach / abs(r.speed)
-                val e = Events.active(seed, 40 + i, r.every, dur, t) ?: continue
-                val u = t - e.startS
-                val x = wrap(e.r1 * s.totalH + r.speed * u, s.totalH)
-                // it comes out of the dusk and goes back into it; half way it stops caring about anything and roars
+                val v = abs(r.speed)
+                val hold = if (walks) hold(r) else 0.0
+                val ramp = if (hold > 0) ramp(r) else 0.0
+                val dur = r.reach / v + hold + ramp
+                // one crossing in each stretch of time, over before the next may start (they used to cut into each other: one appeared half way)
+                val every = maxOf(r.every, dur * 1.2)
+                val slot = Math.floor(t / every)
+                val e = Events.inSlot(seed, 40 + i, every, slot.toLong())
+                val u = t - (slot + ((e.startS / every - slot - 0.15) / 0.7).coerceIn(0.0, 1.0) * (1 - dur / every)) * every
+                if (u < 0 || u >= dur) continue
+                // half way it stops, takes the room in, and goes on
+                val len = r.puppet.stride * scale
+                val how = if (hold <= 0) Halt.going(v * u) else
+                    Halt.once(u, v, (Math.round((r.reach * 0.5 / len - r.puppet.rest) / r.puppet.restStep) * r.puppet.restStep + r.puppet.rest) * len, hold, ramp)
+                val x = wrap(e.r1 * s.totalH + (if (r.speed < 0) -how.walked else how.walked), s.totalH)
+                // it comes out of the dusk and goes back into it
                 val alpha = pulse(u, 0.0, 3.0, dur - 3.0, dur)
-                if (walks) out += Actor(r, x, world.ground(r.lane, s, x), abs(r.speed * u) / (r.puppet.stride * scale), t, pulse(u, dur * 0.42, dur * 0.47, dur * 0.52, dur * 0.60), alpha)
+                if (walks) out += Actor(r, x, world.ground(r.lane, s, x), how.walked / len, t, how.look, alpha, how)
                 // a flyer that only passes: it beats its wings all the way
                 else out += Actor(r, x, r.y + r.sway * 0.05 * sin(u * 0.35), u * 0.5, t, 1.0, alpha)
             }

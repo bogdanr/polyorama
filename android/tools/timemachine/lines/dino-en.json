@@ -1,0 +1,37 @@
+[
+ {
+  "id": "hush",
+  "text": "Shhh...",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "notalone",
+  "text": "We are not alone.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "listen",
+  "text": "Don't look for it. <short pause> Listen. Where is it?",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "silence",
+  "text": "Now... <short pause> not a sound.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "gone",
+  "text": "<exhales> It is gone. <long pause> I wonder... what was it looking for?",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "heard",
+  "text": "It knows we are here... <short pause> Do not move.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "truth",
+  "text": "Let me tell you something... <short pause> Its teeth were as long as bananas.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ }
+]

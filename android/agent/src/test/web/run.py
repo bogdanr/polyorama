@@ -121,7 +121,11 @@ def flow_tests(c, unit_port):
             saved = True
             break
     check('plan edit saved on the projector', bool(saved), str([p for p, _ in mockunit.Unit.posts][-3:]))
-    chip = frame_eval(c, "document.querySelector('.syncchip')?.className || ''")
+    for _ in range(20):     # the POST is seen before its answer is back in the page: the chip still says "saving" then
+        chip = frame_eval(c, "document.querySelector('.syncchip')?.className || ''")
+        if 'saved' in (chip or ''):
+            break
+        c.pump(0.25)
     check('sync chip says saved', 'saved' in (chip or ''), chip)
     stored = (mockunit.Unit.state.get('/api/room/plan') or {}).get('doc') or {}
     check('stored doc is the Planner room', stored.get('format') == 'polyorama.room3d' and stored.get('name') == 'Test room', str(stored)[:80])

@@ -24,7 +24,7 @@ tasks.test {
     if (project.hasProperty("quick")) filter { excludeTestsMatching("*AdultMuseTest"); excludeTestsMatching("*VarmintsMotionTest") }
     // The time machine's world dumps (plan time-machine v1): -Ptm.dump=<dir> [-Ptm.era= -Ptm.walls= -Ptm.h= -Ptm.seed=].
     systemProperty("java.awt.headless", "true")
-    for (k in listOf("tm.dump", "tm.era", "tm.walls", "tm.h", "tm.seed", "tm.turn", "tm.lang", "tm.charge", "tm.wall", "tm.tag")) (project.findProperty(k) as String?)?.let { systemProperty(k, it) }
+    for (k in listOf("tm.dump", "tm.era", "tm.walls", "tm.h", "tm.seed", "tm.turn", "tm.lang", "tm.charge", "tm.wall", "tm.tag", "tm.voices")) (project.findProperty(k) as String?)?.let { systemProperty(k, it) }
     testLogging {
         events("failed")
         showStandardStreams = true // the simulator test prints its summary

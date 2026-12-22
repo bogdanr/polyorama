@@ -236,6 +236,10 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     fun sceneCue(sceneId: String, kind: Long, value: Int) =
         exec { node.sceneCue(sceneId, io.github.bogdanr.polyorama.core.scene.PaceAnchor(showMs(), kind, value)) }
 
+    /** The running scene's anchor as [change] makes it (the time machine: what the room did goes over the trip it is on). */
+    fun sceneAnchor(sceneId: String, change: (io.github.bogdanr.polyorama.core.scene.PaceAnchor, Long, Long) -> io.github.bogdanr.polyorama.core.scene.PaceAnchor) =
+        exec { node.sceneCue(sceneId, change(node.state.pace, node.state.sceneT0, showMs())) }
+
     // ---- Silent commands (phone-remote plan v2, S1.2) -------------------------------------------
     // The phone and the web UI change the room without opening the menu on any wall.
 

@@ -3202,6 +3202,10 @@
     <string name="opt_tm_gyro">Gyroscope</string>
     <string name="opt_tm_short">Short</string>
     <string name="opt_tm_long">Long</string>
+    <string name="set_timemachine_subwoofer">Subwoofer</string>
+    <string name="opt_tm_detect">As set up in the room</string>
+    <string name="opt_tm_with">Yes</string>
+    <string name="opt_tm_without">No</string>
     <!-- Pad Live (SMC-PAD plan PD1) -->
     <string name="midilive_title">MIDI device</string>
     <string name="midilive_link_test">Test input</string>

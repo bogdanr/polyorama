@@ -3188,6 +3188,10 @@
     <string name="opt_tm_gyro">Giroscop</string>
     <string name="opt_tm_short">Scurt</string>
     <string name="opt_tm_long">Lung</string>
+    <string name="set_timemachine_subwoofer">Subwoofer</string>
+    <string name="opt_tm_detect">Ca boxele camerei</string>
+    <string name="opt_tm_with">Da</string>
+    <string name="opt_tm_without">Nu</string>
     <!-- Pad Live (SMC-PAD plan PD1) -->
     <string name="midilive_title">Dispozitiv MIDI</string>
     <string name="midilive_link_test">Intrare de test</string>

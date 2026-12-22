@@ -86,7 +86,6 @@ object Dinosaurs : World {
         Role(Pterosaur, Lane.SKY, 0.040, 0.030, start = 0.85, y = 0.86, color = SUNLIT, haze = HAZE, hazeAmount = 0.40),
         Role(Triceratops, Lane.NEAR, 0.30, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
         Role(Triceratops, Lane.NEAR, 0.20, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
-        Role(Tyrant, Lane.NEAR, 0.60, 0.20, color = SUNLIT, every = 110.0, reach = 7.0),
     )
 
     override fun ground(lane: Lane, s: Slice, x: Double): Double = when (lane) {

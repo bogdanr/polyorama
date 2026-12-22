@@ -113,11 +113,11 @@ internal object Beast {
     fun step(out: Puppet.Pose, leg: Leg, ground: Puppet.Frame, jx: Double, jy: Double, restX: Double, c: Double, stride: Double, bend: Double,
              stance: Double = 0.64, lift: Double = 0.12, toe: Double = 0.9) {
         Rig.quadLeg(out, leg.upper, leg.lower, ground, jx, jy, restX, c, stride, leg.l1, leg.l2, bend, stance, lift, leg.footH)
-        val ft = Rig.step(c, stride, stance, lift, leg.footH, 0.0, 0.0, 0.0, 0.0)
+        val ft = Rig.step(c, stride, stance, lift, leg.footH, 0.0, 0.0, 0.0, 0.0, stand = out.stand)
         val x = Rig.frac(c)
         val v = if (x < stance) 0.0 else (x - stance) / (1 - stance)
         val hang = sin(PI * min(1.0, v * 1.5)).let { it * it } * (1 - v)
-        out.add(leg.foot, ground.at(restX + ft.x, ft.y).turn(-toe * hang))
+        out.add(leg.foot, ground.at(restX + ft.x, ft.y).turn(-toe * hang * (1 - out.stand)))
     }
 
     /** [base] turned by [r] about its point ([px], [py]) and moved by ([dx], [dy]). */
@@ -181,6 +181,8 @@ internal object Beast {
 object Mammoth : Puppet("mammoth") {
     override val height = 2.7
     override val stride = 1.4
+    override val rest get() = FOUR
+    override val restStep get() = 0.25
 
     // Painted as it lands on the wall (as the ice age's snow and spruce are): a dark warm bulk under the moon, the
     // moon's cool light along the back, a dusky plane under it; as light, so the night's grade leaves it be
@@ -365,6 +367,8 @@ object Mammoth : Puppet("mammoth") {
 object Donkey : Puppet("donkey") {
     override val height = 1.75
     override val stride = 0.9
+    override val rest get() = FOUR
+    override val restStep get() = 0.25
 
     private val COAT = Coat(0xFF8E8474.toInt(), 0xFF564C42.toInt(), 0xFFF8F2E4.toInt(), 0xFFB4AA96.toInt())
     private val SHANK = Coat(0xFFB0A692.toInt(), 0xFF6A6054.toInt(), 0xFFFFFAEC.toInt())
@@ -611,6 +615,8 @@ object Felucca : Puppet("felucca") {
 object Rider : Puppet("rider") {
     override val height = 2.9
     override val stride = 1.5
+    override val rest get() = FOUR
+    override val restStep get() = 0.25
 
     private val HORSE = Coat(0xFFCEC8BC.toInt(), 0xFF868074.toInt(), -1, 0xFFE6E2DA.toInt())
     private val SOCK = Coat(0xFF8E887E.toInt(), 0xFF56524A.toInt(), -1)
@@ -862,7 +868,7 @@ internal class Walker(name: String, outfit: Outfit, private val gait: Gait, priv
         out.clear()
         val s = Stance()
         val u = 2 * PI * phase
-        fig.walk(s, phase, t, mood, gait)
+        fig.walk(s, phase, t, mood, gait, out)
         when (carry) {
             Carry.JAR -> {
                 // the head held still and level under the jar; the free arm swings easy

@@ -1,10 +1,6 @@
 package io.github.bogdanr.polyorama.core.timemachine
 
 import io.github.bogdanr.polyorama.core.scene.Events
-import io.github.bogdanr.polyorama.core.timemachine.art.Lane
-import io.github.bogdanr.polyorama.core.timemachine.art.Slice
-import io.github.bogdanr.polyorama.core.timemachine.art.Stage
-import io.github.bogdanr.polyorama.core.timemachine.art.Tyrant
 import io.github.bogdanr.polyorama.core.timemachine.art.StoneAge
 import io.github.bogdanr.polyorama.core.timemachine.art.World
 import kotlin.math.PI
@@ -33,7 +29,7 @@ import kotlin.math.sqrt
  * **Each world its own** (all in a small reverb of its place), with its sounds placed around the
  * room (louder on the walls near where they happen, so they move about):
  * - dinosaurs: a humid dusk, cicadas in the ferns, frogs, water lapping, long-necks moaning across
- *   the lake, a flyer's screech; the tyrant's steps and roar where it walks;
+ *   the lake, a flyer's screech; and what walks round the box ([Prowl]), when all of them fall silent;
  * - ice age: the wind howling and whistling, the ice groaning and cracking, mammoths trumpeting,
  *   wolves far off, a bone flute;
  * - Egypt: a dry breeze, the Nile bubbling, ibises and swallows, donkeys braying, chisels on stone
@@ -43,7 +39,7 @@ import kotlin.math.sqrt
  * - home: crickets, the town far off, a car passing, a dog, wind chimes;
  * - the future: the city's hum, a slow pad, craft passing overhead, soft chirps and an arpeggio.
  *
- * Everything is triggered from [TimeMachine.at], [Events] and [Stage.actors] at the block's show
+ * Everything is triggered from [TimeMachine.at], [Events] and [Prowl] at the block's show
  * time: the walls agree to the sample clock's accuracy without talking to each other. Each wall's
  * noise is its own (the same noise from nine speakers would comb).
  */
@@ -299,6 +295,22 @@ class TimeMachineSynth(val rate: Int = RATE) {
     private class Clip(val key: String, val data: FloatArray, val start: Long)
     @Volatile private var clips: List<Clip> = emptyList()
     private var duck = 1.0
+    private var hold = 1.0
+    private var rest = 1.0
+    private var speechG = 1.0
+    private val shelf = Shelf()
+    private val beastShelf = Shelf()
+
+    /**
+     * The room turned up for its subwoofer (owner 2026-12-22): what is under [SHELF_HZ] stays as it is, all over it is
+     * played at a fraction. Turned down as a whole the bass would go with it, and the volume would have to go up again.
+     */
+    private inner class Shelf {
+        private val f = Svf()
+        private val c = coef(SHELF_HZ)
+        fun step(x: Double, over: Double): Double { f.step(x, c, 1.3); return over * x + (1 - over) * f.low }
+    }
+    private var lastBeast = 0.0
 
     /**
      * Plays [data] (mono, at half the output rate: [rate] / 2) from output sample [start] of the
@@ -320,7 +332,7 @@ class TimeMachineSynth(val rate: Int = RATE) {
 
     val voiceCount: Int get() = voices.size
     /** Nothing sounds any more (after [render] with playing = false): the stream may stop. */
-    val silent: Boolean get() = gain < 1e-4 && voices.isEmpty()
+    val silent: Boolean get() = gain < 1e-4 && voices.isEmpty() && beasts.isEmpty()
 
     // ---- the machine's own oscillators and filters -------------------------------------------------
 
@@ -344,9 +356,79 @@ class TimeMachineSynth(val rate: Int = RATE) {
     private val water = Svf()
     private val hiss = Svf()
     private val drone = Array(4) { Osc(55.0) }
+
+    // ---- the prowler (plan time-machine v2) --------------------------------------------------------
+
+    /**
+     * A foot the size of a car coming down. Its weight lies at 36-60 Hz: that is the subwoofer's (it plays 30-100 Hz here;
+     * lower is thrown away). An octave over it and the earth under the foot let a small speaker tell what it was.
+     * [near] 0..1: far off it is only the ground's slow push; close by it has an edge, and things snap under it.
+     */
+    private inner class Footfall(val near: Double, small: Boolean) : Voice(0.20 + 0.80 * near) {
+        // [small] speakers have nothing under 80 Hz: there the weight only uses up their room, and the octave over it tells the step
+        private val gBody = if (small) 0.25 else 0.62; private val gUnder = if (small) 0.0 else 0.50
+        private val gOver = (0.16 + 0.16 * near) * (if (small) 2.6 else 1.0); private val gEarth = (0.5 + 1.4 * near) * (if (small) 1.3 else 1.0)
+        private val body = Osc(58.0); private val under = Osc(41.0); private val over = Osc(94.0)
+        private val earth = Svf(); private val twig = Svf()
+        private var eBody = 1.0; private var eUnder = 1.0; private var eOver = 1.0; private var eEarth = 1.0; private var eTwig = 1.0
+        private val dBody = exp(-dt / 0.20); private val dUnder = exp(-dt / 0.42); private val dOver = exp(-dt / 0.085)
+        private val dEarth = exp(-dt / (0.10 + 0.08 * near)); private val dTwig = exp(-dt / 0.045)
+        private val attack = 1.0 / ((0.045 - 0.034 * near) * inner)
+        private val cEarth = coef(120.0 + 260.0 * near); private val cTwig = coef(1700.0)
+        private val n = (2.4 * inner).toInt()
+        override val done get() = age >= n
+        override fun next(): Double {
+            if (age and 63 == 0) { val u = age * dt; body.tune(39.0 + 21.0 * exp(-u / 0.09)); over.tune(74.0 + 34.0 * exp(-u / 0.05)) }
+            age++
+            val a = (age * attack).let { if (it > 1) 1.0 else it * it * (3 - 2 * it) }
+            val nz = noise()
+            earth.step(nz, cEarth, 0.8)
+            var s = gBody * eBody * body.next() + gUnder * eUnder * under.next() + gOver * eOver * over.next() + gEarth * eEarth * earth.low
+            if (near > 0.45) { twig.step(nz, cTwig, 0.5); s += 0.30 * (near - 0.45) * eTwig * twig.band; eTwig *= dTwig }
+            eBody *= dBody; eUnder *= dUnder; eOver *= dOver; eEarth *= dEarth
+            return s * a
+        }
+    }
+
+    /** A chest as big as the room breathing: air in a wide throat, and on the way out a flutter that is felt more than heard. */
+    private inner class Lung(gain: Double, val lenS: Double, val out: Boolean) : Voice(gain) {
+        private val low = Svf(); private val high = Svf(); private val chest = Osc(43.0)
+        private var c1 = 0.0; private var c2 = 0.0; private var env = 0.0; private var envStep = 0.0; private var flut = 0.0
+        private val n = (lenS * inner).toInt()
+        override val done get() = age >= n
+        override fun next(): Double {
+            if (age and 31 == 0) {
+                val u = (age + 32.0) / n; val ts = age * dt
+                // in: thinner, rising; out: it opens at once, then sinks
+                val e = if (out) smooth(u, 0.0, 0.10) * (1 - smooth(u, 0.35, 1.0)) else smooth(u, 0.0, 0.7) * (1 - smooth(u, 0.85, 1.0))
+                envStep = (e - env) / 32
+                c1 = coef(if (out) 420.0 - 190.0 * u else 340.0 + 260.0 * u); c2 = coef(if (out) 1050.0 - 450.0 * u else 1300.0 + 500.0 * u)
+                flut = if (out) 0.55 + 0.45 * sin(2 * PI * (19.0 - 6 * u) * ts) else 1.0
+            }
+            age++; env += envStep
+            val nz = noise()
+            low.step(nz, c1, 0.55); high.step(nz, c2, 0.8)
+            var s = 0.55 * low.band + (if (out) 0.10 else 0.16) * high.band
+            if (out) s = s * (0.6 + 0.4 * flut) + 0.30 * flut * chest.next()
+            return s * env
+        }
+    }
+
+    private val beasts = ArrayList<Voice>()
+    /** Where the prowler is (degrees, 0 = ahead): for whoever plays [render]'s `beast` through the room's speakers. */
+    @Volatile var beastAz = 0.0; private set
+
+    /** What the prowler does between [t0] and [t1] seconds into it. */
+    private fun prowl(p: Prowl, t0: Double, t1: Double, small: Boolean) {
+        for (s in p.steps) if (s.atS >= t0 && s.atS < t1) beasts += Footfall(s.near, small)
+        for (b in p.breaths) if (b.atS >= t0 && b.atS < t1) beasts += Lung(0.5 * b.gain, b.lenS, b.out)
+        p.growlS?.let { if (it >= t0 && it < t1) {
+            beasts += Call(0.62, 3.6, doubleArrayOf(0.0, 52.0, 0.35, 66.0, 1.0, 44.0), drive = 1.5, breath = 0.35, f1 = 260.0, f1b = 420.0, f2 = 820.0, q = 0.35,
+                tremHz = 21.0, tremDepth = 0.55, attack = 0.3, release = 0.45, sub = 0.0)
+            beasts += Lung(0.35, 3.6, true)
+        } }
+    }
     private val chirpOsc = Osc(4400.0)
-    private var lastSteps = Long.MIN_VALUE
-    private var lastMood = 0.0
     private var lastYear = Double.NaN
     private var tock = false
     private val worlds = HashMap<Int, World>()
@@ -367,7 +449,15 @@ class TimeMachineSynth(val rate: Int = RATE) {
      * [playing] false = fade out.
      */
     fun render(out: FloatArray, n: Int, pos: Long, trip: TimeMachine.Trip, t0Ms: Long, nowYear: Int, seed: Long, wallX: Double, total: Double,
-               level: Double, playing: Boolean, facing: Double = 0.0) {
+               level: Double, playing: Boolean, facing: Double = 0.0,
+               /** The way this wall faces, seen from the box (degrees, 0 = ahead): what it plays of the prowler. */
+               wallAz: Double = 0.0,
+               /** The prowler alone, whole, for a voice of its own in the room's speakers (at [beastAz]); null = this wall's share is in [out]. */
+               beast: FloatArray? = null,
+               /** What the room did on this trip ([TimeMachine.did]). */
+               did: TimeMachine.Did? = null,
+               /** The room has a subwoofer and is turned up for it: all that is not bass is played softer ([Shelf]). */
+               sub: Boolean = false) {
         if (!seeded) { seeded = true; noiseState = (0x2545F491 xor (wallX * 7919).toInt() xor (total * 104729).toInt()).let { if (it == 0) 1 else it } }
         val tS = pos.toDouble() / rate
         val t1S = (pos + n).toDouble() / rate
@@ -390,6 +480,18 @@ class TimeMachineSynth(val rate: Int = RATE) {
         val era = if (f0.fromWorld > f0.toWorld) trip.from else trip.to
         val world = worlds.getOrPut(era) { World.of(TimeMachine.ERAS[era]) }
         if (steady && playing && here > 0.5) worldEvents(TimeMachine.ERAS[era], world, seed, tS, t1S, wallX, total, near)
+
+        // ---- the prowler
+        val a0 = sec - trip.arriveS; val a1 = sec1 - trip.arriveS
+        var prowling: Prowl? = null
+        var prowlS = 0.0
+        Prowl.at(trip, seed, did, sec1)?.let { (p, t) ->
+            if (t < p.endS + 5) {
+                prowling = p; prowlS = t; beastAz = p.az(t)
+                if (steady && playing) prowl(p, t - (a1 - a0), t, small = !sub || beast == null)
+            }
+        }
+        val share = Prowl.share(beastAz, wallAz)
 
         // ---- sample by sample, at half the output rate (what changes slowly is worked out here, once for the block)
         val want = if (playing) level else 0.0
@@ -417,6 +519,9 @@ class TimeMachineSynth(val rate: Int = RATE) {
         val speaking = clips.filter { pos + n > it.start && pos < it.start + 2L * it.data.size }
         if (clips.any { pos >= it.start + 2L * it.data.size + rate }) synchronized(this) { clips = clips.filter { pos < it.start + 2L * it.data.size + rate } }
         val talking = talk.let { tw -> var hit = false; var j = 0; while (j + 1 < tw.size) { if (tS >= tw[j] - 0.15 && tS < tw[j + 1]) hit = true; j += 2 }; hit }
+        // cicadas and frogs fall silent as it comes: the first sign that something is wrong
+        val holdTo = prowling?.let { if (prowlS < it.leaveS + 6) 0.12 else 1.0 } ?: 1.0
+        val restTo = if (sub) REST else 1.0; val speechTo = if (sub) SPEECH_SUB else 1.0
         val duckTo = if (speaking.isNotEmpty()) 0.36 else if (talking) 0.32 else 1.0
         reverb.feedback = bed.room; reverb.dampK = bed.damp
         for (i in 0 until m) {
@@ -467,22 +572,36 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 if (vo.wait > 0) vo.wait-- else { val v = vo.gain * vo.next(); x += v * (1 - vo.wet * 0.5); send += v * vo.wet }
                 j++
             }
+            // the prowler: no reverb of its own when it has the room's speakers (the room is its reverb), never under the narrator
+            var by = 0.0
+            j = 0
+            while (j < beasts.size) { val vo = beasts[j]; by += vo.gain * vo.next(); j++ }
+            rest += (restTo - rest) * 0.0004; speechG += (speechTo - speechG) * 0.0004
+            by = beastShelf.step(by, minOf(1.0, rest * BEAST_OVER))
+            if (beast != null) {
+                val b = soft(by * gain) * BEAST
+                beast[2 * i] = ((lastBeast + b) * 0.5).toFloat(); beast[2 * i + 1] = b.toFloat(); lastBeast = b
+            } else if (by != 0.0) send += by * share * 0.10
             x += reverb.step(send) * 0.9
+            // the night holds its breath while it is near
+            hold += (holdTo - hold) * 0.00006
             duck += (duckTo - duck) * 0.0006
-            x *= duck
+            x = shelf.step(x * duck * hold, rest)
+            if (beast == null) x += by * share * 0.42
             var sp = 0.0
             for (c in speaking) {
                 val at = (pos + 2L * i - c.start) / 2
                 if (at >= 0 && at < c.data.size) sp += c.data[at.toInt()]
             }
-            val y = soft((x * MASTER + sp * SPEECH) * gain * 1.4) / 1.4
+            val y = soft((x * MASTER + sp * SPEECH * speechG) * gain * 1.4) / 1.4
             // doubled to the output rate: the sample between two is their mean
             out[2 * i] = ((lastOut + y) * 0.5).toFloat()
             out[2 * i + 1] = y.toFloat()
             lastOut = y
         }
         voices.removeAll { it.done }
-        if (!playing && gain < 1e-4) voices.clear()
+        beasts.removeAll { it.done }
+        if (!playing && gain < 1e-4) { voices.clear(); beasts.clear() }
     }
 
     // ---- the machine ---------------------------------------------------------------------------------
@@ -719,7 +838,6 @@ class TimeMachineSynth(val rate: Int = RATE) {
                     drive = 1.0, breath = 0.25, f1 = 2000.0, q = 0.6, attack = 0.08, release = 0.5), wet = 0.45) }
                 // something small chirps in the ferns
                 each(73, 7.0) { _, r, g -> song(0.05 * g, 2600.0 + 900 * r, 3 + (r * 3).toInt(), r) }
-                tyrant(world, seed, t1S, wallX, total)
             }
             TimeMachine.Era.ICE -> {
                 // the ice: a deep groan, and now and then a crack
@@ -901,31 +1019,6 @@ class TimeMachineSynth(val rate: Int = RATE) {
         }
     }
 
-    /** The tyrant: its steps (louder on the walls it is near) and its roar. */
-    private fun tyrant(world: World, seed: Long, t1S: Double, wallX: Double, total: Double) {
-        val hpw = 16.0 / 9
-        val sl = Slice(0.0, 1.0, total * hpw, 16, 16, 0)
-        val ty = Stage.actors(world, seed, t1S, sl).firstOrNull { it.role.puppet === Tyrant && it.role.lane == Lane.NEAR }
-        if (ty != null) {
-            var d = abs(ty.x - wallX * hpw)
-            d = minOf(d, total * hpw - d)
-            val near = (0.20 + 0.80 / (1 + (d / 1.6) * (d / 1.6))) * ty.alpha
-            val steps = floor(ty.phase * 2).toLong()
-            if (lastSteps != Long.MIN_VALUE && steps > lastSteps) {
-                add(Breath(0.70 * near, 0.55, 110.0, 35.0, 0.6, 0.04, 55.0, 28.0, 0.0), wet = 0.35)
-                add(Breath(0.12 * near, 0.30, 1200.0, 250.0, 0.9, 0.04), 0.02, wet = 0.3)
-            }
-            lastSteps = steps
-            if (lastMood < 0.5 && ty.mood >= 0.5) {
-                // the roar: a growl that rattles in the throat, a wide-open mouth over it, the ground under it
-                add(Call(0.55 * near, 3.0, doubleArrayOf(0.0, 75.0, 0.3, 95.0, 1.0, 55.0), drive = 1.5, breath = 0.45, f1 = 420.0, f1b = 720.0, f2 = 1150.0, q = 0.3,
-                    tremHz = 23.0, tremDepth = 0.45, attack = 0.15, release = 0.45, sub = 0.6), wet = 0.5)
-                add(Breath(0.25 * near, 2.6, 1600.0, 500.0, 0.6, 0.2), 0.1, wet = 0.5)
-            }
-            lastMood = ty.mood
-        } else { lastSteps = Long.MIN_VALUE; lastMood = 0.0 }
-    }
-
     fun rms(a: FloatArray, n: Int): Double {
         var s = 0.0
         for (i in 0 until n) s += a[i] * a[i]
@@ -938,6 +1031,13 @@ class TimeMachineSynth(val rate: Int = RATE) {
         /** The narrator against everything else (recordings come with their peak at 0.5). */
         const val SPEECH = 2.6
         const val MAX_VOICES = 28
+        /** The prowler's own voice in the room's speakers: its loudest step just under full. */
+        const val BEAST = 0.92
+        const val SHELF_HZ = 95.0
+        /** With a subwoofer: all but the bass at this (-10 dB), the narrator at [SPEECH_SUB] (-8 dB), the prowler's own edge and breath [BEAST_OVER] times the rest. */
+        const val REST = 0.32
+        const val SPEECH_SUB = 0.40
+        const val BEAST_OVER = 1.6
         /** Five notes to the octave, two octaves: the dials' bells walk along it. */
         val SCALE = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98, 1760.0)
         /** The arrival's chord: a wide, open major ninth. */

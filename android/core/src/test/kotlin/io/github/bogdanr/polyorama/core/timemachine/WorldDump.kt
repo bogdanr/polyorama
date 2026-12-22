@@ -396,7 +396,7 @@ class RoomShot {
                     x += totalH * Math.round((mid - x) / totalH)
                     if (Math.abs(x - mid) > wallH / 2 + a.role.size * 4 + 0.3) continue
                     val pz = Puppet.Pose()
-                    a.role.puppet.pose(a.phase, a.t, a.mood, pz)
+                    a.pose(pz)
                     val sc = (a.role.size / a.role.puppet.height * H).toFloat()
                     val dirX = a.role.dir.toFloat()
                     val ox = ((x - x0) / wallH * W).toFloat(); val oy = ((1 - a.y) * H).toFloat()

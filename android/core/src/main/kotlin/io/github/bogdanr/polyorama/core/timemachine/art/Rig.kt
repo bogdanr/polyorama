@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
@@ -75,10 +76,13 @@ internal object Rig {
      * A limb of two links from ([hx], [hy]) to ([tx], [ty]) seen from [base]: the angles of its upper
      * link (from +x) and of its joint. [bend] +1 = the joint goes anticlockwise of the line (a knee
      * forward for a walker facing +x), -1 = the other way (an elbow, a hock).
+     * [soft] = the last of its reach, given up ever more slowly: an arm never quite straightens, so its
+     * elbow does not snap (the hand ends a hair short of its place; for hands, not for planted feet).
      */
-    fun reach(base: Puppet.Frame, hx: Double, hy: Double, tx: Double, ty: Double, l1: Double, l2: Double, bend: Double): Pair<Puppet.Frame, Puppet.Frame> {
+    fun reach(base: Puppet.Frame, hx: Double, hy: Double, tx: Double, ty: Double, l1: Double, l2: Double, bend: Double, soft: Double = 0.0): Pair<Puppet.Frame, Puppet.Frame> {
         val dx = tx - hx; val dy = ty - hy
-        val d = hypot(dx, dy).coerceIn(abs(l1 - l2) + 0.004, l1 + l2 - 0.002)
+        val far = hypot(dx, dy); val near = l1 + l2 - soft
+        val d = (if (soft > 0 && far > near) near + soft * (1 - exp(-(far - near) / soft)) else far).coerceIn(abs(l1 - l2) + 0.004, l1 + l2 - 0.002)
         val a0 = atan2(dy, dx)
         val a1 = acos(((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)).coerceIn(-1.0, 1.0))
         val a2 = acos(((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2)).coerceIn(-1.0, 1.0))
@@ -94,10 +98,16 @@ internal object Rig {
      * flat, carries the body over it without sliding ([stride] units a cycle, [stance] of the cycle
      * on the ground), peels off from the heel to the toe, and swings through with a lift of [lift].
      * A foot [heel] long behind the ankle and [ball] to its ball, the ankle [ankle] above the sole;
+     * [stand] 0..1 = the walker is stopping ([Halt]);
      * [strike] and [peel] = the pitch as it lands and as it leaves (radians; 0 for a hoof).
      */
     fun step(c0: Double, stride: Double, stance: Double = 0.62, lift: Double = 0.10, ankle: Double = 0.07, heel: Double = 0.06, ball: Double = 0.13,
-             strike: Double = 0.32, peel: Double = 0.80, kick: Double = 0.0): Foot {
+             strike: Double = 0.32, peel: Double = 0.80, kick: Double = 0.0, stand: Double = 0.0): Foot {
+        if (stand > 0) {
+            // coming to a stand: the lifted foot comes down where it is, flat
+            val f = step(c0, stride, stance, lift, ankle, heel, ball, strike, peel, kick)
+            return Foot(f.x, mix(f.y, ankle, stand), f.pitch * (1 - stand), f.down || stand > 0.98)
+        }
         val c = frac(c0)
         val half = stance * stride / 2
         fun planted(u: Double): Foot {
@@ -129,7 +139,7 @@ internal object Rig {
      */
     fun quadLeg(out: Puppet.Pose, upper: Int, lower: Int, root: Puppet.Frame, jx: Double, jy: Double, restX: Double, c: Double, stride: Double,
                 l1: Double, l2: Double, bend: Double, stance: Double = 0.64, lift: Double = 0.12, hoof: Double = 0.03, ground: Double = 0.0) {
-        val f = step(c, stride, stance, lift, hoof, 0.0, 0.0, 0.0, 0.0)
+        val f = step(c, stride, stance, lift, hoof, 0.0, 0.0, 0.0, 0.0, stand = out.stand)
         // the swinging leg folds: its hoof comes up under it, more than the lift alone says
         val (a, b) = reach(root, jx, jy, restX + f.x, ground + f.y, l1, l2, bend)
         out.add(upper, a); out.add(lower, b)

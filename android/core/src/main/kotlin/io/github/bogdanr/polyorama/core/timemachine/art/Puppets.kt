@@ -33,6 +33,9 @@ abstract class Puppet(val name: String) {
     abstract val height: Double
     /** Puppet units walked in one cycle of [pose]'s phase (so feet do not slide). 0 = it flies. */
     open val stride: Double = 0.0
+    /** Where in its cycle a walker can stand still, and how often that place comes round ([Halt]): one foot under the hip, the other beside it. */
+    open val rest: Double get() = 0.31
+    open val restStep: Double get() = 0.5
 
     protected fun part(s: Shape, look: ((Painter) -> Unit)? = null): Int { parts += Part(s, look); return parts.size - 1 }
     /** A part that is light ([Part.light]): added to the picture, never covering it. */
@@ -52,6 +55,10 @@ abstract class Puppet(val name: String) {
         /** How much of each part is there, 0..1 ([Frame.fade]). */
         val k = FloatArray(max)
         var n = 0
+        /** How its walk stands just now ([Halt]), set before [Puppet.pose] ([Actor.pose]); [clear] leaves it. */
+        var stand = 0.0; var push = 0.0; var since = -1.0; var ready = 0.0
+        /** This walk too, for one who goes along ([Puppet]s made of two). */
+        fun like(o: Pose) { stand = o.stand; push = o.push; since = o.since; ready = o.ready }
         fun clear() { n = 0 }
         fun add(p: Int, f: Frame) {
             if (n >= part.size) return

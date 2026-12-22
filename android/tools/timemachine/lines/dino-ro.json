@@ -1,0 +1,37 @@
+[
+ {
+  "id": "hush",
+  "text": "Șșșt...",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "notalone",
+  "text": "Nu suntem singuri.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "listen",
+  "text": "Nu-l căutați cu privirea. <short pause> Ascultați unde e.",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "silence",
+  "text": "Acum... <short pause> niciun sunet.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "gone",
+  "text": "<exhales> A plecat. <long pause> Oare... ce căuta?",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "heard",
+  "text": "Știe că suntem aici... <short pause> Nu vă mișcați.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "truth",
+  "text": "Să vă spun ceva... <short pause> Avea dinții cât o banană.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ }
+]

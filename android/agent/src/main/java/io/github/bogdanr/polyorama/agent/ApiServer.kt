@@ -751,6 +751,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 else if (svc.cluster.view().state.scene != "snowglobe") Reply("409 Conflict", Json.of("error" to "the snow globe is not running"))
                 else Reply("200 OK", Json.of("ok" to io.github.bogdanr.polyorama.agent.scene.SnowGlobeInput.cue(cue, q["value"]?.toIntOrNull()?.coerceIn(0, 1000) ?: 0)))
             }
+            // The time machine (plan time-machine v2). do = heard (as if the children had spoken) | light (the prowler runs).
+            m == "POST" && p == "/api/timemachine/cue" -> {
+                val cue = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.Cue.entries.firstOrNull { it.name.lowercase() == q["do"] }
+                if (cue == null) Reply("400 Bad Request", Json.of("error" to "do: heard or light"))
+                else Reply("200 OK", Json.of("ok" to io.github.bogdanr.polyorama.agent.scene.TimeMachineInput.cue(cue)))
+            }
+            m == "GET" && p == "/api/timemachine" -> Reply("200 OK", io.github.bogdanr.polyorama.agent.scene.TimeMachineInput.json())
             // The Snow Globe's pictures (plan snow-globe v1, SG4).
             p == "/api/snowglobe" || p.startsWith("/api/snowglobe/") -> svc.snowglobe.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)

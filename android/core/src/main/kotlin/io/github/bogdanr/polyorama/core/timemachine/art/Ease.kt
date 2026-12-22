@@ -45,7 +45,8 @@ object Ease {
     /** Arrives with a spring: past 1, back under it, home (something heavy settling: a head after a nod, a tail after a flick). */
     fun settle(t: Double): Double {
         val u = t.coerceIn(0.0, 1.0)
-        return 1 - kotlin.math.exp(-6.0 * u) * kotlin.math.cos(u * 9.5) * (1 - u)
+        val w = u * u / (u + 0.05)     // it leaves softly too (it used to start at full speed, a jerk out of every hold)
+        return 1 - kotlin.math.exp(-6.0 * w) * kotlin.math.cos(w * 9.5) * (1 - u)
     }
 
     /**

@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-22
+- en: Time machine: people and animals stop now and then, look around, graze, and set off again; nobody glides by at one speed any more
+  ro: Mașina timpului: oamenii și animalele se mai opresc, se uită în jur, pasc și pornesc iar; nimeni nu mai alunecă la viteză constantă
+- en: Time machine: among the dinosaurs nobody explains anything any more: something huge walks round the room, a whisper asks for silence, and with a Kinect it hears whoever speaks. New setting Subwoofer: the bass at full strength, the rest softer to match
+  ro: Mașina timpului: la dinozauri nu mai explică nimeni nimic: ceva uriaș ocolește camera, o șoaptă cere liniște, iar cu un Kinect îl aude pe cel care vorbește. Setare nouă, Subwoofer: basul la toată puterea, restul mai încet pe măsura lui
 - en: Windows: the whole room goes to a place at once (under water, the Pacific, a mountain cabin, a harbour at night), each with its own sound. By itself it goes where it looks good at that hour; Up and Down on the remote change the place, OK opens the windows
   ro: Ferestre: toată camera merge odată într-un loc (sub apă, Pacific, cabană la munte, port seara), fiecare cu sunetul lui. Singură merge unde arată bine la ora aceea; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele
 - en: Windows: a camera that is black or off air gives way to another one by itself, and windows move smoother

@@ -317,8 +317,21 @@ object TimeMachine {
             else FLIGHTS.getOrElse(journey) { FLIGHTS[0] }
         if (anchor.none) return Trip(LAB, to, t0Ms, flight(LAB), flying = false, long = long)
         val flying = anchor.fromPermille == FLYING
-        val from = anchor.baseMs.toInt().coerceIn(0, ERAS.size - 1)
+        val from = (anchor.baseMs and 15).toInt().coerceIn(0, ERAS.size - 1)
         return Trip(from, to, anchor.tMs, if (flying) REROUTE_S else flight(from), flying, long)
+    }
+
+    /** What the room did on a trip: somebody was heard, somebody turned the light on. */
+    enum class Cue { HEARD, LIGHT }
+    class Did(val cue: Cue, val atS: Double)
+
+    /** The last thing the room did on the trip of [anchor] (it rides in the anchor, over the world the trip came from). */
+    fun did(anchor: PaceAnchor): Did? = Cue.entries.getOrNull((anchor.baseMs shr 4 and 3).toInt() - 1)?.let { Did(it, (anchor.baseMs shr 6) / 1000.0) }
+
+    /** The anchor of the same trip once [cue] happened at shared show ms [nowMs]; a scene that never changed its destination gets one. */
+    fun cued(anchor: PaceAnchor, t0Ms: Long, cue: Cue, nowMs: Long): PaceAnchor {
+        val a = if (anchor.none) PaceAnchor(t0Ms, LAB.toLong(), 0) else anchor
+        return a.copy(baseMs = (a.baseMs and 15) or ((cue.ordinal + 1L) shl 4) or ((nowMs - a.tMs).coerceAtLeast(0) shl 6))
     }
 
     /**
@@ -377,6 +390,7 @@ object TimeMachine {
 
     const val DESTINATION = "destination"
     const val JOURNEY = "journey"
+    const val SUBWOOFER = "subwoofer"
     /** [PaceAnchor.fromPermille] of a trip that began in the tunnel. */
     const val FLYING = 1
 }

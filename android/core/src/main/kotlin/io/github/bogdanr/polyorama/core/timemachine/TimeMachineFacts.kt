@@ -270,6 +270,7 @@ object TimeMachineFacts {
     fun between(trip: TimeMachine.Trip, seed: Long, lang: String, fromS: Double, toS: Double, mechanism: Int = 0): List<Shown> {
         val era = TimeMachine.ERAS[trip.to]
         if (era == TimeMachine.Era.LAB) return LabTour.between(trip, mechanism, fromS, toS)
+        if (era in TimeMachineScript.MYSTERIES) return emptyList()
         val start = trip.arriveS + FIRST_S
         if (toS < start) return emptyList()
         val mix = seed xor trip.startMs
@@ -293,5 +294,5 @@ object TimeMachineFacts {
         between(trip, seed, lang, s, s, mechanism).firstOrNull { s >= it.atS && s < it.atS + it.lenS }
 
     /** Every fact's words in [lang] (the narrator records them ahead). */
-    fun all(lang: String): List<String> = BY_ERA.values.flatten().map { it.text(lang) }
+    fun all(lang: String): List<String> = BY_ERA.filterKeys { it !in TimeMachineScript.MYSTERIES }.values.flatten().map { it.text(lang) }
 }

@@ -53,9 +53,9 @@ object Home : World {
         Role(p, lane, size, 0.0, start = at, y = y, color = -1, sway = 0.0, shift = shift)
     /** Someone on foot at [strides] strides a second (negative = to the left): a stroll is about 0.7, a run 1.3. */
     private fun stroller(p: Puppet, at: Double, size: Double, strides: Double) =
-        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = LIT)
+        Role(p, Lane.NEAR, size, Stage.pace(p, size, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = LIT, halt = if (kotlin.math.abs(strides) > 1) 0.0 else -1.0)
     /** Someone on wheels, at [speed] heights a second. */
-    private fun rider(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = LIT)
+    private fun rider(p: Puppet, at: Double, size: Double, speed: Double) = Role(p, Lane.NEAR, size, speed, start = at, color = LIT, halt = 0.0)
 
     /**
      * The city alive (owner 2026-12-01): once in a few minutes the drone show over the Athenaeum (first

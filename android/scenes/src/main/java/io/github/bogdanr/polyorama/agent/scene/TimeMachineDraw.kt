@@ -523,7 +523,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
             val scale = a.role.size / a.role.puppet.height
             if (abs(x - mid) > s.span * hpw / 2 * zoom + a.role.size * 4 + 0.3) return
             val dir = a.role.dir
-            a.role.puppet.pose(a.phase, a.t, a.mood, pose)
+            a.pose(pose)
             // the light on its own colours, and the air in front of it (the sheet is premultiplied)
             val c = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount.toFloat()
             val al = a.alpha.toFloat()
