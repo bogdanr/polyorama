@@ -20,7 +20,7 @@ class VmsMixTest {
         override fun tapsSelect(bus: Int) { watched = bus }
         override val sampleRate = 48000
         /** The messages that set the instrument's buses' volumes, in the order they were sent. */
-        fun buses() = sent.map { it.second }.filter { it.matches(Regex("y4V[0-9.]+Zy5V[0-9.]+Zy7V[0-9.]+Z")) }
+        fun buses() = sent.map { it.second }.filter { it.matches(Regex("y4V[0-9.]+Zy5V[0-9.]+Zy7V[0-9.]+Zy6V[0-9.]+Z")) }
     }
 
     private fun instrument(): Pair<Fake, VmsInstrument> { val p = Fake(); return p to VmsInstrument(p).also { it.init() } }
@@ -98,39 +98,39 @@ class VmsMixTest {
 
     @Test fun theEnginesBusesFollowWhatIsHeard() {
         val (p, v) = instrument()
-        assertEquals(listOf("y4V4Zy5V4Zy7V4Z"), p.buses(), "set up: every bus at the instrument's full volume")
+        assertEquals(listOf("y4V4Zy5V4Zy7V4Zy6V4Z"), p.buses(), "set up: every bus at the instrument's full volume")
         // a fader's taper: the bus gets the square of what the fader says, so half-way down is a quarter of the level
         v.set(level(bass), 0.225)                                // the bass at 50 %
-        assertEquals(0.5, v.gain(bass), 1e-9, "what a picture draws is the fader itself"); assertEquals("y4V4Zy5V1Zy7V4Z", p.buses().last(), "a quarter of the full 4")
+        assertEquals(0.5, v.gain(bass), 1e-9, "what a picture draws is the fader itself"); assertEquals("y4V4Zy5V1Zy7V4Zy6V4Z", p.buses().last(), "a quarter of the full 4")
         v.set(level(bass), 0.27)                                 // the bass at 60 %
-        assertEquals("y4V4Zy5V1.440Zy7V4Z", p.buses().last(), "the bass's bus alone: 4 x 0.6 x 0.6")
+        assertEquals("y4V4Zy5V1.440Zy7V4Zy6V4Z", p.buses().last(), "the bass's bus alone: 4 x 0.6 x 0.6")
         v.set(level(drums), 0.775)                               // the drums pushed half: the bass down by half, to 0.3
-        assertEquals("y4V4Zy5V0.360Zy7V4Z", p.buses().last())
+        assertEquals("y4V4Zy5V0.360Zy7V4Zy6V1Z", p.buses().last())
         v.muteMachine(drums)
-        assertEquals("y4V0Zy5V0.360Zy7V0Z", p.buses().last(), "the drums' two buses, the kit's and the looked-at voice's")
+        assertEquals("y4V0Zy5V0.360Zy7V0Zy6V1Z", p.buses().last(), "the drums' two buses, the kit's and the looked-at voice's")
         v.muteMachine(drums)
-        assertEquals("y4V4Zy5V0.360Zy7V4Z", p.buses().last())
+        assertEquals("y4V4Zy5V0.360Zy7V4Zy6V1Z", p.buses().last())
         // what changes nothing that is heard sends nothing
         val n = p.buses().size
         v.set(VmsFocus.mix(bass, MixParam.WHERE), 0.2); v.set(VmsFocus.mix(bass, MixParam.WIDTH), 0.1); v.set(level(drums), 0.775); v.set(level(bass), 0.27)
         assertEquals(n, p.buses().size)
         // the engine's parser cuts a number at an exponent: a very small volume is still plain decimals
         v.set(level(bass), 0.00001)
-        assertEquals("y4V4Zy5V0.000Zy7V4Z", p.buses().last())
+        assertEquals("y4V4Zy5V0.000Zy7V4Zy6V1Z", p.buses().last())
         for (k in 0..100) v.set(level(bass), k / 100.0)
         assertTrue(p.buses().none { it.contains(Regex("[0-9][eE][-+0-9]")) }, "${p.buses()}")
-        assertEquals("y4V1Zy5V4Zy7V1Z", p.buses().last(), "the bass pushed all the way: the drums, pushed half, at half on the fader, a quarter of the level")
+        assertEquals("y4V1Zy5V4Zy7V1Zy6V0Z", p.buses().last(), "the bass pushed all the way: the drums, pushed half, at half on the fader, a quarter of the level")
         // leaving, the buses are the engine's own again; set up anew, they get the mix again
         v.leave()
-        assertEquals("y4V1Zy5V1Zy7V1Z", p.sent.last().second)
+        assertEquals("y4V1Zy5V1Zy7V1Zy6V1Z", p.sent.last().second)
         v.init()
-        assertEquals("y4V1Zy5V4Zy7V1Z", p.buses().last())
+        assertEquals("y4V1Zy5V4Zy7V1Zy6V0Z", p.buses().last())
         // an instrument that takes this one's place has its mix, and tells its own engine
         val (q, w) = Fake().let { it to VmsInstrument(it) }
         v.muteMachine(bass); v.set(VmsFocus.mix(drums, MixParam.WHERE), 0.3)
         w.adopt(v); w.init()
         assertEquals(1.0, w.push(bass)); assertTrue(w.machineMuted(bass)); assertEquals(0.3, w.where(drums))
-        assertEquals(listOf("y4V1Zy5V0Zy7V1Z"), q.buses())
+        assertEquals(listOf("y4V1Zy5V0Zy7V1Zy6V0Z"), q.buses())
     }
 
     @Test fun undoTakesAVolumeBackButNotAPushOrASwitchedOffMachine() {
@@ -160,13 +160,13 @@ class VmsMixTest {
         v.set(level(bass), 0.36); v.set(VmsFocus.mix(bass, MixParam.WHERE), 0.75); v.set(VmsFocus.mix(drums, MixParam.WIDTH), 0.25)
         v.set(level(drums), 0.9); v.muteMachine(bass)
         val text = VmsSession.write(v)
-        assertTrue(text.endsWith(",\"mix\":{\"drums\":{\"volume\":1,\"where\":0.5,\"width\":0.25},\"bass\":{\"volume\":0.8,\"where\":0.75,\"width\":0.7}}}"), text.takeLast(130))
+        assertTrue(text.endsWith(",\"mix\":{\"drums\":{\"volume\":1,\"where\":0.5,\"width\":0.25},\"bass\":{\"volume\":0.8,\"where\":0.75,\"width\":0.7},\"sampler\":{\"volume\":1,\"where\":0.5,\"width\":0.7}}}"), text.takeLast(180))
         val (p, w) = instrument()
         w.set(level(bass), 1.0); w.set(level(drums), 0.8)        // the device that loads has both pushed
         assertTrue(VmsSession.load(w, text))
         assertEquals(0.8, w.volume(bass), 1e-6); assertEquals(0.75, w.where(bass), 1e-6); assertEquals(0.25, w.width(drums), 1e-6); assertEquals(1.0, w.volume(drums))
         assertEquals(0.0, w.push(drums), "a loaded song starts with nobody pushed"); assertEquals(0.0, w.push(bass)); assertFalse(w.machineMuted(bass))
-        assertEquals("y4V4Zy5V2.560Zy7V4Z", p.buses().last(), "the engine is told the loaded mix: 4 x 0.8 x 0.8")
+        assertEquals("y4V4Zy5V2.560Zy7V4Zy6V4Z", p.buses().last(), "the engine is told the loaded mix: 4 x 0.8 x 0.8")
         assertEquals(text, VmsSession.write(w))
         assertFalse(w.history.canUndo)
         // a file that says nothing of the mix (version 1 had none): full, in front, fairly wide
@@ -193,15 +193,15 @@ class VmsMixTest {
         assertEquals(drums, VmsView.MIX.machine, "whoever must have a machine is answered the drums"); assertEquals(drums, VmsView.SONGS.machine)
         assertEquals(listOf(VmsView.VOICE, VmsView.PATTERN), VmsView.of(drums))
         assertEquals(listOf(VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE), VmsView.of(bass))
-        assertEquals(listOf(VmsView.MIX, VmsView.SONGS, VmsView.PADS), VmsView.values().drop(6), "the new pictures come last: the others keep their numbers")
+        assertEquals(listOf(VmsView.MIX, VmsView.SONGS, VmsView.PADS, VmsView.TAPE, VmsView.CLIPS), VmsView.values().drop(6), "the new pictures come last: the others keep their numbers")
         // the Mix's handles: each machine's three, the last of the cursor's walk
         val handles = VmsView.MIX.handles
-        assertEquals(listOf("Drums volume", "Drums where", "Drums how wide", "Bass volume", "Bass where", "Bass how wide"), handles.map { it.second })
-        // (after them, since the sampler: its pads)
-        assertEquals(VmsFocus.WALK.dropLast(1).takeLast(6), handles.map { it.first })
-        assertEquals(VmsFocus.Pads, VmsFocus.WALK.last())
+        assertEquals(listOf("Drums volume", "Drums where", "Drums how wide", "Bass volume", "Bass where", "Bass how wide", "Sampler volume", "Sampler where", "Sampler how wide"), handles.map { it.second })
+        // (after them, since the sampler: its pads and its pattern)
+        assertEquals(VmsFocus.WALK.dropLast(2).takeLast(9), handles.map { it.first })
+        assertEquals(listOf(VmsFocus.Pads, VmsFocus.Clips), VmsFocus.WALK.takeLast(2))
         assertSame(VmsFocus.mix(bass, MixParam.WHERE), handles[4].first, "one object per handle")
-        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 8], "after everything that was there")
+        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 12], "after everything that was there")
         assertTrue(VmsView.SONGS.handles.isEmpty())
 
         val port = Fake()
@@ -248,10 +248,11 @@ class VmsMixTest {
         v.key(Key.OK, 0); assertFalse(v.machineMuted(drums))
         assertFalse(v.history.canUndo && v.history.undoCount > 1, "of all that, only the volume was an edit")
         // on through the six handles; past them are the sampler's pads, and back
-        repeat(5) { v.key(Key.RIGHT, 0) }
-        assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus)
+        repeat(8) { v.key(Key.RIGHT, 0) }
+        assertEquals(VmsFocus.mix(VmsMachine.SAMPLER, MixParam.WIDTH), v.focus)
         v.key(Key.RIGHT, 0); assertEquals(VmsFocus.Pads, v.focus); assertEquals(VmsView.PADS, v.view)
-        v.key(Key.LEFT, 0); assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus); assertEquals(VmsView.MIX, v.view)
+        v.key(Key.LEFT, 0); assertEquals(VmsFocus.mix(VmsMachine.SAMPLER, MixParam.WIDTH), v.focus); assertEquals(VmsView.MIX, v.view)
+        repeat(3) { v.key(Key.LEFT, 0) }; assertEquals(VmsFocus.mix(bass, MixParam.WIDTH), v.focus)
         v.key(Key.UP, 0); assertEquals(0.72, v.width(bass), 1e-9)
         v.key(Key.LEFT, 0); v.key(Key.DOWN, 3); assertEquals(0.47, v.where(bass), 1e-9, "a held key goes faster")
         // and back out into the bass's pattern

@@ -100,7 +100,7 @@ class VmsDraw : SceneDraw {
         const val LINE = 88f
         /** On an upright wall the pictures' names stand on a second line, this much lower. */
         const val LINE2 = VmsPicture.RAIL_LINE2
-        /** Where the transport's Play stands on the rail: after the two machines and their slots. */
-        const val TRANSPORT_X = VmsPicture.RAIL_SAFE + 2 * VmsPicture.RAIL_MACHINE + 40f
+        /** Where the transport's Play stands on the rail: after the machines and their slots. */
+        const val TRANSPORT_X = VmsPicture.RAIL_SAFE + 3 * VmsPicture.RAIL_MACHINE + 22f
     }
 }

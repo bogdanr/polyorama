@@ -10,6 +10,14 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-23
+- en: VMS-1: the sampler has a beat of its own. PAD BANK turns the pads into the sixteen steps of the sound you played last; hold a step and turn a knob for its loudness, pitch, a roll, the bars it is heard in and its length. Eight patterns, in Session beside the drums and the bass, and in the songs
+  ro: VMS-1: samplerul are ritmul lui. PAD BANK face din paduri cei șaisprezece pași ai sunetului cântat ultimul; ții un pas și rotești un buton pentru tărie, înălțime, tremolo, măsurile în care se aude și lungime. Opt ritmuri, în Session lângă tobe și bas, și în melodii
+- en: VMS-1: the mixer has all three machines and shows the room with its loudspeakers, whose cones move; the sand behind you is thrown by every sound and runs to that sound's figure; the bass's octave pads are violet
+  ro: VMS-1: mixerul are toate cele trei mașini și arată camera cu boxele ei, ale căror membrane se mișcă; nisipul din spate e aruncat de fiecare sunet și se așază în figura lui; padurile de octavă ale basului sunt violet
+- en: VMS-1 on the phone: the sampler is there too, its pads, its pattern and its tape, which you cut with a finger
+  ro: VMS-1 pe telefon: apare și samplerul, cu padurile, ritmul și banda lui, pe care o tai cu degetul
+
 ## 2026-12-22
 - en: The artefacts take two thirds of the room they took on the projector, with the same picture, and the recorded voices about a seventh
   ro: Obiectele de arheologie ocupă pe proiector două treimi din cât ocupau, cu aceeași imagine, iar vocile înregistrate cam o șeptime

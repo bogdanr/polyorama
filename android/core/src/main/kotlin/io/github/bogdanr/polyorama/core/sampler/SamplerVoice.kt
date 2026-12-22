@@ -10,8 +10,8 @@ import kotlin.math.pow
  * there too.
  */
 object SamplerVoice {
-    /** A bus of its own, past the four whose stems the room's mixer takes (4-7: the drums' two, the bass, the lead). */
-    const val BUS = 8
+    /** One of the four whose stems the room's mixer takes (4-7), so the sampler has a place in the room: the one kept for a lead that is not there yet. */
+    const val BUS = 6
     /** The first pad's synth; pad p is synth [PAD0] + p. */
     const val PAD0 = 80
     const val PADS = 16

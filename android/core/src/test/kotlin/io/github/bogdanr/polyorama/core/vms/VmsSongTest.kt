@@ -102,7 +102,7 @@ class VmsSongTest {
         val tone = v.drums.settings.wire(DrumVoice.SNARE, DrumParam.TONE)
         assertEquals(listOf(bar), p.sent.filter { it.second == tone }.map { it.first })
         assertEquals(listOf(bar), p.sent.filter { it.second.startsWith("y4V") }.map { it.first }, "and its mix")
-        assertEquals("y4V4Zy5V2.560Zy7V4Z", p.sent.last { it.second.startsWith("y4V") }.second)
+        assertEquals("y4V4Zy5V2.560Zy7V4Zy6V4Z", p.sent.last { it.second.startsWith("y4V") }.second)
         assertEquals(0.8, v.volume(VmsMachine.BASS), 1e-6)
         // the undo history starts anew, and the song that played was written first, as it was at that moment
         assertFalse(v.history.canUndo)

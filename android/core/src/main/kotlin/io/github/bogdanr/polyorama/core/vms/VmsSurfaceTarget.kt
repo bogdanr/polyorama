@@ -10,8 +10,7 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * The SMC-PAD (any controller with a written profile) on VMS-1: the second layout (plan "VMS-1 on the SMC-PAD",
  * 2026-12-20; the first, five modes with hidden bank B layers, was "very hard to use"). Three buttons, three questions:
  *
- * - **`<` `>`: what is played.** A ring: one stop per instrument (Drums, Bass; a lead and a sampler will be two more),
- *   then Session and Songs.
+ * - **`<` `>`: what is played.** A ring: Drums, Bass, Session, Songs, Sampler.
  * - **PAD BANK: play or write.** Bank 1 is played with the fingers; bank 2 is the 16 steps of the same instrument.
  * - **KNOB BANK: the knobs' first bank or their second**, whatever bank the pads are in.
  *
@@ -19,12 +18,18 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * |---------|--------------------------------------------------------------------|-------------------------------------------------------|
  * | Drums   | lower rows: the 8 voices, with velocity · upper rows: each on or off | the picked voice's 16 steps                           |
  * | Bass    | pads 1-14: two octaves of the scale · 15, 16: octave down, up       | the 16 steps                                          |
- * | Session | a row per instrument (Drums the top row, Bass the next), patterns 1-4 | patterns 5-8                                          |
+ * | Sampler | the 16 sounds; an empty pad held records                          | the picked sound's 16 steps                           |
+ * | Session | a row per instrument (Drums the top row, Bass, Sampler), patterns 1-4 | patterns 5-8                                      |
  * | Songs   | songs 1-16, from the top-left                                       | songs 17-32                                           |
  *
  * **A step** takes one press: a silent one is written at once, as hard as it was tapped; one that sounds is silenced
  * when the pad is let go. While a step is held, K2 is its loudness (the bass: accent or not) and, for the bass, K3 its
  * pitch; a bass step held and a later one tapped joins the note up to there. A new bass step takes the note last played.
+ *
+ * **The sampler** has a second side, its tape machine, and KNOB BANK turns to it: on bank 1 the knobs are the beat's
+ * (Volume, Level, Tune, Where, Width, Tempo, Swing) and PAD BANK 2 its steps; on bank 2 they cut the picked sound,
+ * PAD BANK 1 still plays the sounds and PAD BANK 2 has the machine's own keys ([deckKey]). While a step is held, K2 is
+ * its loudness, K3 its pitch, K4 how often it is struck in its time, K5 in which bars it sounds and K6 its length.
  *
  * **Session** is the mixer: each row of pads and the two knobs beside it are an instrument's channel. A tap on a
  * pattern plays it from the next bar (an empty one first gets a copy of the one playing); a tap on the one that plays
@@ -77,7 +82,7 @@ class VmsSurfaceTarget(
         DRUMS("pad_v_drums", VmsMachine.DRUMS), BASS("pad_v_bass", VmsMachine.BASS),
         SESSION("pad_v_session", null), SONGS("pad_v_songs", null),
         /** The sampler (plan sampler v1): the sixteen pads are its sixteen creatures, as the wall shows them. */
-        SAMPLER("pad_v_sampler", null),
+        SAMPLER("pad_v_sampler", VmsMachine.SAMPLER),
     }
 
     /** What a knob does: a handle of a picture ([steps] > 1: stepped), or one of the things only the pad has. */
@@ -91,6 +96,8 @@ class VmsSurfaceTarget(
         object Accent : K("pad_v_accent")
         /** A held drum step's loudness. */
         object Loud : K("pad_v_loudness")
+        /** One thing ([SamplerBeat.What]) of the sampler's step that is held, [least]..[most]; [units] of the knob's 127 to the next. */
+        class Clip(val what: Int, val least: Int, val most: Int, val units: Int, label: String) : K(label)
         /** The room's volume: everything that is heard, as the remote's K1. */
         object Room : K("pad_v_room_volume")
         /** The tape machine: one of [SamplerEngine.Edit]; a whole turn of the knob moves it by [span] ([SamplerEngine.Edit.UNIT] = all), in steps of [step]. */
@@ -164,7 +171,13 @@ class VmsSurfaceTarget(
     }
 
     override fun detached() { forget(); recUsed = false; instrument()?.let { if (it.padMode >= 0) it.pad(-1, 0) } }
-    override fun pageChanged(mode: Int, page: Int) { this.mode = mode; this.page = page; tell() }
+    override fun pageChanged(mode: Int, page: Int) {
+        this.mode = mode; this.page = page
+        // (the sampler's knobs' banks are two sides of it: the beat, and the tape machine)
+        val v = instrument()
+        if (v != null && mode(mode) == Mode.SAMPLER) { steps.clear(); home(v, Mode.SAMPLER, bank); homeAt = 0; knobFocus = null }
+        tell()
+    }
 
     override fun bankChanged(mode: Int, bank: Int) {
         this.mode = mode; this.bank = bank
@@ -219,8 +232,8 @@ class VmsSurfaceTarget(
             Mode.SONGS -> songs(v, bank, i)
             // an empty pad held records onto it; so does any pad struck while Rec is held (the old sound goes): the
             // device that is heard says which it is ([VmsInstrument.samplePress])
-            // the second bank is the tape machine: the cursor's pad is on it, and the pads are its keys
-            Mode.SAMPLER -> if (bank == 1) deckKey(v, i, velocity) else {
+            // the second bank writes the picked sound's steps, or while the tape machine is open is the machine's keys
+            Mode.SAMPLER -> if (bank == 1 && page == 1) deckKey(v, i, velocity) else if (bank == 1) clipStep(v, stepOfPad(i), velocity) else {
                 val cell = VmsInstrument.padOfNote(i)
                 if (recHeld) recUsed = true
                 sampleHeld += cell; v.samplePress(cell, velocity, record = recHeld, lagMs = PAD_LAG_MS)
@@ -238,6 +251,15 @@ class VmsSurfaceTarget(
             DECK_START_HERE -> v.sampleEdit(SamplerEngine.Edit.START_HERE)
             DECK_END_HERE -> v.sampleEdit(SamplerEngine.Edit.END_HERE)
         }
+    }
+
+    /** The picked sound's step, as a drum's ([drumStep]). */
+    private fun clipStep(v: VmsInstrument, s: Int, velocity: Int) {
+        val pad = v.padCell
+        if (!v.sampler.pads[pad].full && v.beat.pattern.silent(pad)) { say("pad_v_no_sound"); return }
+        val silent = v.beat.pattern.tier(pad, s) == 0
+        steps.remove(s); steps[s] = Held(pad, silent)
+        if (silent) v.clip(pad, s, velocity)
     }
 
     /** A silent step is written at once, as hard as it was tapped; one that has a hit waits for the pad to be let go (K2 may set its loudness first). */
@@ -308,7 +330,7 @@ class VmsSurfaceTarget(
     }
 
     private fun release(v: VmsInstrument, m: Mode, bank: Int, i: Int) {
-        if (m == Mode.SAMPLER && bank == 1 && i == DECK_PLAY && deckPlaying) { deckPlaying = false; v.sampleEdit(SamplerEngine.Edit.STOP) }
+        if (i == DECK_PLAY && deckPlaying) { deckPlaying = false; v.sampleEdit(SamplerEngine.Edit.STOP) }
         drumHeld -= i
         VmsInstrument.padOfNote(i).let { cell ->
             if (sampleHeld.remove(cell)) v.sampleOff(cell, PAD_LAG_MS)
@@ -324,6 +346,7 @@ class VmsSurfaceTarget(
             // (only what is still there is silenced: the beat, Record or another hand may have changed the step meanwhile)
             if (h != null && !h.done) {
                 if (m == Mode.DRUMS) { if (v.drums.pattern.level(VOICES[h.voice], s) != 0) v.step(VOICES[h.voice], s, 0) }
+                else if (m == Mode.SAMPLER) { if (v.beat.pattern.tier(h.voice, s) != 0) v.clip(h.voice, s) }
                 else if (v.bass.pattern.kind(s) != BassPattern.OFF) v.lineTap(s, pen, 0)
             }
         }
@@ -342,13 +365,16 @@ class VmsSurfaceTarget(
     override fun holdMs(mode: Int, bank: Int, control: String): Long = when {
         control.startsWith("pad:") -> if (mode(mode) == Mode.SONGS && binning == control.removePrefix("pad:").toIntOrNull()) BIN_MS else 0L
         control == "stop" -> Surface.LONG_MS
-        control == "record" -> if (mode(mode).machine == null) 0L else CLEAR_MS
+        control == "record" -> if (recHand(mode(mode), bank)) 0L else CLEAR_MS
         else -> 0L
     }
 
+    /** Rec held is a hand that does something with a pad (Session, Songs: the eraser; the sampler's sounds: records over one), not a clear of its own. */
+    private fun recHand(m: Mode, bank: Int) = m.machine == null || (m == Mode.SAMPLER && bank == 0)
+
     /** Plays slot [k] of [m] from the next bar (at once when stopped); an empty one first gets a copy of the one playing. */
     private fun pick(v: VmsInstrument, m: VmsMachine, k: Int) {
-        val playing = if (m == VmsMachine.DRUMS) v.drums.slot else v.bass.slot
+        val playing = v.slotsOf(m).slot
         if (k != playing && slotEmpty(v, m, k) && !slotEmpty(v, m, playing)) say("pad_v_copied")
         v.pickSlot(m, k)
     }
@@ -373,12 +399,12 @@ class VmsSurfaceTarget(
 
     /** The eight knobs of [m] in knob bank [page], with what a held step puts on K2 and K3 (never on K1: the volume). */
     private fun knobsOf(m: Mode, page: Int): List<K?> {
-        if (m == Mode.SAMPLER && bank == 1) return DECK.map { k -> if (k == K.Room && roomVolume() < 0) null else k }
         val base = table(m, page).map { k -> if (k is K.Handle && !placed(k.f)) null else if (k == K.Room && roomVolume() < 0) null else k }
         if (bank != 1 || steps.isEmpty()) return base
         return when (m) {
             Mode.DRUMS -> base.toMutableList().also { it[1] = K.Loud }
             Mode.BASS -> base.toMutableList().also { it[2] = K.Pitch; it[1] = K.Accent }
+            Mode.SAMPLER -> if (page == 1) base else base.toMutableList().also { for (k in CLIP.indices) it[1 + k] = CLIP[k] }
             else -> base
         }
     }
@@ -423,6 +449,16 @@ class VmsSurfaceTarget(
                 val by = (h.turned / LOUD_TURN).toInt()
                 if (by != 0) { h.turned -= by * LOUD_TURN; v.stepLevel(voice, s, DrumPattern.levelOf((v.drums.tier(voice, s) + by).coerceIn(1, 3))) }
                 h.done = true
+            }
+            is K.Clip -> {
+                val (s, h) = steps.entries.lastOrNull() ?: return
+                h.done = true
+                h.turned += delta
+                val by = (h.turned / k.units).toInt()
+                if (by == 0) return
+                h.turned -= by * k.units
+                val to = (v.beat.value(h.voice, s, k.what) + by).coerceIn(k.least, k.most)
+                if (to != v.beat.value(h.voice, s, k.what)) v.clipSet(h.voice, s, k.what, to)
             }
             K.Room -> {
                 val lv = roomVolume()
@@ -469,7 +505,7 @@ class VmsSurfaceTarget(
         val v = instrument() ?: return Double.NaN
         return when (val k = knobsOf(mode(mode), page).getOrNull(i)) {
             is K.Handle -> valueOf(v, k.f)
-            is K.Deck -> Double.NaN
+            is K.Deck, is K.Clip -> Double.NaN
             K.Voice -> v.drums.voice.ordinal / (VOICES.size - 1.0)
             K.Room -> roomVolume().let { if (it < 0) Double.NaN else roomBase(it) }
             K.Loud -> steps.entries.lastOrNull()?.let { (s, h) -> v.drums.pattern.level(VOICES[h.voice], s) / 127.0 } ?: Double.NaN
@@ -487,12 +523,12 @@ class VmsSurfaceTarget(
         // The machine's knobs are counted, not placed: the device that is heard has the cut, not this one, so there is no
         // value to stand at; and a knob that has stopped counting at its end still moves a counted handle (the SMC-PAD's
         // knobs stop at 0 and 127: read as places, they turned one way only, owner 2026-12-21).
-        is K.Deck -> 128
+        is K.Deck, is K.Clip -> 128
         K.Loud, K.Room, null -> 0
     }
 
     override fun knobStepUnits(mode: Int, page: Int, i: Int): Int =
-        when (knobsOf(mode(mode), page).getOrNull(i)) { K.Pitch -> PITCH_UNITS; is K.Deck -> 1; else -> Surface.STEP_UNITS }
+        when (knobsOf(mode(mode), page).getOrNull(i)) { K.Pitch -> PITCH_UNITS; is K.Deck, is K.Clip -> 1; else -> Surface.STEP_UNITS }
 
     override fun knobs(mode: Int, page: Int): List<SurfaceView.Knob> {
         val v = instrument()
@@ -508,7 +544,9 @@ class VmsSurfaceTarget(
             Mode.BASS -> if (bank == 1) { if (v.focus != VmsFocus.Line) v.focus(VmsFocus.Line) } else if (v.view != VmsView.SOURCE) v.show(VmsView.SOURCE)
             Mode.SESSION -> if (v.view != VmsView.MIX) v.show(VmsView.MIX)
             Mode.SONGS -> if (v.view != VmsView.SONGS) v.show(VmsView.SONGS)
-            Mode.SAMPLER -> if (v.view != VmsView.PADS) v.show(VmsView.PADS)
+            Mode.SAMPLER -> if (page == 1) { if (v.view != VmsView.TAPE) v.show(VmsView.TAPE) }
+                else if (bank == 1) { if (v.focus != VmsFocus.Clips || v.view != VmsView.CLIPS) v.focus(VmsFocus.Clips) }
+                else if (v.view != VmsView.PADS) v.show(VmsView.PADS)
         }
     }
 
@@ -532,14 +570,14 @@ class VmsSurfaceTarget(
             "record" -> {
                 val m = mode(mode)
                 // the tape machine: Rec held records onto the pad that is on it, for as long as it is held
-                if (m == Mode.SAMPLER && bank == 1 || deckRec) {
+                if (m == Mode.SAMPLER && bank == 1 && page == 1 || deckRec) {
                     if (down && !long && !deckRec) { deckRec = true; v.sampleRec(v.padCell, true, PAD_LAG_MS) }
                     else if (!down && deckRec) { deckRec = false; v.sampleRec(v.padCell, false, PAD_LAG_MS) }
                     return
                 }
                 // its press was the eraser's hand (a pad took it), in whichever mode it is let go: not Record
                 if (!down && recUsed) { recHeld = false; recUsed = false; binning = -1; return }
-                if (m.machine == null) {
+                if (recHand(m, bank)) {
                     // Session and Songs: held, Rec is the eraser's hand; alone, it is Record
                     if (down) { recHeld = true; recUsed = false }
                     else { if (recHeld) v.record(!v.clock.recording); recHeld = false; binning = -1 }
@@ -548,6 +586,7 @@ class VmsSurfaceTarget(
                 when {
                     down && long -> {
                         if (m.machine == VmsMachine.BASS) { v.clearLine(); say("pad_v_cleared_line") }
+                        else if (m.machine == VmsMachine.SAMPLER) { v.clearPad(v.padCell); say("pad_v_cleared_pad") }
                         else { v.clearVoice(v.drums.voice); say("pad_v_cleared_voice") }
                     }
                     !down && !long -> v.record(!v.clock.recording)
@@ -579,7 +618,7 @@ class VmsSurfaceTarget(
             Mode.BASS -> if (bank == 0) keysView() else bassStepsView(v)
             Mode.SESSION -> List(16) { i -> sessionSlot(i, bank)?.let { (mc, k) -> slotPad(v, mc, k) } ?: SurfaceView.Pad() }
             Mode.SONGS -> List(16) { i -> songPad(v, songOfPad(i, bank)) }
-            Mode.SAMPLER -> if (bank == 1) deckPads(v) else List(16) { i -> samplePad(v, VmsInstrument.padOfNote(i)) }
+            Mode.SAMPLER -> if (bank == 1 && page == 1) deckPads(v) else if (bank == 1) clipsView(v) else List(16) { i -> samplePad(v, VmsInstrument.padOfNote(i)) }
         }
         val playing = v?.clock?.playing == true
         val canUndo = v?.history?.canUndo == true
@@ -592,7 +631,7 @@ class VmsSurfaceTarget(
                 "stop" to SurfaceView.Button(if (playing) "pad_s_stop" else "pad_s_undo", playing || canUndo),
                 "record" to SurfaceView.Button("pad_s_record", v?.clock?.recording == true),
             ),
-            hint = hintOf(m, bank),
+            hint = hintOf(m, bank, page),
             flash = if (clock() - flashAt < FLASH_MS) flash else "",
         )
     }
@@ -600,6 +639,7 @@ class VmsSurfaceTarget(
     private fun knobView(v: VmsInstrument, k: K): SurfaceView.Knob = when (k) {
         is K.Handle -> SurfaceView.Knob(k.label, valueOf(v, k.f), v.text(k.f) + if (k.f == VmsFocus.Tempo) " bpm" else "", k.steps, VmsFocus.WALK.indexOf(k.f))
         is K.Deck -> SurfaceView.Knob(k.label)
+        is K.Clip -> SurfaceView.Knob(k.label, steps.entries.lastOrNull()?.let { (s, h) -> (v.beat.value(h.voice, s, k.what) - k.least) / (k.most - k.least).toDouble() } ?: Double.NaN, steps.entries.lastOrNull()?.let { (s, h) -> clipText(v, h.voice, s, k.what) } ?: "")
         K.Voice -> SurfaceView.Knob(k.label, v.drums.voice.ordinal / (VOICES.size - 1.0), v.drums.voice.label, VOICES.size, VmsFocus.WALK.indexOf(VmsFocus.Voice))
         K.Room -> roomVolume().let { SurfaceView.Knob(k.label, if (it < 0) Double.NaN else roomBase(it), if (it < 0) "" else "${Math.round(roomBase(it) * 100)} %") }
         K.Pitch -> SurfaceView.Knob(k.label, 0.5, steps.keys.lastOrNull()?.let { noteName(v.bass.pattern.note(it)) } ?: "", 2 * BassPattern.SCALE.size)
@@ -610,8 +650,8 @@ class VmsSurfaceTarget(
         }
     }
 
-    private fun pad(text: String = "", label: String = "", color: Int, level: SurfaceView.Level, playhead: Boolean = false) =
-        SurfaceView.Pad(label = label, text = text, color = color, level = level, playhead = playhead)
+    private fun pad(text: String = "", label: String = "", color: Int, level: SurfaceView.Level, playhead: Boolean = false, glow: Double = 0.0) =
+        SurfaceView.Pad(label = label, text = text, color = color, level = level, playhead = playhead, glow = glow)
 
     private fun lit(on: Boolean) = if (on) SurfaceView.Level.BRIGHT else SurfaceView.Level.LIT
 
@@ -643,12 +683,12 @@ class VmsSurfaceTarget(
         }
     }
 
-    /** Two octaves of the bass's scale from pad 1 (the roots in the bass's colour, the rest white, held pads bright), then octave down and up. */
+    /** Two octaves of the bass's scale from pad 1 (the roots in the bass's colour, the rest white, held pads bright), then octave down and up in a colour no note has, the one that goes no further dim. */
     private fun keysView(): List<SurfaceView.Pad> = List(16) { i ->
         when {
             i < KEYS -> { val n = keyNote(i); pad(text = noteName(n), color = if (Math.floorMod(n - BassPattern.SCALE[0], 12) == 0) BASS else SurfaceView.WHITE, level = lit(i in bassHeld)) }
-            i == OCTAVE_UP -> pad(label = "pad_s_oct_up", color = SurfaceView.WHITE, level = if (octave >= 0) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
-            else -> pad(label = "pad_s_oct_down", color = SurfaceView.WHITE, level = if (octave <= MIN_OCTAVE) SurfaceView.Level.OFF else SurfaceView.Level.LIT)
+            i == OCTAVE_UP -> pad(label = "pad_s_oct_up", color = OCTAVES, level = SurfaceView.Level.LIT, glow = if (octave >= 0) SPENT else 0.0)
+            else -> pad(label = "pad_s_oct_down", color = OCTAVES, level = SurfaceView.Level.LIT, glow = if (octave <= MIN_OCTAVE) SPENT else 0.0)
         }
     }
 
@@ -674,7 +714,7 @@ class VmsSurfaceTarget(
      * line. The one that plays on a muted instrument goes on and off slowly instead.
      */
     private fun slotPad(v: VmsInstrument, m: VmsMachine, k: Int): SurfaceView.Pad {
-        val color = if (m == VmsMachine.DRUMS) DRUMS else BASS
+        val color = colorOf(m)
         val level = when (v.slotState(m, k)) {
             VmsInstrument.SLOT_PLAYING -> if (!v.machineMuted(m)) SurfaceView.Level.BRIGHT else if ((clock() / MUTED_MS) % 2 == 0L) SurfaceView.Level.LIT else SurfaceView.Level.OFF
             VmsInstrument.SLOT_FULL -> SurfaceView.Level.LIT
@@ -692,6 +732,32 @@ class VmsSurfaceTarget(
         if (!p.full) return SurfaceView.Pad(text = "${cell + 1}")
         val sounding = v.sampler.hitAgo(cell) in 0 until maxOf(FLASH_HIT_MS.toLong(), p.playMs.toLong())
         return pad(text = "${cell + 1}", label = p.name, color = SurfaceView.ACCENTS[p.shape.family.accent], level = lit(sounding || cell in sampleHeld))
+    }
+
+    /** The picked sound's 16 steps, in its creature's colour, as the drums' are; one that is not heard in this bar is dim. */
+    private fun clipsView(v: VmsInstrument): List<SurfaceView.Pad> {
+        val pad = v.padCell
+        val color = SurfaceView.ACCENTS[v.sampler.pads[pad].shape.family.accent]
+        val head = v.heardStep()
+        val p = v.beat.pattern
+        val bar = v.heardBar()
+        return List(16) { i ->
+            val s = stepOfPad(i)
+            val tier = p.tier(pad, s)
+            val level = when (tier) { 0 -> SurfaceView.Level.OFF; 3 -> SurfaceView.Level.BRIGHT; else -> SurfaceView.Level.LIT }
+            val rests = tier != 0 && bar >= 0 && !p.bars(pad, s).sounds(bar, pad * 16 + s)
+            SurfaceView.Pad(text = "${s + 1}", color = color, level = if (rests) SurfaceView.Level.LIT else level, playhead = s == head && v.clock.playing, glow = if (rests) GLOW[1] else GLOW[tier])
+        }
+    }
+
+    private fun clipText(v: VmsInstrument, pad: Int, s: Int, what: Int): String = v.beat.value(pad, s, what).let {
+        when (what) {
+            SamplerBeat.What.TIER -> "${Math.round(DrumPattern.levelOf(it) * 100 / 127.0)} %"
+            SamplerBeat.What.TUNE -> if (it > 0) "+$it" else "$it"
+            SamplerBeat.What.LENGTH -> if (it == 0) "" else "$it"
+            SamplerBeat.What.BARS -> Bars.at(it).text
+            else -> "$it"
+        }
     }
 
     /** The tape machine's keys: the bottom row, the first in the sound's own colour. */
@@ -722,17 +788,17 @@ class VmsSurfaceTarget(
         return pad("${place + 1}", color = if (level == SurfaceView.Level.OFF) 0 else color, level = level)
     }
 
-    private fun slotEmpty(v: VmsInstrument, m: VmsMachine, k: Int) = if (m == VmsMachine.DRUMS) v.drums.slots[k].empty else v.bass.slots[k].empty
+    private fun slotEmpty(v: VmsInstrument, m: VmsMachine, k: Int) = v.slotsOf(m).slotEmpty(k)
 
     /** On for the first half of every two steps left in the bar, so a queued pattern blinks in time and the blinks run out at the bar line. */
     private fun blink(v: VmsInstrument): Boolean = Math.floor(v.barLeft() * 8).toInt() % 2 == 1
 
-    private fun hintOf(m: Mode, bank: Int) = when (m) {
+    private fun hintOf(m: Mode, bank: Int, page: Int) = when (m) {
         Mode.DRUMS -> if (bank == 0) "pad_v_hint_drums" else "pad_v_hint_drum_steps"
         Mode.BASS -> if (bank == 0) "pad_v_hint_bass" else "pad_v_hint_bass_steps"
         Mode.SESSION -> if (bank == 0) "pad_v_hint_session" else "pad_v_hint_session_b"
         Mode.SONGS -> if (bank == 0) "pad_v_hint_songs" else "pad_v_hint_songs_b"
-        Mode.SAMPLER -> if (bank == 0) "pad_v_hint_sampler" else "pad_v_hint_deck"
+        Mode.SAMPLER -> if (page == 1) (if (bank == 0) "pad_v_hint_tape" else "pad_v_hint_deck") else if (bank == 0) "pad_v_hint_sampler" else "pad_v_hint_clip_steps"
     }
 
     /** The bass's key on pad [i] (0-13): degree [i] of the scale, two octaves from pad 1, [octave] down. */
@@ -742,8 +808,8 @@ class VmsSurfaceTarget(
         const val ID = "vms"
         val MODES: List<String> = Mode.values().map { it.label }
         private val VOICES = DrumEngine.VOICES
-        /** The instruments Session gives a row each, from the top row down (two more rows wait for a lead and a sampler). */
-        val ROWS: List<VmsMachine> = listOf(VmsMachine.DRUMS, VmsMachine.BASS)
+        /** The instruments Session gives a row each, from the top row down (one more row waits for a lead). */
+        val ROWS: List<VmsMachine> = listOf(VmsMachine.DRUMS, VmsMachine.BASS, VmsMachine.SAMPLER)
         /** The voices' names, string keys of the wall's own (`vms_kick` …). */
         val VOICE_LABELS: List<String> = VOICES.map { "vms_" + it.label.lowercase().replace(' ', '_') }
         /** Drums' top rows: each voice on or off, so the help, Pad Live and the web say "Mute kick", not "Kick" (`pad_v_mute_kick` …). */
@@ -752,6 +818,11 @@ class VmsSurfaceTarget(
         val DRUMS = SurfaceView.ACCENTS[1]
         val BASS = SurfaceView.ACCENTS[0]
         val JOIN = SurfaceView.ACCENTS[4]
+        val SAMPLER = SurfaceView.ACCENTS[3]
+        fun colorOf(m: VmsMachine) = when (m) { VmsMachine.DRUMS -> DRUMS; VmsMachine.BASS -> BASS; VmsMachine.SAMPLER -> SAMPLER }
+        /** The bass's octave pads: a colour none of its notes has; the light of the one that goes no further. */
+        val OCTAVES = SurfaceView.ACCENTS[4]
+        private const val SPENT = 0.06
         /** A pad being recorded onto: magenta, the nearest the six have to red. */
         val REC = SurfaceView.ACCENTS[2]
         /** The bass's keys: pads 1-14 are notes, pad 15 is octave down and pad 16 octave up (where the pad prints OCTAVE - and +). */
@@ -803,12 +874,19 @@ class VmsSurfaceTarget(
             BassParam.CUTOFF, BassParam.RESONANCE).map { bass(it) }
         private val BASS_2: List<K?> = listOf(mix(VmsMachine.BASS, MixParam.LEVEL), SWING, TEMPO, bass(BassParam.ENV_AMOUNT), bass(BassParam.WAVE), bass(BassParam.SUB),
             K.Handle(VmsFocus.bass(BassParam.OCTAVE), "vms_octave", 3), bass(BassParam.GLIDE))
-        private val MIX_1: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null)
+        private val MIX_1: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.LEVEL) }
         private val MIX_2: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
-            mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH))
+            mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH)).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.WHERE); it[3] = mix(VmsMachine.SAMPLER, MixParam.WIDTH) }
+        /** The sampler's beat: its volume where every volume is, the picked sound's level and tune where a drum voice's are, its place in the room, the tempo and the swing. */
+        private val SAMPLER_1: List<K?> = listOf(mix(VmsMachine.SAMPLER, MixParam.LEVEL), K.Deck(SamplerEngine.Edit.LEVEL, SamplerEngine.Edit.UNIT, "vms_level"), K.Deck(SamplerEngine.Edit.TUNE, 4800, "vms_tune", 100), null,
+            mix(VmsMachine.SAMPLER, MixParam.WHERE), mix(VmsMachine.SAMPLER, MixParam.WIDTH), TEMPO, SWING)
+        /** What K2 to K6 are while a step of the sampler is held. */
+        private val CLIP: List<K> = listOf(K.Clip(SamplerBeat.What.TIER, 1, 3, 10, "pad_v_loudness"), K.Clip(SamplerBeat.What.TUNE, -SamplePattern.TUNE_MOST, SamplePattern.TUNE_MOST, 5, "pad_v_pitch"),
+            K.Clip(SamplerBeat.What.ROLL, 1, SamplePattern.ROLL_MOST, 12, "pad_v_roll"), K.Clip(SamplerBeat.What.BARS, 0, Bars.values().size - 1, 9, "pad_v_bars"),
+            K.Clip(SamplerBeat.What.LENGTH, 0, SamplePattern.STEPS, 6, "pad_v_length"))
 
-        /** The tape machine (the sampler's second pad bank), in both of the knobs' banks: volume, tone; start, end; each of them fine; the tape wound by hand; the pad's own loudness. */
-        private val DECK: List<K?> = listOf(K.Room, K.Deck(SamplerEngine.Edit.TUNE, 4800, "pad_v_tone", 100),
+        /** The tape machine (the knobs' second bank): the sampler's volume, the tape's speed; start, end; each of them fine; the tape wound by hand; the pad's own loudness. */
+        private val DECK: List<K?> = listOf(mix(VmsMachine.SAMPLER, MixParam.LEVEL), K.Deck(SamplerEngine.Edit.TUNE, 4800, "pad_v_tone", 100),
             K.Deck(SamplerEngine.Edit.START, SamplerEngine.Edit.UNIT, "pad_v_start"), K.Deck(SamplerEngine.Edit.END, SamplerEngine.Edit.UNIT, "pad_v_end"),
             K.Deck(SamplerEngine.Edit.START_FINE, SamplerEngine.Edit.UNIT / 25, "pad_v_start_fine"), K.Deck(SamplerEngine.Edit.END_FINE, SamplerEngine.Edit.UNIT / 25, "pad_v_end_fine"),
             K.Deck(SamplerEngine.Edit.WIND, SamplerEngine.Edit.UNIT * 3 / 2, "pad_v_wind"), K.Deck(SamplerEngine.Edit.LEVEL, SamplerEngine.Edit.UNIT, "pad_v_pad_level"))
@@ -821,7 +899,8 @@ class VmsSurfaceTarget(
         private fun table(m: Mode, page: Int): List<K?> = when (m) {
             Mode.DRUMS -> if (page == 0) DRUMS_1 else DRUMS_2
             Mode.BASS -> if (page == 0) BASS_1 else BASS_2
-            Mode.SESSION, Mode.SONGS, Mode.SAMPLER -> if (page == 0) MIX_1 else MIX_2
+            Mode.SAMPLER -> if (page == 0) SAMPLER_1 else DECK
+            Mode.SESSION, Mode.SONGS -> if (page == 0) MIX_1 else MIX_2
         }
 
         /**

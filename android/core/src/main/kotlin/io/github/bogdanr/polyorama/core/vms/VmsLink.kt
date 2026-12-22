@@ -384,9 +384,9 @@ class VmsLink(
          * 3: slots, swing, velocity, undo (SMC-PAD plan PD3; [VmsInstrument.STATE_VERSION] 2). 4: the rank byte is the
          * [claim]. 5: a step is written with one press, as hard as it was struck (pad layout plan VP5;
          * [VmsInstrument.STATE_VERSION] 3).
-         * 6: the sampler ([VmsInstrument.STATE_VERSION] 4).
+         * 6: the sampler ([VmsInstrument.STATE_VERSION] 4). 7: the sampler's patterns, its place in the mix and its tape ([VmsInstrument.STATE_VERSION] 5).
          */
-        private const val VERSION = 6
+        private const val VERSION = 7
         private const val HELLO = 1
         private const val ACTIONS = 2
         private const val STATE = 3

@@ -18,7 +18,7 @@ class SheetsTest {
         assertEquals(listOf("pad_v_drums" to 0, "pad_v_drums" to 1, "pad_v_bass" to 0, "pad_v_bass" to 1, "pad_v_session" to 0, "pad_v_session" to 1,
             "pad_v_songs" to 0, "pad_v_songs" to 1, "pad_v_sampler" to 0, "pad_v_sampler" to 1), all["vms"]!!.map { it["mode"] to it["bank"] })
         assertEquals(listOf("pad_v_hint_drums", "pad_v_hint_drum_steps", "pad_v_hint_bass", "pad_v_hint_bass_steps", "pad_v_hint_session", "pad_v_hint_session_b",
-            "pad_v_hint_songs", "pad_v_hint_songs_b", "pad_v_hint_sampler", "pad_v_hint_deck"), all["vms"]!!.map { it["hint"] })
+            "pad_v_hint_songs", "pad_v_hint_songs_b", "pad_v_hint_sampler", "pad_v_hint_clip_steps"), all["vms"]!!.map { it["hint"] })
         assertEquals(listOf("", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2", "", "pad_help_bank_2"), all["vms"]!!.map { it["bank_name"] })
         // the synth: Keys has a function layer and Session four more patterns after PAD BANK
         assertEquals(listOf("pad_s_drums" to 0, "pad_s_keys" to 0, "pad_s_keys" to 1, "pad_s_session" to 0, "pad_s_session" to 1, "pad_s_mix" to 0),
@@ -55,11 +55,15 @@ class SheetsTest {
         val (b1, b2) = knobs("pad_v_bass", 0)
         assertEquals(listOf("pad_v_volume", "vms_drive", "vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance"), b1)
         assertEquals(listOf("", "vms_swing", "vms_tempo", "vms_env_amount", "vms_wave", "vms_sub", "vms_octave", "vms_glide"), b2)
-        // Session, the mixer: the bass's channel on knobs 5 and 6, the drums' on 7 (where a sound is placed needs a room with speakers)
+        // Session, the mixer: the sampler's channel on knob 3, the bass's on 5 and 6, the drums' on 7 (where a sound is placed needs a room with speakers)
         val (s1, s2) = knobs("pad_v_session", 0)
-        assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), s1)
+        assertEquals(listOf("", "", "pad_v_volume", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), s1)
         assertEquals(List(8) { "" }, s2)
         assertEquals(s1 to s2, knobs("pad_v_songs", 0))
+        // the sampler: the beat's knobs, and after KNOB BANK the tape machine's
+        val (p1, p2) = knobs("pad_v_sampler", 0)
+        assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "", "", "", "vms_tempo", "vms_swing"), p1)
+        assertEquals("", p2[0], "the volume stays where it is"); assertTrue(p2.drop(1).any { it.isNotEmpty() }, p2.toString())
     }
 
     /**

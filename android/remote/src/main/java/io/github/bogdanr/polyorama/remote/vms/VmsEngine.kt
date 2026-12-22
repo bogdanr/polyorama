@@ -47,6 +47,7 @@ class VmsEngine(ctx: Context) {
         private set
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val file = java.io.File(java.io.File(ctx.filesDir, "vms"), "session.json")
+    private val samples = java.io.File(ctx.filesDir, "sampler")
     private var loaded = false
     private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vms-save").apply { isDaemon = true } }
     private val autosave = VmsAutosave({ text -> saver.execute { save(text) } })
@@ -85,6 +86,8 @@ class VmsEngine(ctx: Context) {
         val old = vms
         vms = VmsInstrument(port).also {
             it.adopt(old); it.init()
+            // (the phone's own sampler: what was recorded with it. Following the walls it shows theirs)
+            if (it.sampler.store == null) try { it.sampler.open(io.github.bogdanr.polyorama.core.sampler.SamplerStore(samples)) } catch (e: Exception) { android.util.Log.w("vms", "sampler: ${e.message}") }
             if (!loaded) { loaded = true; try { if (file.isFile) VmsSession.load(it, file.readText()) } catch (e: Exception) { android.util.Log.w("vms", "session: ${e.message}") }; autosave.loaded(it) }
         }
         running = true

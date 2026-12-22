@@ -65,14 +65,14 @@ class BassMoment(
  * A held note pressed harder ([pressure], a pad's aftertouch) opens the filter above its Cutoff for as long; with
  * Record on that is kept as a movement of Cutoff, as if its handle had been moved there.
  */
-class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsClock()) {
+class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsClock()) : VmsSlots {
     val settings = BassSettings()
     /** The machine's patterns (as the drums': [DrumEngine.slots]); the first is the house line, the rest are empty. */
     val slots = Array(DrumEngine.SLOTS) { if (it == 0) BassPattern.house() else BassPattern() }
     /** The slot that plays; the slot that takes over at the next bar (-1 = none). */
-    @Volatile var slot = 0
+    @Volatile override var slot = 0
         private set
-    @Volatile var queued = -1
+    @Volatile override var queued = -1
         private set
     /** The pattern that plays, and that every edit goes to. */
     val pattern: BassPattern get() = slots[slot]
@@ -313,15 +313,16 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
 
     // ---- slots (as the drums': DrumEngine.pick) ------------------------------------------------
 
-    fun pick(k: Int) {
+    override fun slotEmpty(k: Int) = slots[k].empty
+    override fun pick(k: Int) {
         if (k !in slots.indices) return
         synchronized(lock) { if (!clock.playing) { slot = k; queued = -1 } else queued = if (k == slot) -1 else k }
     }
-    fun copySlot(from: Int, to: Int) { synchronized(lock) { if (from in slots.indices && to in slots.indices && from != to) slots[to].copyFrom(slots[from]) } }
-    fun clearSlot(k: Int) { synchronized(lock) { slots.getOrNull(k)?.let { it.clearNotes(); for (p in PARAMS) it.clearMotion(p) } } }
-    fun firstEmpty(): Int { for (d in 1 until slots.size) { val k = (slot + d) % slots.size; if (slots[k].empty) return k }; return -1 }
+    override fun copySlot(from: Int, to: Int) { synchronized(lock) { if (from in slots.indices && to in slots.indices && from != to) slots[to].copyFrom(slots[from]) } }
+    override fun clearSlot(k: Int) { synchronized(lock) { slots.getOrNull(k)?.let { it.clearNotes(); for (p in PARAMS) it.clearMotion(p) } } }
+    override fun firstEmpty(): Int { for (d in 1 until slots.size) { val k = (slot + d) % slots.size; if (slots[k].empty) return k }; return -1 }
     /** Puts the playing and the queued slot back as they were (a press that picked one turned out to be held). */
-    fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
+    override fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
     private fun turn() { val q = queued; if (q >= 0) { slot = q; queued = -1 } }
 
     // ---- the pattern -------------------------------------------------------------------------

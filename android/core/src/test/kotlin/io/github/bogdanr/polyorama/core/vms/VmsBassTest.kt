@@ -47,10 +47,10 @@ class VmsBassTest {
             override val sampleRate = 48000
         }
         val v = VmsInstrument(port).also { it.init() }
-        assertEquals("y4V4Zy5V4Zy7V4Z", port.sent.last { it.contains("V") && !it.contains("x0") && !it.contains("iV") }, "after the buses are set up, each is given the instrument's volume")
-        assertTrue(port.sent.indexOf("y4V4Zy5V4Zy7V4Z") > port.sent.indexOf(BassVoice.FX_INIT))
+        assertEquals("y4V4Zy5V4Zy7V4Zy6V4Z", port.sent.last { it.contains("V") && !it.contains("x0") && !it.contains("iV") }, "after the buses are set up, each is given the instrument's volume")
+        assertTrue(port.sent.indexOf("y4V4Zy5V4Zy7V4Zy6V4Z") > port.sent.indexOf(BassVoice.FX_INIT))
         v.leave()
-        assertEquals("y4V1Zy5V1Zy7V1Z", port.sent.last(), "leaving, the buses are the engine's own again")
+        assertEquals("y4V1Zy5V1Zy7V1Zy6V1Z", port.sent.last(), "leaving, the buses are the engine's own again")
     }
 
     @Test fun numbersNeverUseAnExponent() {

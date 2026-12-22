@@ -213,10 +213,10 @@ class VmsFrameTest {
         val q = instrument(VmsView.PATTERN, 5.2, focus = VmsFocus.Slot)
         q.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 1); q.copySlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 0, 5)
         q.pickSlot(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS, 5)
-        q.set(VmsFocus.Slot, 1 / 15.0)
+        q.set(VmsFocus.Slot, 1 / 23.0)
         frame(q, "wall-slots-queued", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
         val b = instrument(VmsView.LINE, 3.0, focus = VmsFocus.Slot)
-        b.set(VmsFocus.Slot, 12 / 15.0)
+        b.set(VmsFocus.Slot, 12 / 23.0)
         frame(b, "wall-slots-bass-empty", 1280f, 720f, 118f, VmsMetrics.WALL, 1f)
         val u = instrument(VmsView.PATTERN, -1.0, focus = VmsFocus.Slot)
         frame(u, "wall-slots-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f)
@@ -227,7 +227,7 @@ class VmsFrameTest {
     /** The wall's English words for the surface's string keys, from the agent's own table. */
     private val strings: Map<String, String> by lazy {
         Regex("<string name=\"([^\"]+)\">([^<]*)</string>").findAll(File("../agent/src/main/res/values/strings.xml").readText())
-            .associate { it.groupValues[1] to it.groupValues[2].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("\\'", "'") }
+            .associate { it.groupValues[1] to it.groupValues[2].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("\\'", "'").replace("\\u00AD", "\u00AD") }
     }
 
     /**
@@ -309,6 +309,39 @@ class VmsFrameTest {
         frame(v, "wall-pad-sheet-songs", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view(), least = 40)
     }
 
+    /** The sampler on the pad: its four sheets (two banks of pads by two of knobs), and a step held, whose five knobs the strip names. */
+    @Test fun theSamplerOnThePad() {
+        val profile = ControllerProfile.parse(File("../agent/src/main/assets/midi/smc-pad.json").readText())
+        var now = 100_000L
+        val v = sampler(VmsView.PADS, 6.3)
+        val target = VmsSurfaceTarget({ v }, { 5 }) { now }
+        val s = Surface(profile) { now }.also { it.target = target }
+        val hud = VmsPadHud().apply { strings = { k -> this@VmsFrameTest.strings[k] ?: k } }
+        fun look(ms: Long = 0) { now += ms; hud.update(s.view(), now) }
+        repeat(4) { val c = profile.role("next")!!.num(0); s.input(MidiMsg(0xB0, c, 127)); s.input(MidiMsg(0xB0, c, 0)) }
+        look()
+        assertEquals("pad_v_sampler", s.view()!!.mode)
+        fun hit(i: Int, bank: Int) = s.input(MidiMsg(0x99, 36 + 16 * bank + i, 100))
+        fun lift(i: Int, bank: Int) = s.input(MidiMsg(0x89, 36 + 16 * bank + i, 0))
+        for (knobs in 0..1) for (bank in 0..1) {
+            s.input(MidiMsg(0xB0, if (knobs == 0) 30 else 38, 40)); look(30)
+            hit(12, bank); look(30); lift(12, bank); look(3000)
+            assertEquals(bank, s.bank); assertEquals(knobs, s.view()!!.knobBank)
+            frame(v, "wall-sampler-strip-$knobs$bank", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+            s.toggleHelp(); look(30)
+            var pic: VmsPicture? = null
+            frame(v, "wall-sampler-sheet-$knobs$bank", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view()) { pic = it }
+            assertEquals(null, pic!!.labels.firstOrNull { it.text.contains("pad_v_") }?.text, "every word is in the wall's language")
+            s.toggleHelp(); look(3000)
+        }
+        s.input(MidiMsg(0xB0, 30, 41)); look(3000)
+        hit(12, 0); look(20); lift(12, 0); hit(0, 1); look(3000)
+        frame(v, "wall-sampler-step-held", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+        frame(v, "wall-sampler-step-held-upright", 720f, 1280f, 182f, VmsMetrics.WALL, 1f, hud, s.view())
+        for (x in 40..60) { s.input(MidiMsg(0xB0, 33, x)) }; look(30)
+        frame(v, "wall-sampler-step-knob", 1280f, 720f, 118f, VmsMetrics.WALL, 1f, hud, s.view())
+    }
+
     /**
      * A lesson in VMS-1's picture (SMC-PAD plan PD8): its band above the pad's strip, the line, the step dots, the
      * skip hint on the first step; the ring on the pads to hit (in the strip's mirror) or on the rail's station.
@@ -361,6 +394,12 @@ class VmsFrameTest {
         val d = instrument(VmsView.PATTERN, 4.4, focus = VmsFocus.Swing)
         d.swing(0.66)
         frame(d, "phone-drums-swing", 393f, 600f, 0f, VmsMetrics.PHONE, 2.75f)
+        for (view in listOf(VmsView.PADS, VmsView.CLIPS)) {
+            frame(sampler(view, 6.3), "phone-sampler-${view.name.lowercase()}", 393f, 520f, 0f, VmsMetrics.PHONE, 2.75f)
+            frame(sampler(view, 6.3), "phone-sampler-${view.name.lowercase()}-wide", 800f, 200f, 0f, VmsMetrics.PHONE, 2.75f)
+        }
+        picture(sampler(VmsView.MIX, 6.3), "phone-sampler-mix", 393f, 520f, 0f, VmsMetrics.PHONE, 2.75f, least = 20)
+        picture(sampler(VmsView.MIX, 6.3), "phone-sampler-mix-wide", 800f, 200f, 0f, VmsMetrics.PHONE, 2.75f, least = 20)
     }
 
     @Test fun theBassPatternOnAPhone() {
@@ -500,20 +539,58 @@ class VmsFrameTest {
         val s = instrument(VmsView.MIX, 6.3, focus = mixOf("BASS", "LEVEL"))
         s.copySlot(drums, 0, 1); s.copySlot(drums, 0, 2); s.copySlot(bassM, 0, 1); s.pickSlot(drums, 2)
         val white = wall(s, "room-front-session", VmsRole.FRONT, pad = "session", strict = true)
-        assertTrue(white.labels.any { it.text == "Cutoff" } && white.labels.count { it.text == "Volume" } == 2, "the knobs' first bank: each row's Volume, and the bass's Cutoff")
+        assertTrue(white.labels.any { it.text == "Cutoff" } && white.labels.count { it.text == "Volume" } == 3, "the knobs' first bank: each row's Volume, and the bass's Cutoff")
         val amber = wall(s, "room-front-session-knobs-2", VmsRole.FRONT, pad = "session", page = 1, strict = true)
-        assertTrue(amber.labels.count { it.text == "Where" } == 2 && amber.labels.count { it.text == "How wide" } == 2, "the knobs' second bank")
+        assertTrue(amber.labels.count { it.text == "Where" } == 3 && amber.labels.count { it.text == "How wide" } == 3, "the knobs' second bank")
         val desk = wall(s, "room-mixer", VmsRole.MIXER, pad = "session", strict = true)
-        assertTrue(desk.labels.count { it.text == "Mute" } == 2 && desk.labels.any { it.text == "Master" })
+        assertTrue(desk.labels.count { it.text == "Mute" } == 3 && desk.labels.any { it.text == "Master" })
         s.muteMachine(bassM); s.set(mixOf("DRUMS", "LEVEL"), 0.8)
         wall(s, "room-mixer-muted-pushed", VmsRole.MIXER, pad = "session", page = 1, strict = true)
         wall(instrument(VmsView.PATTERN, 6.3), "room-mixer-no-pad", VmsRole.MIXER, strict = true)
+        // the sampler: its creatures, its pattern, its tape, one sound as large as the wall
+        val k = sampler(VmsView.CLIPS, 6.3)
+        val pads = wall(k, "room-front-clips", VmsRole.FRONT, strict = true)
+        assertEquals(5, pads.clips.rows.size, "a row for each sound that is struck, no more")
+        wall(k, "room-born-sampler", VmsRole.BORN, strict = true)
+        wall(k, "room-shaped-sampler", VmsRole.SHAPED)
+        wall(sampler(VmsView.PADS, 4.2), "room-front-pads", VmsRole.FRONT)
+        wall(k, "room-mixer-three", VmsRole.MIXER, frames = 60)
+        val full = sampler(VmsView.CLIPS, 1.2); for (p in 0 until 16) full.beat.pattern.set(p, p, 2)
+        wall(full, "room-front-clips-full", VmsRole.FRONT, strict = true)
+        val one = sampler(VmsView.CLIPS, -1.0); one.beat.pattern.clear(); one.beat.pattern.set(1, 0, 3); one.sampleHit(1, 90); one.focus(VmsFocus.Clips)
+        wall(one, "room-front-clips-one", VmsRole.FRONT, strict = true)
         // the sand, after ten seconds of the beat
+        System.getenv("VMS_SAND_SEQ")?.let { for (k in 0 until 12) wall(sampler(VmsView.PATTERN, 0.0), "seq-%02d".format(k), VmsRole.valueOf(it), frames = 122 + k * 2, least = 1000) }
         for ((role, name) in listOf(VmsRole.HEARD_DRUMS to "drums", VmsRole.HEARD_BASS to "bass", VmsRole.HEARD to "all")) {
-            val g = instrument(VmsView.PATTERN, 2.0)
+            val g = sampler(VmsView.PATTERN, 2.0)
             val pic = wall(g, "room-sand-$name", role, frames = 300, least = 1000)
             assertTrue(pic.labels.isEmpty(), "the sand has no words")
         }
+    }
+
+    /** An instrument with six sounds on its sampler, a drop, a crown, a tick, voices, and a beat for five of them that uses all a step can keep. */
+    private fun sampler(view: VmsView, pos: Double): VmsInstrument {
+        val v = instrument(view, -1.0)
+        val rate = 48000
+        fun put(pad: Int, seconds: Double, f: (Double) -> Double) {
+            val shape = io.github.bogdanr.polyorama.core.sampler.SoundShape.of(FloatArray((rate * seconds).toInt()) { f(it / rate.toDouble()).toFloat() }, rate)
+            val pd = v.sampler.pads[pad]; pd.javaClass.getDeclaredField("shape").also { it.isAccessible = true }.set(pd, shape)
+        }
+        val r = java.util.Random(4)
+        put(0, 0.45) { t -> Math.exp(-t * 9) * Math.sin(2 * Math.PI * 60 * t) }
+        put(1, 0.3) { t -> Math.exp(-t * 16) * (r.nextDouble() * 2 - 1) * 0.8 }
+        put(2, 0.08) { t -> Math.exp(-t * 60) * (r.nextDouble() - 0.5) }
+        put(5, 1.1) { t -> (0.3 + 0.7 * Math.abs(Math.sin(t * 9))) * Math.sin(2 * Math.PI * 320 * t) }
+        put(9, 1.8) { t -> Math.sin(Math.PI * t / 1.8) * Math.sin(2 * Math.PI * 150 * t) }
+        put(14, 0.6) { t -> Math.exp(-t * 4) * Math.sin(2 * Math.PI * 900 * t) }
+        val p = v.beat.pattern
+        for (s in listOf(0, 4, 8, 12)) p.set(0, s, 3)
+        p.set(1, 4, 2); p.set(1, 12, 3); p.set(1, 15, 1, roll = 3, bars = io.github.bogdanr.polyorama.core.vms.Bars.SECOND_OF_2)
+        for (s in 0 until 16 step 2) p.set(2, s, if (s % 4 == 2) 2 else 1, bars = if (s == 14) io.github.bogdanr.polyorama.core.vms.Bars.SOMETIMES else io.github.bogdanr.polyorama.core.vms.Bars.ALWAYS)
+        p.set(5, 2, 2); p.set(5, 10, 2, tune = 7, length = 2, bars = io.github.bogdanr.polyorama.core.vms.Bars.FOURTH_OF_4)
+        p.set(9, 0, 1); p.set(9, 8, 2, tune = -5)
+        if (pos >= 0) { v.play(true); pass(v, 40 + Math.round(pos * 125)) }
+        return v
     }
 
     /** The colour a picture wrote the word [text] in; fails when it did not write it. */
@@ -660,18 +737,18 @@ class VmsFrameTest {
         fun mixHandles(pic: VmsPicture) = pic.handles.count { it.focus is VmsFocus.Mix }
         // no loudspeakers to place a sound with (or one): the channels alone, each with its volume knob
         val plain = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "LEVEL"))
-        assertEquals(2, mixHandles(wall(plain, "wall-mix-no-room", null)))
-        assertEquals(2, mixHandles(wall(plain, "wall-mix-one-speaker", room(0f), upright = true)), "one loudspeaker places nothing")
+        assertEquals(3, mixHandles(wall(plain, "wall-mix-no-room", null)))
+        assertEquals(3, mixHandles(wall(plain, "wall-mix-one-speaker", room(0f), upright = true)), "one loudspeaker places nothing")
         // a pair: Where for each machine, a line from the left loudspeaker to the right one, no How wide
         val pair = instrument(VmsView.MIX, 6.1, focus = mixOf("BASS", "WHERE"))
         pair.set(mixOf("DRUMS", "WHERE"), 0.5 - 20 / 360.0); pair.set(mixOf("BASS", "WHERE"), 0.5 + 25 / 360.0)
         val two = wall(pair, "wall-mix-two-speakers", room(-30f, 30f))
-        assertEquals(4, mixHandles(two))
+        assertEquals(6, mixHandles(two))
         assertTrue(two.labels.any { it.text == "Where" } && two.labels.any { it.text == "right" }, "the cursor's handle says where the bass sounds, in words: ${two.labels.map { it.text }}")
         // five around: the circle, each machine's arc as wide as it sounds
         val round = instrument(VmsView.MIX, 6.1, focus = mixOf("DRUMS", "WIDTH"))
         round.set(mixOf("DRUMS", "WHERE"), 0.5 - 40 / 360.0); round.set(mixOf("DRUMS", "WIDTH"), 0.25); round.set(mixOf("BASS", "WIDTH"), 0.8)
-        assertEquals(6, mixHandles(wall(round, "wall-mix-five-speakers", five)))
+        assertEquals(9, mixHandles(wall(round, "wall-mix-five-speakers", five)))
         // both where a new song puts them: in front, fairly wide, one arc inside the other
         wall(instrument(VmsView.MIX, -1.0), "wall-mix-new-song", five)
         // the drums pushed: the bass is turned down by as much, and wears the drums' amber on the end of its bar

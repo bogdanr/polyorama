@@ -144,7 +144,7 @@ class VmsSlotsTest {
         v.focus(VmsFocus.Transport)
         v.key(Key.LEFT, 0)
         assertEquals(VmsFocus.Slot, v.focus); assertEquals(VmsInstrument.SLOT_CELLS - 1, v.slotCell, "the slots stand left of Play")
-        repeat(11) { v.key(Key.LEFT, 0) }
+        repeat(VmsInstrument.SLOT_CELLS - 5) { v.key(Key.LEFT, 0) }
         assertEquals(4, v.slotCell)
         v.key(Key.OK, 0)
         assertEquals(4, v.drums.slot); assertFalse(v.drums.slots[4].empty)

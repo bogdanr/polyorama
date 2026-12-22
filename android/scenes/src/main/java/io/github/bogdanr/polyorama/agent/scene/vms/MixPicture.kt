@@ -43,7 +43,7 @@ class VmsRoom(val speakers: List<Float>)
 class MixPicture(private val c: VmsCanvas) {
     private val m get() = c.m
 
-    private fun colorOf(mc: VmsMachine) = Design.accent(if (mc == VmsMachine.DRUMS) 1 else 0)
+    private fun colorOf(mc: VmsMachine) = RoomKit.colorOf(mc)
 
     fun draw(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, room: VmsRoom?, w: Float, h: Float) {
         val u = m.stroke
@@ -55,7 +55,7 @@ class MixPicture(private val c: VmsCanvas) {
         val top = m.text * 0.5f
         val gap = m.text * 0.9f
         val nameX = m.pad
-        val levelX = nameX + m.text * 5.9f
+        val levelX = nameX + m.text * 6.7f
         // where a channel's things stand: the level's column (the bar over the knob's track), and Where and How wide
         val chH: Float; val chEnd: Float; val levelEnd: Float
         val barDy: Float; val knobDy: Float
@@ -147,6 +147,7 @@ class MixPicture(private val c: VmsCanvas) {
             for (v in DrumEngine.VOICES) { val a = vms.hitAgo(v); if (a in 0 until ago) ago = a }
             return (1f - ago / PULSE_MS).coerceIn(0f, 1f)
         }
+        if (mc == VmsMachine.SAMPLER) return RoomKit.level(vms, now, mc)
         // (the moment knows the note that is heard while the taps watch the bass; else the engine's own word for it)
         val b = now.bass
         val on = if (b.sinceOnMs >= 0) b.heldMs < 0 else vms.bass.sounding

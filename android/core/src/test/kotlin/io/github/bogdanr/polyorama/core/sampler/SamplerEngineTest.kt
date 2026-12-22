@@ -59,13 +59,13 @@ class SamplerEngineTest {
     @Test fun aPadPlaysWhatIsPutOnIt() {
         val port = Port(); val e = SamplerEngine(port); val s = SamplerStore(dir())
         e.open(s); e.init()
-        assertTrue(port.wires.any { it == "y8V4.000Z" })
+        assertTrue(port.wires.any { it == "y6V4.000Z" })
         e.put(3, s.put(kick(), 1, rate), "boom")
         assertTrue(e.settle())
         val p = e.pads[3]
         assertEquals(Family.BOOM, p.shape.family); assertEquals(0.5f, p.shape.seconds, 0.01f)
         val preset = port.loaded.keys.single()
-        assertTrue("i83iv1y8if8uv0w7p${preset}ww4a1,,1,1A0,1,0,1,15,0f440,0Z" in port.wires, port.wires.toString())
+        assertTrue("i83iv1y6if8uv0w7p${preset}ww4a1,,1,1A0,1,0,1,15,0f440,0Z" in port.wires, port.wires.toString())
         assertTrue("load $preset loop -1" in port.wires)
         var mark = port.wires.size
         e.hit(3, 127); e.off(3)                                   // a sound that plays once is not cut by letting go
@@ -109,7 +109,7 @@ class SamplerEngineTest {
         // an engine that starts again has forgotten the samples: they are loaded again, the voices made again
         val mark = port2.wires.size
         e2.init(); assertTrue(e2.settle())
-        assertEquals(2, port2.since(mark).count { it.startsWith("load ") }); assertEquals(2, port2.since(mark).count { "iv1y8" in it })
+        assertEquals(2, port2.since(mark).count { it.startsWith("load ") }); assertEquals(2, port2.since(mark).count { "iv1y6" in it })
         // cleared and swapped
         e2.swap(1, 2); e2.clear(14); assertTrue(e2.settle())
         assertEquals("kick one", e2.pads[2].name); assertFalse(e2.pads[1].full); assertFalse(e2.pads[14].full)
@@ -282,7 +282,10 @@ class SamplerDoorAndRecTest {
         v.show(io.github.bogdanr.polyorama.core.vms.VmsView.MIX); v.focus(io.github.bogdanr.polyorama.core.vms.VmsFocus.Transport)
         repeat(6) { v.key(io.github.bogdanr.polyorama.core.remote.Key.LEFT, 0) }; kotlin.test.assertEquals(0, v.padCell % 4)
         repeat(6) { v.key(io.github.bogdanr.polyorama.core.remote.Key.RIGHT, 0) }; kotlin.test.assertEquals(3, v.padCell % 4)
-        kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsView.PADS, v.view); kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsFocus.Pads, v.focus)
+        // (past the pads is their pattern: the sampler alone has its beat too)
+        kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsView.CLIPS, v.view); kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsFocus.Clips, v.focus)
+        repeat(40) { v.key(io.github.bogdanr.polyorama.core.remote.Key.RIGHT, 0) }; kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsView.CLIPS, v.view)
+        kotlin.test.assertEquals(0.0, v.gain(io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS)); kotlin.test.assertEquals(1.0, v.gain(io.github.bogdanr.polyorama.core.vms.VmsMachine.SAMPLER))
         val t = io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget({ v }, clock = { 0L })
         t.attached(0, 0, 0); t.modeChanged(0)                    // the pad says Drums: its pads are the sampler's all the same
         kotlin.test.assertEquals(io.github.bogdanr.polyorama.core.vms.VmsView.PADS, v.view)
@@ -330,27 +333,28 @@ class SamplerDoorAndRecTest {
         t.attached(mode, 0, 0); t.modeChanged(mode)
         t.pad(mode, 0, 0, 100, true); t.pad(mode, 0, 0, 0, false)             // pad 1 = the page's place 12: the cursor's now
         kotlin.test.assertFalse(host.deckOpen)
-        t.bankChanged(mode, 1)                                                 // PAD BANK: the tape machine
+        t.pageChanged(mode, 1)                                                 // KNOB BANK: the tape machine
         kotlin.test.assertTrue(host.deckOpen, "the heard device does not know the machine is open")
         val pad = host.sampler.pads[12]
-        t.knob(mode, 0, 2, 32.0)                                               // K3: the start, a quarter in
+        t.knob(mode, 1, 2, 32.0)                                               // K3: the start, a quarter in
         kotlin.test.assertEquals(0.25f, pad.cut.start, 0.01f)
-        t.knob(mode, 0, 3, -64.0)                                              // K4: the end, back to the middle
+        t.knob(mode, 1, 3, -64.0)                                              // K4: the end, back to the middle
         kotlin.test.assertEquals(0.5f, pad.cut.end, 0.01f)
-        t.knob(mode, 0, 2, 114.0)                                               // the start never passes the end
+        t.knob(mode, 1, 2, 114.0)                                               // the start never passes the end
         kotlin.test.assertTrue(pad.cut.start < pad.cut.end, "${pad.cut}")
-        t.knob(mode, 0, 4, -32.0)                                              // K5: fine, a 25th of the way
+        t.knob(mode, 1, 4, -32.0)                                              // K5: fine, a 25th of the way
         kotlin.test.assertEquals(pad.cut.end - SamplerEngine.LEAST - 0.01f, pad.cut.start, 0.002f)
-        t.knob(mode, 0, 1, 2.0); kotlin.test.assertEquals(0f, pad.tune)      // K2: the tone moves by whole semitones
-        t.knob(mode, 0, 1, 2.0); kotlin.test.assertEquals(1f, pad.tune)
+        t.knob(mode, 1, 1, 2.0); kotlin.test.assertEquals(0f, pad.tune)      // K2: the tone moves by whole semitones
+        t.knob(mode, 1, 1, 2.0); kotlin.test.assertEquals(1f, pad.tune)
+        t.bankChanged(mode, 1); kotlin.test.assertTrue(host.deckOpen)          // PAD BANK: the pads are the machine's keys
         t.pad(mode, 1, 1, 100, true); t.pad(mode, 1, 1, 0, false); kotlin.test.assertTrue(pad.cut.reverse)
         t.pad(mode, 1, 2, 100, true); t.pad(mode, 1, 2, 0, false); kotlin.test.assertEquals(PadMode.HELD, pad.cut.mode)
         // a pad controller's knob that stands at its end still turns the machine's, both ways
-        kotlin.test.assertTrue(t.knobSteps(mode, 0, 3) > 1); kotlin.test.assertEquals(1, t.knobStepUnits(mode, 0, 3))
-        val was = pad.cut.end; t.knob(mode, 0, 3, 1.0); kotlin.test.assertTrue(pad.cut.end > was); t.knob(mode, 0, 3, -1.0); kotlin.test.assertEquals(was, pad.cut.end, 0.0005f)
+        kotlin.test.assertTrue(t.knobSteps(mode, 1, 3) > 1); kotlin.test.assertEquals(1, t.knobStepUnits(mode, 1, 3))
+        val was = pad.cut.end; t.knob(mode, 1, 3, 1.0); kotlin.test.assertTrue(pad.cut.end > was); t.knob(mode, 1, 3, -1.0); kotlin.test.assertEquals(was, pad.cut.end, 0.0005f)
         // what the machine shows: the mark in the hand is under the head
         host.sampler.deck(12); kotlin.test.assertTrue(host.sampler.settle())
-        t.knob(mode, 0, 3, 13.0)
+        t.knob(mode, 1, 3, 13.0)
         val shown = DeckState(); val o = host.sampler.deckState(shown)
         kotlin.test.assertNotNull(o); kotlin.test.assertEquals(1f, o.seconds, 0.01f)
         kotlin.test.assertEquals(2, shown.held); kotlin.test.assertEquals(pad.cut.end, shown.head, 0.001f)
@@ -359,15 +363,15 @@ class SamplerDoorAndRecTest {
         kotlin.test.assertEquals(Cut(), pad.cut); kotlin.test.assertEquals(0f, pad.tune)
         kotlin.test.assertNotNull(pad.take, "the take itself is never touched")
         // K7 winds the tape under the head; pad 5 and pad 6 cut where the head is
-        t.knob(mode, 0, 6, 17.0)                                               // a fifth of the take (the knob's whole way is a take and a half)
+        t.knob(mode, 1, 6, 17.0)                                               // a fifth of the take (the knob's whole way is a take and a half)
         kotlin.test.assertNotNull(host.sampler.deckState(shown)); kotlin.test.assertEquals(0, shown.held)
         t.pad(mode, 1, 4, 100, true); t.pad(mode, 1, 4, 0, false)
         kotlin.test.assertEquals(0.2f, pad.cut.start, 0.01f)
-        t.knob(mode, 0, 6, 42.0); t.pad(mode, 1, 5, 100, true); t.pad(mode, 1, 5, 0, false)
+        t.knob(mode, 1, 6, 42.0); t.pad(mode, 1, 5, 100, true); t.pad(mode, 1, 5, 0, false)
         kotlin.test.assertEquals(0.7f, pad.cut.end, 0.01f)
         // from the knob's middle, its way up reaches the take's end
-        t.pad(mode, 1, 3, 100, true); t.pad(mode, 1, 3, 0, false); t.knob(mode, 0, 6, 63.0); kotlin.test.assertNotNull(host.sampler.deckState(shown))
-        t.knob(mode, 0, 6, 63.0); t.pad(mode, 1, 4, 100, true); t.pad(mode, 1, 4, 0, false); kotlin.test.assertTrue(pad.cut.start > 0.99f - SamplerEngine.LEAST, "${pad.cut}")
+        t.pad(mode, 1, 3, 100, true); t.pad(mode, 1, 3, 0, false); t.knob(mode, 1, 6, 63.0); kotlin.test.assertNotNull(host.sampler.deckState(shown))
+        t.knob(mode, 1, 6, 63.0); t.pad(mode, 1, 4, 100, true); t.pad(mode, 1, 4, 0, false); kotlin.test.assertTrue(pad.cut.start > 0.99f - SamplerEngine.LEAST, "${pad.cut}")
         t.pad(mode, 1, 3, 100, true); t.pad(mode, 1, 3, 0, false)
         // Rec held records onto the pad that is on the machine, on the device that is heard
         val mic = Mic(); host.sampler.mic = mic

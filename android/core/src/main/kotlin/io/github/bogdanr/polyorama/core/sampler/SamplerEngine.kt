@@ -107,6 +107,15 @@ class SamplerEngine(private val port: SynthPort) {
         val full: Boolean get() = take != null || shape !== SoundShape.EMPTY
         internal var preset = -1                  // the loaded sample, as the engine knows it
         internal var voiced = false               // the pad's synth exists in the engine
+        internal var bent = false                 // a step has played it higher or lower: each hit says its pitch from then on
+        // what was sent for a time to come, first the first: hits (how hard), and let-gos (under 0)
+        private val ahead = ArrayDeque<Pair<Long, Float>>()
+        internal fun send(at: Long, velocity: Float) { synchronized(ahead) { if (ahead.size >= 32) ahead.removeFirst(); ahead.addLast(at to velocity) } }
+        internal fun forget() { synchronized(ahead) { ahead.clear() } }
+        /** What has been heard by [now] has happened: the creature moves with the sound, not with its sending. */
+        internal fun arrive(now: Long) {
+            synchronized(ahead) { while (ahead.isNotEmpty() && ahead.first().first <= now) { val (at, v) = ahead.removeFirst(); if (v < 0f) offAt = at else { velocity = v; hitAt = at; offAt = NEVER } } }
+        }
         /** Engine time (as heard) of the last hit and of the last let-go; how hard, 0..1. */
         @Volatile var hitAt = NEVER
             internal set
@@ -168,7 +177,7 @@ class SamplerEngine(private val port: SynthPort) {
     /** A freshly started engine knows none of the samples: the bus is set up and every pad loaded again. */
     fun init() {
         engine++
-        for (p in pads) { p.preset = -1; p.voiced = false }
+        for (p in pads) { p.preset = -1; p.voiced = false; p.bent = false; p.forget() }
         deckPreset = -1; deckVoiced = false
         port.send(SamplerVoice.busLevel(BUS_LEVEL))
         for (p in pads) if (p.take != null) reload(p.index)
@@ -330,10 +339,41 @@ class SamplerEngine(private val port: SynthPort) {
     private var lastHead = -1f
     private var travelled = 0f
 
+    /** What is on the machine here came from the device that has the take ([restoreDeck]). */
+    @Volatile private var far = false
+
+    /** The machine as another wall draws it: the pad, its cut, its loudness, and the take's outline in [FAR_BINS] bytes. */
+    fun saveDeck(o: java.io.DataOutputStream) {
+        val p = pads.getOrNull(deckPad)
+        val out = deckOutline
+        if (p?.take == null || out === Outline.EMPTY) { o.writeByte(0); return }
+        o.writeByte(p.index + 1); o.writeFloat(p.cut.start); o.writeFloat(p.cut.end); o.writeBoolean(p.cut.reverse); o.writeFloat(p.level); o.writeFloat(out.seconds)
+        for (k in 0 until FAR_BINS) {
+            // (the loudest of what falls into the byte: a click is not to be missed)
+            var m = 0f
+            for (j in k * out.peak.size / FAR_BINS until maxOf(k * out.peak.size / FAR_BINS + 1, (k + 1) * out.peak.size / FAR_BINS)) m = maxOf(m, out.peak[minOf(j, out.peak.size - 1)])
+            o.writeByte(Math.round(m.coerceIn(0f, 1f) * 255))
+        }
+    }
+
+    /** What [saveDeck] wrote, on a device that follows. */
+    fun restoreDeck(i: java.io.DataInputStream) {
+        val pad = i.readUnsignedByte() - 1
+        if (pad < 0) return
+        val start = i.readFloat(); val end = i.readFloat(); val reverse = i.readBoolean(); val level = i.readFloat(); val seconds = i.readFloat()
+        val peak = FloatArray(FAR_BINS) { i.readUnsignedByte() / 255f }
+        val p = pads.getOrNull(pad) ?: return
+        if (pad != deckPad || !far) { deckOpened = port.nowMs(); shownHead = -1f; wound = -1f; runAt = NEVER; heldAt = NEVER }
+        else if (p.cut.start != start) { heldMark = 1; heldAt = port.nowMs() } else if (p.cut.end != end) { heldMark = 2; heldAt = port.nowMs() }
+        far = true; deckPad = pad; deckTake = null; deckMono = null; deckOutline = Outline.ofPeaks(seconds, peak)
+        if (p.take == null) { p.cut = p.cut.copy(start = start, end = end, reverse = reverse); p.level = level }
+    }
+
     /** Puts [pad]'s sound on the machine (-1: takes it off). The whole take is read on the loading thread. */
     fun deck(pad: Int) {
         val take = pads.getOrNull(pad)?.take
-        if (pad == deckPad && take == deckTake) return
+        if (pad == deckPad && take == deckTake && !far) return
+        far = false
         deckPad = pad; deckTake = take; heldMark = 0; heldAt = NEVER; fineAt = NEVER; wound = -1f; runAt = NEVER; shownHead = -1f; auditionAt = 0; deckOpened = port.nowMs()
         deckOutline = Outline.EMPTY; deckMono = null
         if (take == null) return
@@ -382,7 +422,7 @@ class SamplerEngine(private val port: SynthPort) {
             else -> return
         }
         wound = -1f; runAt = NEVER
-        auditionAt = now + AUDITION_AFTER_MS
+        if (pad == deckPad) auditionAt = now + AUDITION_AFTER_MS
     }
 
     /** Play, on the machine: from where the tape was wound to, if that is inside the cut; else the cut, as the pad plays it. */
@@ -435,8 +475,9 @@ class SamplerEngine(private val port: SynthPort) {
         return true
     }
 
-    /** The machine's own time: a cut that was just changed is played once the hand has rested (one that goes round, for a moment). */
-    fun deckTick() {
+    /** The machine's own time: a cut that was just changed is played once the hand has rested (one that goes round, for a moment). [open]: the machine is on show, else it only has its tape ready. */
+    fun deckTick(open: Boolean = true) {
+        if (!open) auditionAt = 0
         val now = port.nowMs()
         val a = auditionAt
         if (a != 0L && now >= a) {
@@ -455,6 +496,7 @@ class SamplerEngine(private val port: SynthPort) {
      */
     fun deckState(s: DeckState): Outline? {
         val p = pads.getOrNull(deckPad) ?: return null
+        p.arrive(port.heardMs())
         val now = port.nowMs()
         s.chops = null; s.reel = -1f; s.recording = -1f; s.empty = false; s.held = 0; s.level = 0f
         if (recPad == deckPad) {
@@ -470,7 +512,7 @@ class SamplerEngine(private val port: SynthPort) {
             // (a far, quiet voice is still seen to be heard: the root of its loudness)
             return Outline.ofPeaks(sec, FloatArray(so.env.size) { sqrt(so.env[it] * so.peak.coerceIn(0f, 1f)) })
         }
-        if (p.take == null) { s.empty = true; s.start = 0f; s.end = 1f; s.head = 0f; s.tune = 0f; s.reverse = false; s.mode = PadMode.ONCE; s.unrolled = 1f; s.turns = 0f; s.window = 2f; return Outline.EMPTY }
+        if (p.take == null && !(far && deckOutline !== Outline.EMPTY)) { s.empty = true; s.start = 0f; s.end = 1f; s.head = 0f; s.tune = 0f; s.reverse = false; s.mode = PadMode.ONCE; s.unrolled = 1f; s.turns = 0f; s.window = 2f; return Outline.EMPTY }
         val o = deckOutline
         val c = p.cut
         s.start = c.start; s.end = c.end; s.tune = p.tune; s.reverse = c.reverse; s.mode = c.mode
@@ -508,24 +550,37 @@ class SamplerEngine(private val port: SynthPort) {
 
     // ---- playing ----
 
-    /** Pad struck, [velocity] 1..127. Heard at once, or at engine time [atMs]. */
-    fun hit(pad: Int, velocity: Int, atMs: Long = -1) {
+    /** Pad struck, [velocity] 1..127, [bend] semitones above its own tune. Heard at once, or at engine time [atMs]. */
+    fun hit(pad: Int, velocity: Int, atMs: Long = -1, bend: Float = 0f) {
         val p = pads.getOrNull(pad) ?: return
         if (!p.full) return
         val v = (velocity.coerceIn(1, 127) / 127f)
-        p.velocity = v; p.hitAt = if (atMs >= 0) atMs else port.heardMs(); p.offAt = NEVER
-        if (p.preset >= 0) { val w = SamplerVoice.hit(pad, v); if (atMs >= 0) port.sendAt(atMs, w) else port.send(w) }
+        if (atMs >= 0) p.send(atMs, v) else { p.velocity = v; p.hitAt = port.heardMs(); p.offAt = NEVER }
+        if (bend != 0f) p.bent = true
+        if (p.preset < 0) return
+        // (once a step has bent the pad every hit says its pitch: what was sent for later may reach the engine after what is sent now)
+        val w = (if (p.bent) SamplerVoice.tune(pad, p.tune + bend) else "") + SamplerVoice.hit(pad, v)
+        if (atMs >= 0) port.sendAt(atMs, w) else port.send(w)
+    }
+
+    /** [pad]'s sound ends at engine time [atMs], whatever way it plays: a step's length, or the beat that stops. */
+    fun cutOff(pad: Int, atMs: Long) {
+        val p = pads.getOrNull(pad) ?: return
+        if (!p.full) return
+        p.send(atMs, -1f)
+        if (p.preset >= 0) port.sendAt(atMs, SamplerVoice.off(pad))
     }
 
     /** Pad let go: ends a sound that is held or goes round; one that plays once plays on. */
     fun off(pad: Int) {
         val p = pads.getOrNull(pad) ?: return
+        p.arrive(port.heardMs())
         if (p.cut.mode == PadMode.ONCE || p.hitAt == NEVER || p.offAt != NEVER) return
         p.offAt = port.heardMs()
         if (p.preset >= 0) port.send(SamplerVoice.off(pad))
     }
 
-    fun silence() { for (p in pads) { if (p.preset >= 0 && sounding(p, port.heardMs())) port.send(SamplerVoice.off(p.index)); p.offAt = port.heardMs() } }
+    fun silence() { for (p in pads) { p.forget(); if (p.preset >= 0 && sounding(p, port.heardMs())) port.send(SamplerVoice.off(p.index)); p.offAt = port.heardMs() } }
 
     private fun sounding(p: Pad, now: Long): Boolean {
         if (p.hitAt == NEVER || now < p.hitAt) return false
@@ -534,7 +589,7 @@ class SamplerEngine(private val port: SynthPort) {
     }
 
     /** Milliseconds since [pad] was last struck, as heard; large when never. */
-    fun hitAgo(pad: Int): Long = pads.getOrNull(pad)?.let { if (it.hitAt == NEVER) Long.MAX_VALUE / 4 else port.heardMs() - it.hitAt } ?: Long.MAX_VALUE / 4
+    fun hitAgo(pad: Int): Long = pads.getOrNull(pad)?.let { it.arrive(port.heardMs()); if (it.hitAt == NEVER) Long.MAX_VALUE / 4 else port.heardMs() - it.hitAt } ?: Long.MAX_VALUE / 4
 
     /** How [pad]'s creature holds itself right now, into [pose]. */
     fun pose(pad: Int, pose: CreaturePose) = pose(pad, port.heardMs(), pose)
@@ -542,6 +597,7 @@ class SamplerEngine(private val port: SynthPort) {
     /** How [pad]'s creature holds itself at engine time [now] (as heard), into [pose]. */
     fun pose(pad: Int, now: Long, pose: CreaturePose) {
         val p = pads[pad]
+        p.arrive(now)
         pose.time = now / 1000f + pad * 0.37f
         pose.grown = 1f; pose.blink = 0f
         val since = if (p.hitAt == NEVER) Float.MAX_VALUE else (now - p.hitAt).toFloat()
@@ -634,6 +690,7 @@ class SamplerEngine(private val port: SynthPort) {
         /** The machine's own voice: the synth under the pads' ([SamplerVoice.PAD0] + this = 79). Not one over them: the engine has 96 synths, 0-95, and a 97th is silent (2026-12-21: the wound tape was not heard). */
         const val DECK_VOICE = -1
         const val SCRAP_MS = 90
+        const val FAR_BINS = 240
         const val FINE_MS = 1500L
         const val SHAPE_BYTES = 1 + 4 + 4 + 1 + SoundShape.PACKED
     }

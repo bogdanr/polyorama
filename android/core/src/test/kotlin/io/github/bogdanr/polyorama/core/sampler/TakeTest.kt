@@ -43,7 +43,7 @@ class TakeTest {
             assertEquals("i83l0.50Z", SamplerVoice.hit(3, 0.5f))
             assertEquals("i80v0f880.00,0Z", SamplerVoice.tune(0, 12f))
             assertEquals("i95iV0.250Z", SamplerVoice.level(15, 0.25f))
-            assertEquals("i80iv1y8if8uv0w7p1001ww4a1,,1,1A0,1,0,1,15,0f440,0Z", SamplerVoice.init(0, 1001))
+            assertEquals("i80iv1y6if8uv0w7p1001ww4a1,,1,1A0,1,0,1,15,0f440,0Z", SamplerVoice.init(0, 1001))
         } finally { java.util.Locale.setDefault(before) }
     }
 

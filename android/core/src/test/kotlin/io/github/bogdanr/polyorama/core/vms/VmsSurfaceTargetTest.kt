@@ -81,7 +81,8 @@ class VmsSurfaceTargetTest {
         // Session: a row per instrument from the top, four patterns each, the next four on the pads' second bank
         assertEquals(VmsMachine.DRUMS to 0, VmsSurfaceTarget.sessionSlot(12, 0)); assertEquals(VmsMachine.DRUMS to 3, VmsSurfaceTarget.sessionSlot(15, 0))
         assertEquals(VmsMachine.BASS to 0, VmsSurfaceTarget.sessionSlot(8, 0)); assertEquals(VmsMachine.BASS to 7, VmsSurfaceTarget.sessionSlot(11, 1))
-        for (i in 0 until 8) assertNull(VmsSurfaceTarget.sessionSlot(i, 0), "the two lower rows wait for a lead and a sampler")
+        assertEquals(VmsMachine.SAMPLER to 0, VmsSurfaceTarget.sessionSlot(4, 0))
+        for (i in 0 until 4) assertNull(VmsSurfaceTarget.sessionSlot(i, 0), "the lowest row waits for a lead")
         // Songs: 16 places from the top-left, 16 more on the second bank
         assertEquals(0, VmsSurfaceTarget.songOfPad(12, 0)); assertEquals(15, VmsSurfaceTarget.songOfPad(3, 0)); assertEquals(16, VmsSurfaceTarget.songOfPad(12, 1))
     }
@@ -98,14 +99,14 @@ class VmsSurfaceTargetTest {
         assertEquals(VmsFocus.WALK.indexOf(VmsFocus.bass(BassParam.CUTOFF)), view().knobs[6].handle)
         // Session: the two knobs beside a row of pads are that instrument's (7 8 beside the drums' row, 5 6 beside the bass's)
         to(VmsSurfaceTarget.Mode.SESSION)
-        assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0))
+        assertEquals(listOf("", "", "pad_v_volume", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0))
         assertEquals(List(8) { "" }, labels(1), "one loudspeaker: nothing to place a sound between")
         speakers = 2
-        assertEquals(listOf("", "", "", "", "pad_v_where", "", "pad_v_where", ""), labels(1), "a pair: left to right")
+        assertEquals(listOf("", "", "pad_v_where", "", "pad_v_where", "", "pad_v_where", ""), labels(1), "a pair: left to right")
         speakers = 5
-        assertEquals(listOf("", "", "", "", "pad_v_where", "pad_v_width", "pad_v_where", "pad_v_width"), labels(1))
+        assertEquals(listOf("", "", "pad_v_where", "pad_v_width", "pad_v_where", "pad_v_width", "pad_v_where", "pad_v_width"), labels(1))
         to(VmsSurfaceTarget.Mode.SONGS)
-        assertEquals(listOf("", "", "", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0), "Songs keeps the mixer under the hand")
+        assertEquals(listOf("", "", "pad_v_volume", "", "pad_v_volume", "vms_cutoff", "pad_v_volume", ""), labels(0), "Songs keeps the mixer under the hand")
         // what every wall needs for its hints, whichever wall holds the pad
         assertEquals(listOf(VmsFocus.mix(VmsMachine.BASS, MixParam.LEVEL)) + listOf(BassParam.DRIVE, BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE, BassParam.CUTOFF, BassParam.RESONANCE).map { VmsFocus.bass(it) },
             VmsSurfaceTarget.handles(VmsSurfaceTarget.Mode.BASS.ordinal, 0))
@@ -216,12 +217,15 @@ class VmsSurfaceTargetTest {
         lift(0)
         assertFalse(vms.bass.live)
         // octave: down once, no further; up back, no further
-        assertEquals(SurfaceView.Level.OFF, view().pads[15].level, "no higher than it starts")
+        // (in a colour no note has, both always there: the one that goes no further is dim)
+        assertEquals(VmsSurfaceTarget.OCTAVES, view().pads[14].color); assertEquals(VmsSurfaceTarget.OCTAVES, view().pads[15].color)
+        assertTrue((0 until 14).none { view().pads[it].color == VmsSurfaceTarget.OCTAVES })
+        assertTrue(view().pads[15].glow in 0.01..0.1, "no higher than it starts"); assertEquals(0.0, view().pads[14].glow)
         tap(14)
         assertEquals("A0", view().pads[0].text); assertEquals("pad_s_oct_down", view().flash)
         tap(14)
         assertEquals("A0", view().pads[0].text, "no lower")
-        assertEquals(SurfaceView.Level.OFF, view().pads[14].level)
+        assertTrue(view().pads[14].glow in 0.01..0.1); assertEquals(0.0, view().pads[15].glow)
         tap(15)
         assertEquals("A1", view().pads[0].text)
         assertFalse(vms.bass.live, "the octave pads play nothing")
@@ -286,9 +290,9 @@ class VmsSurfaceTargetTest {
         run(16 * 125)
         assertEquals(3, vms.drums.slot, "it took over at the bar")
         assertEquals(SurfaceView.Level.BRIGHT, view().pads[drums3].level)
-        // a row per instrument from the top; the two lower rows are dark until there are four instruments
+        // a row per instrument from the top; the lowest row is dark until there is a fourth
         assertEquals(VmsSurfaceTarget.DRUMS, view().pads[12].color); assertEquals(VmsSurfaceTarget.BASS, view().pads[8].color)
-        assertTrue((0 until 8).all { view().pads[it].level == SurfaceView.Level.OFF && view().pads[it].text.isEmpty() })
+        assertTrue((0 until 4).all { view().pads[it].level == SurfaceView.Level.OFF && view().pads[it].text.isEmpty() })
         // the pads' second bank: patterns 5 to 8
         tap(12, bank = 1)
         assertEquals(VmsInstrument.SLOT_QUEUED, vms.slotState(VmsMachine.DRUMS, 4))

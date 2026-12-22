@@ -26,6 +26,7 @@ import io.github.bogdanr.polyorama.agent.scene.vms.VmsMetrics
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTile
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsSongTiles
+import io.github.bogdanr.polyorama.core.sampler.SamplerEngine.Edit
 import io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget
 import io.github.bogdanr.polyorama.agent.scene.vms.BassPicture
 import io.github.bogdanr.polyorama.core.vms.BassPattern
@@ -41,13 +42,13 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.hypot
 
 /**
- * VMS-1 on the phone (plan VMS-1 v1): the drum machine and the bass, each with its pictures drawn from the live
+ * VMS-1 on the phone (plan VMS-1 v1): the drum machine, the bass and the sampler, each with its pictures drawn from the live
  * sound. The word beside Play says where the sound is and a touch changes it: this phone, or the room's walls, with
  * the phone as their control surface (everything on this screen then plays the walls' instrument). On top: the machines, Play, Record, and the pictures of the machine on show. The handles on a picture are
  * dragged directly (their names stand in a row; touching a name picks its handle). Both patterns are drawn with a
  * finger. Drums: a touch is a hit, a stroke lays hits (or wipes, as its first step went) on whichever rows it passes,
  * the row under the voices holds the accents, and a touch on a row's name switches it off and on. Bass: a touch is a note, a stroke a long note that slides wherever it
- * climbs or falls. Below, the pads: the eight drum voices, or the bass's eight notes. With Record on, what the pads
+ * climbs or falls. Sampler: its pads, its pattern (as the drums') and its tape machine, whose tape and marks are dragged. Below, the pads: the eight drum voices, the bass's eight notes, or the sampler's sixteen creatures. With Record on, what the pads
  * play and how a bass handle is moved is kept in the pattern. Upright the rows stack; sideways they share one row,
  * so the picture keeps the height.
  *
@@ -90,7 +91,7 @@ class VmsActivity : Activity() {
     private val tabs = ArrayList<TextView>()
     private val chips = ArrayList<TextView>()
     /** The picture each machine was last looked at, to come back to. */
-    private val lastView = arrayOf(VmsView.PATTERN, VmsView.LINE)
+    private val lastView = arrayOf(VmsView.PATTERN, VmsView.LINE, VmsView.PADS)
     private var density = 1f
     private var resumed = false
     private var wide = false
@@ -150,6 +151,7 @@ class VmsActivity : Activity() {
             BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
+            "Sampler" to R.string.vms_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape,
             "Mix" to R.string.vms_mix, "Songs" to R.string.vms_songs, "Song" to R.string.vms_song, "Volume" to R.string.vms_volume,
             "Where" to R.string.vms_where, "How wide" to R.string.vms_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
             "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right, "front left" to R.string.vms_mix_front_left, "front right" to R.string.vms_mix_front_right, "behind left" to R.string.vms_mix_behind_left, "behind right" to R.string.vms_mix_behind_right, "middle" to R.string.vms_mix_middle, "one spot" to R.string.vms_mix_spot, "all around" to R.string.vms_mix_around)
@@ -166,7 +168,7 @@ class VmsActivity : Activity() {
 
     private fun word(w: String) = words[w]?.let { getString(it) } ?: w
 
-    private fun colorOf(m: VmsMachine) = Design.accent(if (m == VmsMachine.DRUMS) 1 else 0)
+    private fun colorOf(m: VmsMachine) = Design.accent(when (m) { VmsMachine.DRUMS -> 1; VmsMachine.BASS -> 0; VmsMachine.SAMPLER -> 3 })
 
     private fun build() {
         wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -176,17 +178,19 @@ class VmsActivity : Activity() {
         picture = VmsPicture().also { it.words = ::word }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Design.BLACK); fitsSystemWindows = true }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(if (wide) 2 else 8), dp(12), 0) }
+        // upright, the machines have a line of their own: beside the transport there is no room for four names
+        val machineRow = if (wide) bar else LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
         for (m in VmsMachine.values()) {
             val t = TextView(this).apply {
                 text = word(m.label); textSize = 18f; typeface = light; setPadding(dp(8), dp(8), dp(8), dp(8))
                 setOnClickListener { vms.show(lastView[m.ordinal]) }
             }
-            machines.add(t); bar.addView(t)
+            machines.add(t); machineRow.addView(t)
         }
         mix = TextView(this).apply {
             text = word("Mix"); textSize = 18f; typeface = light; setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { vms.show(VmsView.MIX) }
-        }.also { bar.addView(it) }
+        }.also { machineRow.addView(it) }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (wide) 10 else 8), 0, dp(8), 0) }
         for (i in 0 until 4) {
             val t = TextView(this).apply { textSize = 16f; typeface = light; setPadding(dp(8), dp(8), dp(10), dp(8)) }
@@ -209,12 +213,13 @@ class VmsActivity : Activity() {
         }
         if (wide) {
             bar.addView(tabRow)
-            bar.addView(chipRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        } else bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        bar.addView(where)
+            bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            bar.addView(where)
+        }
         bar.addView(play, LinearLayout.LayoutParams(dp(46), dp(40)))
         bar.addView(record, LinearLayout.LayoutParams(dp(44), dp(40)))
         bar.addView(tempo)
+        if (!wide) { bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); bar.addView(where) }
         // pad layout plan VP3: the walls' songs (a list: play one, copy, name, lock, the bin)
         bar.addView(TextView(this).apply {
             text = "♫"; textSize = 20f; typeface = light; gravity = Gravity.CENTER; setTextColor(Design.DIM)
@@ -237,7 +242,7 @@ class VmsActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(dp(40), dp(40)))
         root.addView(bar)
-        if (!wide) root.addView(tabRow)
+        if (!wide) { root.addView(machineRow); root.addView(tabRow) }
 
         val surface = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
@@ -252,9 +257,15 @@ class VmsActivity : Activity() {
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         if (!wide) root.addView(chipRow)
         slotRow = SlotRow(this)
-        root.addView(slotRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (wide) 38 else 44)))
+        // (sideways the handles' names and the slots share a line)
+        if (wide) root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(chipRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(slotRow, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
+        else root.addView(slotRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
         pads = Pads(this)
-        root.addView(pads, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, padsHeight(vms.view.machine)))
+        root.addView(pads, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, padsHeight(vms.view)))
         setContentView(root)
         shownView = null; shownWhere = -1
         sync()
@@ -263,7 +274,12 @@ class VmsActivity : Activity() {
     private fun dp(v: Int) = (v * density).toInt()
 
     /** Upright, the eight drum pads stand in two rows of four, so each has room for its name. */
-    private fun padsHeight(m: VmsMachine) = dp(if (wide) 68 else if (m == VmsMachine.DRUMS) 136 else 104)
+    private fun padsHeight(view: VmsView) = when {
+        // (the sampler's pads are the picture itself; under its pattern and its tape they stand in two rows of eight)
+        view == VmsView.PADS -> 0
+        view.machine == VmsMachine.SAMPLER -> dp(if (wide) 84 else 112)
+        else -> dp(if (wide) 68 else if (view.machine == VmsMachine.DRUMS) 136 else 104)
+    }
 
     /** Brings the views on top in line with the instrument: it changes under a finger on the picture too. */
     private fun sync() {
@@ -293,8 +309,8 @@ class VmsActivity : Activity() {
                 else c.visibility = View.INVISIBLE
             }
             // a picture without handles of its own (the bass's pattern) gets the row's room, where the row has its own
-            if (!wide) chipRow?.visibility = if (handles.isEmpty()) View.GONE else View.VISIBLE
-            if (shownView?.machine != machine) { pads.layoutParams = pads.layoutParams.apply { height = padsHeight(machine) }; pads.reset() }
+            chipRow?.visibility = if (handles.isEmpty()) View.GONE else View.VISIBLE
+            if (shownView?.machine != machine || padsHeight(shownView!!) != padsHeight(view)) { pads.layoutParams = pads.layoutParams.apply { height = padsHeight(view) }; pads.reset() }
             shownFocus = null
         }
         // (the Mix's handles have no names in the row: they are dragged on the picture)
@@ -361,7 +377,7 @@ class VmsActivity : Activity() {
         override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES30.glViewport(0, 0, width, height) }
         override fun onDrawFrame(g: GL10?) {
             // the sampler's pads are on the screen: its microphone is open (so a hold has what came just before it), else closed
-            if (vms.view == VmsView.PADS) { if (!mic.live && !micOpening && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { micOpening = true; vms.sampler.mic = mic; mic.start() } }
+            if (vms.view == VmsView.PADS || vms.view == VmsView.TAPE) { if (!mic.live && !micOpening && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { micOpening = true; vms.sampler.mic = mic; mic.start() } }
             else if (mic.live || micOpening) { micOpening = false; mic.stop() }
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
@@ -447,11 +463,18 @@ class VmsActivity : Activity() {
                             }
                         return true
                     }
+                    // the tape machine: the tape is wound under the head, a mark near the finger is moved, a tap plays from the head
+                    if (v.view == VmsView.TAPE) { taping = picture.pads.tapeAt(x, width / density, MARK_REACH); tapeX = x; tapeLeft = 0f; 
+                        // (a sound that is held or goes round is stopped by the next tap)
+                        pressed = { val round = v.sampler.pads[v.padCell].cut.mode != io.github.bogdanr.polyorama.core.sampler.PadMode.ONCE; if (round && turning) v.sampleEdit(Edit.STOP) else v.sampleEdit(Edit.PLAY, 100); turning = round && !turning }
+                        return true
+                    }
                     // a pattern's steps, but only of the picture that is on show: another picture has none
                     val g = picture.grid.takeIf { picture.gridView == v.view }
                     val cell = g?.cellAt(x, y) ?: -1
                     if (g != null && cell >= 0) {
-                        if (v.view == VmsView.PATTERN) { v.gridTouch(cell / DrumPattern.STEPS, cell % DrumPattern.STEPS); drawing = true; pads.invalidate() }
+                        if (v.view == VmsView.CLIPS) picture.clips.rows.getOrNull(cell / g.steps)?.let { p -> v.clipTouch(p, cell % g.steps); drawing = true }
+                        else if (v.view == VmsView.PATTERN) { v.gridTouch(cell / DrumPattern.STEPS, cell % DrumPattern.STEPS); drawing = true; pads.invalidate() }
                         else picture.gridNotes.getOrNull(cell / g.steps)?.let { note -> v.lineTouch(cell % g.steps, note); drawing = true }
                         return true
                     }
@@ -464,9 +487,18 @@ class VmsActivity : Activity() {
                         ?.let { t -> pressed = { vms.pressId(t.id) } }
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (drawing) {
+                    if (taping >= 0) {
+                        if (!dragged && hypot(x - downX, y - downY) > SLOP) { dragged = true; tapeX = x }
+                        if (dragged) {
+                            // (the tape follows the finger: moved to the right, what came earlier is under the head. What is too little to send waits)
+                            tapeLeft += picture.pads.tapePart(x - tapeX) * (if (taping == 0) -1 else 1) * Edit.UNIT; tapeX = x
+                            val whole = tapeLeft.toInt()
+                            if (Math.abs(whole) >= 16) { tapeLeft -= whole; v.sampleEdit(when (taping) { 1 -> Edit.START; 2 -> Edit.END; else -> Edit.WIND }, whole) }
+                        }
+                    } else if (drawing) {
                         val g = picture.grid.takeIf { picture.gridView == v.view } ?: return true
-                        if (v.view == VmsView.PATTERN) { v.gridDrag(g.nearRow(y), g.nearStep(x)); pads.invalidate() }
+                        if (v.view == VmsView.CLIPS) { if (rows.isEmpty()) rows = picture.clips.rows; rows.getOrNull(g.nearRow(y))?.let { p -> v.clipDrag(p, g.nearStep(x)) } }
+                        else if (v.view == VmsView.PATTERN) { v.gridDrag(g.nearRow(y), g.nearStep(x)); pads.invalidate() }
                         else picture.gridNotes.getOrNull(g.nearRow(y))?.let { note -> v.lineDrag(g.nearStep(x), note) }
                     } else {
                         // a finger that stays where it landed is pressing, not dragging
@@ -486,11 +518,19 @@ class VmsActivity : Activity() {
         /** The sampler's pad a finger holds; -1 = none. [recording]: the hold is a take. */
         private var struck = -1
         private var recording = false
+        /** What the finger holds of the tape ([io.github.bogdanr.polyorama.agent.scene.vms.SamplerPicture.tapeAt]); -1 = nothing. */
+        private var taping = -1
+        private var tapeX = 0f
+        private var tapeLeft = 0f
+        private var turning = false
+        /** The sampler's rows as they were when a stroke began (a stroke that empties a row must not move the others). */
+        private var rows = IntArray(0)
 
         private fun release() {
             held?.let { vms.hold(it.focus, false) }
             if (struck >= 0) { if (recording) { recording = false; vms.sampleRec(struck, false) } else vms.sampleOff(struck); struck = -1 }
             if (clearing) vms.clearRelease()
+            taping = -1; rows = IntArray(0)
             held = null; drawing = false; clearing = false; dragged = false; pressed = null
         }
     }
@@ -630,11 +670,38 @@ class VmsActivity : Activity() {
         private val struck = LongArray(8)                 // when each drum pad was last touched, for its flash
 
         private val drums get() = vms.view.machine == VmsMachine.DRUMS
+        private val sampler get() = vms.view.machine == VmsMachine.SAMPLER
         private val cols get() = if (drums && !wide) 4 else 8
-        private val rows get() = if (drums && !wide) 2 else 1
+        private val rows get() = if (sampler || drums && !wide) 2 else 1
+        private val pose = io.github.bogdanr.polyorama.core.sampler.CreaturePose()
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        /** The sampler's creatures on their pads, drawn with the views' own lines. */
+        private val ink = object : io.github.bogdanr.polyorama.core.sampler.CreatureInk {
+            lateinit var canvas: Canvas
+            override fun line(ax: Float, ay: Float, bx: Float, by: Float, width: Float, colour: Int) { line.color = colour or OPAQUE; line.strokeWidth = width; canvas.drawLine(ax, ay, bx, by, line) }
+            override fun dot(cx: Float, cy: Float, radius: Float, colour: Int) { fill.color = colour or OPAQUE; canvas.drawCircle(cx, cy, radius, fill) }
+        }
+
+        /** Two rows of the sampler's sounds, 1 to 8 over 9 to 16, each its creature; the one in hand is outlined. */
+        private fun sounds(canvas: Canvas) {
+            ink.canvas = canvas
+            val gap = 6 * density
+            val pw = (width - gap * (cols + 1)) / cols; val ph = (height - gap * (rows + 1)) / rows
+            for (i in 0 until 16) {
+                val left = gap + (i % cols) * (pw + gap); val top = gap * 0.5f + (i / cols) * (ph + gap)
+                box.set(left, top, left + pw, top + ph)
+                edge.color = if (i == vms.padCell) Design.TEXT else Design.FAINT
+                canvas.drawRoundRect(box, 8 * density, 8 * density, edge)
+                val p = vms.sampler.pads[i]
+                if (!p.full) continue
+                vms.sampler.pose(i, pose)
+                io.github.bogdanr.polyorama.core.sampler.Creature.draw(p.shape, pose, box.centerX(), box.centerY(), minOf(pw, ph) * 0.46f, 1.6f * density, ink)
+            }
+            postInvalidateOnAnimation()     // (they breathe)
+        }
 
         /** The machine changed: nothing is held any more. */
-        fun reset() { down.clear(); sounding = -1; requestLayout(); invalidate() }
+        fun reset() { for (p in down.values) if (held) vms.sampleOff(p); held = false; down.clear(); sounding = -1; requestLayout(); invalidate() }
 
         private fun pad(x: Float, y: Float): Int {
             val c = (x / width * cols).toInt().coerceIn(0, cols - 1)
@@ -643,6 +710,7 @@ class VmsActivity : Activity() {
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (sampler) { sounds(canvas); return }
             val gap = 8 * density
             val pw = (width - gap * (cols + 1)) / cols
             val ph = (height - gap * (rows + 1)) / rows
@@ -672,7 +740,20 @@ class VmsActivity : Activity() {
             if (again) postInvalidateOnAnimation()
         }
 
+        /** True while [down] holds the sampler's pads. */
+        private var held = false
+
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (sampler) {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> { val p = pad(e.getX(e.actionIndex), e.getY(e.actionIndex)); held = true; down[e.getPointerId(e.actionIndex)] = p; vms.sampleHit(p, 100) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                        down.remove(e.getPointerId(e.actionIndex))?.let { vms.sampleOff(it) }
+                        if (e.actionMasked != MotionEvent.ACTION_POINTER_UP) { for (p in down.values) vms.sampleOff(p); down.clear(); held = false }
+                    }
+                }
+                return true
+            }
             if (drums) {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
                     val p = pad(e.getX(e.actionIndex), e.getY(e.actionIndex))
@@ -717,6 +798,7 @@ class VmsActivity : Activity() {
         const val FLASH_MS = 160f
         /** How long a touch on a slot is held to empty it. */
         const val LONG_MS = 550L
+        private const val OPAQUE = 0xFF000000.toInt()
         private const val UNDO = 100
         private const val REDO = 101
     }

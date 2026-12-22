@@ -15,14 +15,15 @@ import kotlin.math.sin
  * as the tape machine is, a machine's body in grey with knobs that have a pointer, and colour only where there is sound.
  */
 internal object RoomKit {
-    fun colorOf(mc: VmsMachine) = Design.accent(if (mc == VmsMachine.DRUMS) 1 else 0)
+    fun colorOf(mc: VmsMachine) = Design.accent(when (mc) { VmsMachine.DRUMS -> 1; VmsMachine.BASS -> 0; VmsMachine.SAMPLER -> 3 })
+    private val pose = io.github.bogdanr.polyorama.core.sampler.CreaturePose()
 
     /** A machine's part that is there but makes no light of its own: a knob's rim, a key's edge. */
     val BODY = Design.mix(Design.DIM, Design.BLACK, 0.15f)
 
     /**
      * How loud machine [mc] is heard right now, 0..1: the drums fall away after each hit, the bass holds while its note
-     * does. What is switched off or turned all the way down is silent.
+     * does, the sampler is as loud as what sings. What is switched off or turned all the way down is silent.
      */
     fun level(vms: VmsInstrument, now: VmsMoment, mc: VmsMachine): Float {
         val g = vms.gain(mc).toFloat()
@@ -31,6 +32,11 @@ internal object RoomKit {
             var e = 0f
             for (v in DrumEngine.VOICES) { val a = vms.hitAgo(v); if (a in 0..1500) e = maxOf(e, Math.exp(-a / 170.0).toFloat() * (if (v.ordinal == 0) 1f else 0.7f)) }
             return e * g
+        }
+        if (mc == VmsMachine.SAMPLER) {
+            var e = 0f
+            for (p in 0 until VmsInstrument.SAMPLER_PADS) { if (!vms.sampler.pads[p].full) continue; vms.sampler.pose(p, pose); e = maxOf(e, pose.level, pose.pulse * 0.8f * vms.sampler.pads[p].velocity) }
+            return minOf(1f, e) * g
         }
         val b = now.bass
         val on = if (b.sinceOnMs >= 0) b.heldMs < 0 else vms.bass.sounding

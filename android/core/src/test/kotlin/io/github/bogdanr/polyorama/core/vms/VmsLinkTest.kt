@@ -470,7 +470,7 @@ class VmsLinkTest {
         val port = Fake(5000)
         val v = VmsInstrument(port).also { it.init() }
         fun pictures(n: Int) = (0 until n).map { v.place(it, n); v.shown }
-        val all = VmsView.values().filter { it != VmsView.PADS }      // (the sampler's pads are dealt no wall: SamplerEngineTest)
+        val all = VmsView.values().filter { it.own != VmsMachine.SAMPLER }      // (the sampler's pads are dealt no wall: SamplerEngineTest)
         assertEquals(all, pictures(8), "the eight pictures in their order")
         assertEquals(all + VmsView.VOICE, pictures(9), "a ninth wall starts the machines' pictures again")
         assertEquals(all + listOf(VmsView.VOICE, VmsView.PATTERN, VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER, VmsView.LINE, VmsView.VOICE), pictures(15), "and so on in turn, the Mix and the Songs once")
@@ -505,7 +505,7 @@ class VmsLinkTest {
             assertEquals(0.6, x.vms.volume(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(0.5, x.vms.push(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
             assertEquals(0.25, x.vms.where(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(0.1, x.vms.width(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
             assertEquals(0.3, x.vms.gain(VmsMachine.BASS), 1e-6, "device ${x.n}"); assertEquals(1.0, x.vms.gain(VmsMachine.DRUMS), 1e-6, "device ${x.n}")
-            assertEquals("y4V4Zy5V0.360Zy7V4Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}: its engine's buses follow, with a fader's taper")
+            assertEquals("y4V4Zy5V0.360Zy7V4Zy6V1Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}: its engine's buses follow, with a fader's taper")
         }
         // a machine switched off on a mirror is off on all; the picture of the mix is every device's cursor's picture
         late.vms.muteMachine(VmsMachine.DRUMS); d[1].vms.show(VmsView.MIX)
@@ -513,7 +513,7 @@ class VmsLinkTest {
         for (x in d + late) {
             assertTrue(x.vms.machineMuted(VmsMachine.DRUMS), "device ${x.n}"); assertEquals(0.0, x.vms.gain(VmsMachine.DRUMS), "device ${x.n}")
             assertEquals(VmsView.MIX, x.vms.view, "device ${x.n}")
-            assertEquals("y4V0Zy5V0.360Zy7V0Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}")
+            assertEquals("y4V0Zy5V0.360Zy7V0Zy6V1Z", x.port.sent.last { it.second.startsWith("y4V") }.second, "device ${x.n}")
         }
     }
 

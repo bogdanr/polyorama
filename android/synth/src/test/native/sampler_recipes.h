@@ -20,7 +20,7 @@
 #ifndef SAMPLER_RECIPES_H
 #define SAMPLER_RECIPES_H
 
-#define SMP_BUS 8                   /* not 4..7: those are VMS-1's (drums, bass, lead, the looked-at drum voice) */
+#define SMP_BUS 6                   /* one of 4..7, the buses the room places: 4 drums, 5 bass, 7 the looked-at drum voice; 6 was kept for a lead */
 #define SMP_PAD0 80                 /* synths 80..95: the sixteen pads (pse_start allows 96 synths) */
 
 /* synth, bus, preset */

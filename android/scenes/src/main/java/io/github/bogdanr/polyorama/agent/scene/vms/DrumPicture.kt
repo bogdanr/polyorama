@@ -269,7 +269,12 @@ class DrumPicture(private val c: VmsCanvas) {
             if (gridStep < 0) c.rects.box((x0 + gx0) / 2 - 7f * u, g.cy(gridRow), gx0 - x0 - 2f * u, minOf(rowH - 3f * u, m.text * 1.9f), 8f * u, Design.BRIGHT, 3f * u)
             else c.rects.box(g.cx(gridStep), g.cy(gridRow), cw + 14f * u, (if (gridRow >= voices) bar else ch) + 14f * u, 8f * u, Design.BRIGHT, 3f * u)
         }
-        // Tempo: a handle on a line under the grid
+        under(clock, gx0, gx1, foot, focus, w, h)
+    }
+
+    /** Under a pattern's grid ([gx0] to [gx1]), in the [foot] it leaves: Tempo, a handle on a line, and Swing. */
+    internal fun under(clock: VmsClock, gx0: Float, gx1: Float, foot: Float, focus: VmsFocus?, w: Float, h: Float) {
+        val u = c.m.stroke
         val ty = h - maxOf(foot * 0.42f, c.hintReach + 3f * u)
         val span = (gx1 - gx0) * 0.42f
         val tempoOn = focus == VmsFocus.Tempo

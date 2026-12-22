@@ -585,5 +585,8 @@
     <string name="vms_songs_bin">Move to the bin</string>
     <string name="vms_songs_bin_title">Bin</string>
     <string name="vms_songs_bin_hint">Touch a song to bring it back</string>
+    <string name="vms_sampler">Sampler</string>
+    <string name="vms_pads">Sounds</string>
+    <string name="vms_tape">Tape</string>
     <string name="vms_sampler_not_kept">The recording was not kept on the wall</string>
 </resources>

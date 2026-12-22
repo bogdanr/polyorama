@@ -166,6 +166,7 @@ object VmsHost : VmsFeed {
         BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
+        "Sampler" to R.string.scene_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape,
         // pad layout plan VP3 and VP6: the Mix and the Songs
         "Mute" to R.string.vms_mute, "Master" to R.string.vms_master, "Sine" to R.string.vms_sine, "Hiss" to R.string.vms_hiss, "Pitch falls" to R.string.vms_pitch_falls,
         "Only the top" to R.string.vms_only_top, "A recording" to R.string.vms_recording,
@@ -286,8 +287,8 @@ object VmsHost : VmsFeed {
             while (running) {
                 try { if (heardHere && speakerAngles.isNotEmpty() && placed != Synth.redirectedToRoom) placeSound(); placeStems() } catch (t: Throwable) { android.util.Log.e("vms", "place", t) }
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
-                // the sampler's microphone: open only while its pads are on show on the wall that is heard
-                try { if (vms.sampler.mic == null) vms.sampler.mic = SamplerRec; SamplerRec.tick(heardHere && !testing && vms.view == VmsView.PADS) } catch (t: Throwable) { android.util.Log.e("vms", "mic", t) }
+                // the sampler's microphone: open only while its pads or its tape machine are on show on the wall that is heard
+                try { if (vms.sampler.mic == null) vms.sampler.mic = SamplerRec; SamplerRec.tick(heardHere && !testing && (vms.view == VmsView.PADS || vms.view == VmsView.TAPE)) } catch (t: Throwable) { android.util.Log.e("vms", "mic", t) }
                 try { greet(); link?.tick() } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
                 try { if (!testing) autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
                 try { if (!testing) VmsSongsHost.tick(heardWall(), walls) } catch (t: Throwable) { android.util.Log.e("vms", "songs", t) }
@@ -420,7 +421,7 @@ object VmsHost : VmsFeed {
     /** A machine's sound as the synth makes it: its bus, after its effects and its volume. */
     private class Stem(val bus: Int, val machine: VmsMachine) { var where = -1.0; var width = -1.0 }
     private val stems = arrayOf(Stem(DrumVoice.BUS, VmsMachine.DRUMS), Stem(DrumVoice.FOCUS_BUS, VmsMachine.DRUMS),
-        Stem(io.github.bogdanr.polyorama.core.vms.BassVoice.BUS, VmsMachine.BASS))
+        Stem(io.github.bogdanr.polyorama.core.vms.BassVoice.BUS, VmsMachine.BASS), Stem(io.github.bogdanr.polyorama.core.sampler.SamplerVoice.BUS, VmsMachine.SAMPLER))
     /** A placed machine is as loud as it was through the front pair, where the same sound came from two speakers. */
     private const val STEM_GAIN = 1.41
     @Volatile private var placing: io.github.bogdanr.polyorama.core.audio.Placing? = null
@@ -623,7 +624,7 @@ object VmsHost : VmsFeed {
         link?.paused = true
         demoPlace = 0 to 1
         staged = true
-        demoSnap = v.snapshot(); demoSlots = v.drums.slot to v.bass.slot
+        demoSnap = v.snapshot(); demoSlots = intArrayOf(v.drums.slot, v.bass.slot, v.beat.slot)
         v.show(view)
         q["swing"]?.toDoubleOrNull()?.let { v.swing(it / 100) }
         if (q["slots"] == "1") {
@@ -646,8 +647,8 @@ object VmsHost : VmsFeed {
             }
             if (q["play"] != "0") v.play(true)
             wait(ms)
-        } else if (view.own == null) {
-            // the Mix or the Songs: the instrument as it is (`play=1`: with the beat running)
+        } else if (view.own == null || view.own == VmsMachine.SAMPLER) {
+            // the Mix, the Songs or the sampler's pictures: the instrument as it is (`play=1`: with the beat running)
             if (q["play"] == "1") v.play(true)
             wait(ms)
         } else if (view.machine == VmsMachine.BASS) {
@@ -686,7 +687,7 @@ object VmsHost : VmsFeed {
 
     private val demoMotions = ArrayList<BassParam>()
     private var demoSnap: ByteArray? = null
-    private var demoSlots = 0 to 0
+    private var demoSlots = IntArray(3)
 
     private var staged = false
 
@@ -699,7 +700,7 @@ object VmsHost : VmsFeed {
         vms.play(false)
         vms.record(false)
         demoMotions.clear()
-        demoSnap?.let { vms.unsnapshot(it); vms.drums.putPick(demoSlots.first, -1); vms.bass.putPick(demoSlots.second, -1) }
+        demoSnap?.let { vms.unsnapshot(it); vms.drums.putPick(demoSlots[0], -1); vms.bass.putPick(demoSlots[1], -1); vms.beat.putPick(demoSlots[2], -1) }
         demoSnap = null
         vms.bass.noteOff()
         Thread.sleep(80)

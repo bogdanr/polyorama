@@ -109,6 +109,14 @@ class SessionPicture(private val c: VmsCanvas) {
             val p = vms.drums.slots[slot]
             val rh = h / DrumEngine.VOICES.size
             for (v in DrumEngine.VOICES) for (s in 0 until DrumPattern.STEPS) if (p[v, s] != DrumPattern.OFF) c.rects.rect(x + s * cw, y + v.ordinal * rh + rh * 0.15f, maxOf(4f, cw * 0.72f), maxOf(4f, rh * 0.62f), 1f, color)
+        } else if (mc == VmsMachine.SAMPLER) {
+            // (a row for each sound that is struck in it, in its creature's colour while it plays)
+            val p = vms.beat.slots[slot]
+            val rows = (0 until io.github.bogdanr.polyorama.core.vms.SamplePattern.PADS).filter { !p.silent(it) }
+            val rh = minOf(h / rows.size, h / 4f)
+            val y0 = y + (h - rh * rows.size) / 2
+            for ((i, pad) in rows.withIndex()) for (s in 0 until DrumPattern.STEPS) if (p.tier(pad, s) != 0)
+                c.rects.rect(x + s * cw, y0 + i * rh + rh * 0.15f, maxOf(4f, cw * 0.72f), maxOf(3f, minOf(rh * 0.62f, 12f)), 1f, if (color == Design.DIM) color else vms.sampler.pads[pad].shape.family.colour or 0xFF000000.toInt())
         } else {
             val p = vms.bass.slots[slot]
             var s = 0

@@ -16,13 +16,16 @@ import java.io.DataOutputStream
  *           "slots":[{"kick":"x...x...x...x..x",…,"accent":"x...x.......x..."},null,…]},
  *  "bass":{"slot":0,"sound":{"wave":0.6,…,"cutoff":420,…},
  *          "slots":[{"steps":"33! . 33 45 . 33 36 -38 …","motions":{"cutoff":{"on":true,"shift":0,"points":[…64]}}},null,…]},
+ *  "sampler":{"slot":0,"kit":"home","slots":[{"0":"x . . . X . . xr3 …","5":"x+7b1/4 . …"},null,…]},
  *  "mix":{"drums":{"volume":1,"where":0.5,"width":0.7},"bass":{"volume":0.8,"where":0.5,"width":0.7}}}
  * ```
  *
  * A drum row is a character per step (`.` silent, `x` a hit, `X` an accented hit) while every hit in it is a plain one
  * or a full accent; a row with hits of other strengths is a list of sixteen numbers instead, how hard each step is
  * struck (0 silent, else a MIDI velocity: `[100,0,0,0,62,0,…]`). A bass step is `.`, a MIDI note, the note with `!` (an
- * accent) or with `-` before it (joined to the step before). An empty slot is null. Not kept: what is on show, the
+ * accent) or with `-` before it (joined to the step before). The
+ * sampler's slots have a line for each pad that is struck in them ([SamplePattern.line]), and the kit they were made
+ * with; a file from before the sampler had patterns has none. An empty slot is null. Not kept: what is on show, the
  * cursor, what is switched off or pushed for now, Record, and whether the beat runs.
  *
  * Version 1 (before a step kept how hard it is struck, and before the mix) is read too: its rows are all of the first
@@ -68,6 +71,8 @@ object VmsSession {
             "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(),
             "drums" to linkedMapOf("slot" to d.slot, "voices" to voices, "slots" to drumSlots),
             "bass" to linkedMapOf("slot" to b.slot, "sound" to BassParam.values().associate { key(it.name) to sig(b.settings[it]) }, "slots" to bassSlots),
+            "sampler" to linkedMapOf("slot" to v.beat.slot, "kit" to v.sampler.kit, "slots" to v.beat.slots.map { p ->
+                if (p.empty) null else LinkedHashMap<String, Any?>().apply { for (pad in 0 until SamplePattern.PADS) if (!p.silent(pad)) put("$pad", p.line(pad)) } }),
             "mix" to VmsMachine.values().associate { key(it.name) to linkedMapOf("volume" to round(v.volume(it)), "where" to round(v.where(it)), "width" to round(v.width(it))) })
             .apply { if (id != 0) put("id", id) })
     }
@@ -83,7 +88,7 @@ object VmsSession {
         read("{\"format\":\"$FORMAT\",\"version\":$VERSION,\"tempo\":${tempo.toInt()},\"swing\":${Math.round(swing * 100)}}")!!
 
     /** What a session file holds, ready for [VmsInstrument.unsnapshot], and the slot each machine plays. */
-    class Loaded(val snapshot: ByteArray, val drumSlot: Int, val bassSlot: Int)
+    class Loaded(val snapshot: ByteArray, val drumSlot: Int, val bassSlot: Int, val samplerSlot: Int = 0, /** The sampler's kit the song was made with; null = the file does not say. */ val kit: String? = null)
 
     /** Reads [text]; null when it is not a session this version can read. Missing values keep the new session's. */
     fun read(text: String): Loaded? = try {
@@ -133,8 +138,13 @@ object VmsSession {
                 }
             }
         }
+        val sm = o["sampler"] as? Map<*, *> ?: emptyMap<String, Any?>()
+        val sSlots = Array(DrumEngine.SLOTS) { SamplePattern() }
+        (sm["slots"] as? List<*>)?.take(DrumEngine.SLOTS)?.forEachIndexed { k, raw ->
+            (raw as? Map<*, *>)?.forEach { (pad, line) -> val n = (pad as? String)?.toIntOrNull(); if (n != null && n in 0 until SamplePattern.PADS && line is String) sSlots[k].line(n, line) }
+        }
         val mm = o["mix"] as? Map<*, *> ?: emptyMap<String, Any?>()
-        // the layout of VmsInstrument.snapshot: tempo, swing, the drums' settings and slots, the bass's, the mix
+        // the layout of VmsInstrument.snapshot: tempo, swing, the drums' settings and slots, the bass's, the sampler's slots, the mix
         val bytes = ByteArrayOutputStream(4096)
         val out = DataOutputStream(bytes)
         out.writeShort(Math.rint(tempo).coerceIn(VmsClock.MIN_BPM, VmsClock.MAX_BPM).toInt())
@@ -143,6 +153,7 @@ object VmsSession {
         for (p in dSlots) out.write(p.bytes())
         for (p in BassParam.values()) out.writeFloat(bs.norm(p).toFloat())
         for (p in bSlots) p.save(out)
+        for (p in sSlots) p.save(out)
         for (machine in VmsMachine.values()) {
             val m = mm[key(machine.name)] as? Map<*, *>
             out.writeFloat((num(m?.get("volume")) ?: 1.0).coerceIn(0.0, 1.0).toFloat())
@@ -151,7 +162,7 @@ object VmsSession {
         }
         out.flush()
         fun slot(v: Any?) = (num(v)?.toInt() ?: 0).coerceIn(0, DrumEngine.SLOTS - 1)
-        Loaded(bytes.toByteArray(), slot(dm["slot"]), slot(bm["slot"]))
+        Loaded(bytes.toByteArray(), slot(dm["slot"]), slot(bm["slot"]), slot(sm["slot"]), sm["kit"] as? String)
     } catch (e: Exception) { null }
 
     /**
@@ -204,7 +215,7 @@ class VmsAutosave(private val write: (String) -> Unit, private val nowMs: () -> 
         if (force || now - changedAt >= QUIET_MS || now - dirtySince >= LONGEST_MS) { saved = k; write(VmsSession.write(v)) }
     }
 
-    private fun key(v: VmsInstrument): ByteArray = v.snapshot() + byteArrayOf(v.drums.slot.toByte(), v.bass.slot.toByte())
+    private fun key(v: VmsInstrument): ByteArray = v.snapshot() + byteArrayOf(v.drums.slot.toByte(), v.bass.slot.toByte(), v.beat.slot.toByte()) + v.sampler.kit.toByteArray()
 
     companion object {
         const val CHECK_MS = 500L

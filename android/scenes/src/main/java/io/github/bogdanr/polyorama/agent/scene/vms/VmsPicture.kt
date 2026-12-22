@@ -19,6 +19,8 @@ class VmsPicture {
     private val session = SessionPicture(c)
     private val drumSource = DrumSourcePicture(c)
     private val sand = SandPicture(c)
+    /** The sampler's pattern. */
+    val clips = ClipPicture(c)
     /** The sampler's pads; a finger asks it where they are. */
     val pads = SamplerPicture(c)
 
@@ -79,6 +81,7 @@ class VmsPicture {
         val own = role != null && vms.only == null && when {
             role.sand -> { sand.draw(vms, role, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.BORN && vms.hand == VmsMachine.DRUMS -> { drumSource.draw(vms, w, h); true }
+            role == io.github.bogdanr.polyorama.core.vms.VmsRole.BORN && vms.hand == VmsMachine.SAMPLER -> { pads.source(vms, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.MIXER -> { mixer.draw(vms, now, focus, room, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.FRONT && view == VmsView.MIX -> { session.draw(vms, now, room, w, h); true }
             else -> false
@@ -91,9 +94,11 @@ class VmsPicture {
                 bass.draw(BassPicture.Station.values()[view.ordinal - VmsView.SOURCE.ordinal], vms.bass.signal, vms.bass.settings, (focus as? VmsFocus.Bass)?.param, now.bass, w, h, vms.bass.pattern)
             VmsView.MIX -> mix.draw(vms, now, focus, room, w, h)
             VmsView.SONGS -> songList.draw(vms, songs, w, h)
-            VmsView.PADS -> if (!pads.deck(vms, w, h)) pads.draw(vms, focus, w, h)
+            VmsView.PADS -> pads.draw(vms, focus, w, h)
+            VmsView.TAPE -> if (!pads.deck(vms, w, h)) pads.draw(vms, focus, w, h)
+            VmsView.CLIPS -> clips.draw(vms, now.step, focus, w, h) { a, b, high -> drums.under(vms.clock, a, b, high, focus, w, h) }
         }
-        grid = if (own) null else when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
+        grid = if (own) null else when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; VmsView.CLIPS -> clips.grid; else -> null }
         gridView = view
         // (under a pad's cheat sheet the picture goes quiet; the rail stays)
         c.dimSoFar(dim)
@@ -121,15 +126,15 @@ class VmsPicture {
             c.label(mc.label, mx, base, if (lit) colorOf(mc) else Design.DIM, VmsLabel.LEFT, c.m.text)
             slots(vms, mc, mx, base + SLOT_DROP, focus)
         }
-        transport(vms, now, focus, x, y)
+        transport(vms, now, focus, x, y, w)
         val views = shown.own?.let { VmsView.of(it) } ?: listOf(shown)
         var vx = w - RAIL_SAFE
         val line = if (tall) base + RAIL_LINE2 else base
-        val slot = if (views.size > 3) RAIL_VIEW_NARROW else RAIL_VIEW
         for (v in views.reversed()) {
             val on = v == shown
             c.label(v.label, vx, line, if (on) Design.TEXT else Design.DIM, VmsLabel.RIGHT, if (on) Design.LABEL.toFloat() else c.m.text)
-            vx -= slot
+            // (by how long each word is: three machines and the transport leave no room for equal places)
+            vx -= c.words(v.label).length * (if (on) Design.LABEL.toFloat() else c.m.text) * 0.53f + RAIL_GAP
         }
         if (focus == VmsFocus.Slot) {
             val m = VmsMachine.values()[vms.slotCell / DrumEngine.SLOTS]
@@ -154,7 +159,7 @@ class VmsPicture {
         c.label(if (source) VmsView.SOURCE.label else vms.shown.label, w - RAIL_SAFE, y, Design.TEXT, VmsLabel.RIGHT, Design.LABEL.toFloat())
     }
 
-    private fun colorOf(m: VmsMachine) = Design.accent(if (m == VmsMachine.DRUMS) 1 else 0)
+    private fun colorOf(m: VmsMachine) = RoomKit.colorOf(m)
 
     /**
      * Machine [m]'s eight slots from [x0], centred on [y]: an empty one is a faint outline, one with a pattern a dim
@@ -194,7 +199,7 @@ class VmsPicture {
      * beat is on in the colour of the machine on show; white under the Mix and the Songs, which are no machine's), the
      * tempo as a number.
      */
-    private fun transport(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float) {
+    private fun transport(vms: VmsInstrument, now: VmsMoment, focus: VmsFocus?, x: Float, y: Float, wide: Float) {
         val u = c.m.stroke
         val s = 11f * u
         val on = focus == VmsFocus.Transport
@@ -203,14 +208,15 @@ class VmsPicture {
         c.line(x - s * 0.7f, y - s, x + s, y, 3.2f, color)
         c.line(x - s * 0.7f, y + s, x + s, y, 3.2f, color)
         if (on) c.rects.ring(x, y, s * 2.1f, 3f * u, Design.BRIGHT)
-        val rx = x + s * 3.9f
+        val rx = x + s * 3.6f
         val rec = focus == VmsFocus.Record
         if (vms.clock.recording) c.rects.disc(rx, y, s * 0.9f, Design.ALERT) else c.rects.ring(rx, y, s * 0.9f, 3f * u, if (rec) Design.LIT else Design.DIM)
         if (rec) c.rects.ring(rx, y, s * 2.1f, 3f * u, Design.BRIGHT)
         val beat = if (now.step >= 0) (now.step.toLong() / 4 % 4).toInt() else -1
         val beatColor = vms.shown.own?.let { colorOf(it) } ?: Design.TEXT
-        for (b in 0..3) c.rects.disc(x + s * 7.2f + b * s * 1.5f, y, 3.2f * u, if (b == beat) beatColor else Design.FAINT)
-        c.label("${vms.clock.bpm.toInt()}", x + s * 13.2f, y + c.m.text * 0.36f, if (on || rec) Design.TEXT else Design.DIM)
+        for (b in 0..3) c.rects.disc(x + s * 6.0f + b * s * 1.3f, y, 3.2f * u, if (b == beat) beatColor else Design.FAINT)
+        // (an upright wall has no room for it here; it stands under the patterns too)
+        if (x + s * 11.4f + c.m.text * 1.7f < wide - RAIL_SAFE) c.label("${vms.clock.bpm.toInt()}", x + s * 11.4f, y + c.m.text * 0.36f, if (on || rec) Design.TEXT else Design.DIM)
     }
 
     private var lastRailX = 0f
@@ -227,7 +233,7 @@ class VmsPicture {
         val railOk = !lastRailY.isNaN()
         return when (id) {
             "transport" -> if (railOk) floatArrayOf(lastRailX, lastRailY, s * 2.4f, s * 2.4f) else null
-            "record" -> if (railOk) floatArrayOf(lastRailX + s * 3.9f, lastRailY, s * 2.4f, s * 2.4f) else null
+            "record" -> if (railOk) floatArrayOf(lastRailX + s * 3.6f, lastRailY, s * 2.4f, s * 2.4f) else null
             "slot" -> if (railOk) floatArrayOf(RAIL_SAFE + 4 * SLOT_PITCH, lastRailY + RAIL_ICON_TO_TEXT + SLOT_DROP, 4 * SLOT_PITCH + 8f, SLOT_CELL / 2 + 8f) else null
             "grid", "line" -> {
                 val g = grid ?: return null
@@ -252,13 +258,13 @@ class VmsPicture {
     companion object {
         /** The rail's layout, in design units (a 1280 x 720 frame): its margin, the room each machine's name and slots take. */
         const val RAIL_SAFE = 48f
-        const val RAIL_MACHINE = 150f
+        const val RAIL_MACHINE = 144f
         /** From the transport's middle down to the names' baseline. */
         const val RAIL_ICON_TO_TEXT = 10f
         /** On an upright wall the pictures' names stand on a second line, this much lower. */
         const val RAIL_LINE2 = 64f
-        const val RAIL_VIEW = 190f
-        const val RAIL_VIEW_NARROW = 160f
+        /** Between one picture's name and the next. */
+        const val RAIL_GAP = 20f
         /** The slots: from the names' baseline down to their middle; their size, and the step from one to the next. */
         const val SLOT_DROP = 24f
         const val SLOT_CELL = 14f

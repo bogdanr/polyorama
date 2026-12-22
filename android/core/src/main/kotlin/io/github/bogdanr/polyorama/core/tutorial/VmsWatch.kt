@@ -41,11 +41,11 @@ class VmsWatch(private val v: VmsInstrument) {
         val b = v.bass.pattern
         val bass = IntArray(2 * BassPattern.STEPS)
         for (s in 0 until BassPattern.STEPS) { bass[2 * s] = b.kind(s); bass[2 * s + 1] = if (b.kind(s) == BassPattern.OFF) 0 else b.note(s) }
-        val full = v.drums.slots.count { !it.empty } + v.bass.slots.count { !it.empty }
+        val full = v.drums.slots.count { !it.empty } + v.bass.slots.count { !it.empty } + v.beat.slots.count { !it.empty }
         var mutes = 0
         for (m in MACHINES) if (v.machineMuted(m)) mutes = mutes or (1 shl m.ordinal)
         return Snap(drums, bass, v.clock.playing, v.clock.recording, v.norm(VmsFocus.bass(BassParam.CUTOFF)), v.clock.swing,
-            v.drums.queued >= 0 || v.bass.queued >= 0, full, v.drums.slot * 8 + v.bass.slot, v.view.name.lowercase(),
+            v.drums.queued >= 0 || v.bass.queued >= 0 || v.beat.queued >= 0, full, (v.drums.slot * 8 + v.bass.slot) * 8 + v.beat.slot, v.view.name.lowercase(),
             mutes, DoubleArray(MACHINES.size) { v.norm(VmsFocus.mix(MACHINES[it], MixParam.LEVEL)) })
     }
 

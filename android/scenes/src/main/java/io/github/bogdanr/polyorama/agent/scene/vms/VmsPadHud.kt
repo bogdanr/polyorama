@@ -107,7 +107,10 @@ class VmsPadHud {
      * True while the pads write steps: their second bank in an instrument's mode. (In Session and Songs that bank holds
      * more patterns and more songs, which the pads' own numbers say.)
      */
-    private fun writes(v: SurfaceView) = v.bank == 1 && v.mode != "pad_v_session" && v.mode != "pad_v_songs"
+    private fun writes(v: SurfaceView) = v.bank == 1 && v.mode != "pad_v_session" && v.mode != "pad_v_songs" && !tape(v)
+
+    /** The sampler with its knobs on the tape machine: the pads' second bank is then the machine's keys, not steps. */
+    private fun tape(v: SurfaceView) = v.mode == "pad_v_sampler" && v.knobBank == 1
 
     // ---- the strip ---------------------------------------------------------------------------------
 
@@ -184,17 +187,22 @@ class VmsPadHud {
     /** What a held control is about to do; "" = it has no words (its ring still fills). */
     private fun holdWord(v: SurfaceView, control: String) = when {
         control == "stop" -> "pad_s_hold_redo"
-        control == "record" -> if (v.mode == "pad_v_bass") "pad_v_hold_clear_line" else "pad_v_hold_clear_voice"
+        control == "record" -> when (v.mode) { "pad_v_bass" -> "pad_v_hold_clear_line"; "pad_v_sampler" -> if (writes(v)) "pad_v_hold_clear_pad" else ""; else -> "pad_v_hold_clear_voice" }
         control.startsWith("pad:") -> if (v.mode == "pad_v_songs") "pad_v_holding_bin" else ""
         else -> ""
     }
 
     /** True for what the surface puts on two knobs while a step is held: the step's pitch, its accent, its loudness. */
-    private fun ofStep(k: SurfaceView.Knob) = k.label == "pad_v_pitch" || k.label == "pad_v_accent" || k.label == "pad_v_loudness"
+    private fun ofStep(k: SurfaceView.Knob) = k.label in OF_STEP
 
     /** What the knobs do while a step is held ("K2 Accent · K3 Pitch A1", "K2 Loudness 63 %"), each with its own number and its value where there is one; "" while none is. */
-    private fun stepKnobs(v: SurfaceView): String =
-        v.knobs.withIndex().filter { ofStep(it.value) }.joinToString(" · ") { (i, k) -> "K${i + 1} " + strings(k.label) + if (k.text.isEmpty()) "" else " " + words(k.text) }
+    private fun stepKnobs(v: SurfaceView): String {
+        val of = v.knobs.withIndex().filter { ofStep(it.value) }
+        // (a sampler's step has five: their names, and of the one that turns its value too)
+        if (of.size > 3) return of.firstOrNull { it.index == knobI && now - knobAt < KNOB_MS }?.let { (i, k) -> "K${i + 1} " + strings(k.label) + "  " + words(k.text) }
+            ?: of.joinToString(" · ") { (i, k) -> "K${i + 1} " + strings(k.label) }
+        return of.joinToString(" · ") { (i, k) -> "K${i + 1} " + strings(k.label) + if (k.text.isEmpty()) "" else " " + words(k.text) }
+    }
 
     /** The 16 pads as they lie, as small squares: off a faint dot, lit dim, bright full, the playhead white. */
     private fun mirror(c: VmsCanvas, v: SurfaceView, x0: Float, cy: Float, a: Float) {
@@ -281,8 +289,8 @@ class VmsPadHud {
     /** [key]'s words, "" when the wall has none for it. */
     private fun said(key: String): String = strings(key).let { if (it == key) "" else it }
 
-    /** The mode's own name in the string keys ("drums", "bass", "session", "songs", "sampler"). */
-    private fun modeId(v: SurfaceView) = v.mode.removePrefix("pad_v_")
+    /** The mode's own name in the string keys ("drums", "bass", "session", "songs", "sampler"; "sampler_tape" while its knobs are the tape machine's). */
+    private fun modeId(v: SurfaceView) = v.mode.removePrefix("pad_v_") + if (tape(v)) "_tape" else ""
 
     /** What the pads do in [v]'s mode with PAD BANK off ([bank] 0) or lit (1), "" when the wall has no words for it. */
     private fun padsSay(v: SurfaceView, bank: Int) = said("pad_v_pads_${modeId(v)}_$bank")
@@ -297,7 +305,8 @@ class VmsPadHud {
     private fun wrap(t: String, w: Float, size: Float): List<String> {
         val out = ArrayList<String>()
         var cur = ""
-        for (word in t.split(' ').filter { it.isNotEmpty() }) {
+        // (a word with a soft hyphen in it is broken there when it is wider than the line)
+        for (word in t.split(' ').filter { it.isNotEmpty() }.flatMap { val one = it.replace("\u00AD", ""); if (one.length == it.length || width(one, size) <= w) listOf(one) else listOf(it.substringBefore('\u00AD') + "-", it.substringAfter('\u00AD').replace("\u00AD", "")) }) {
             val next = if (cur.isEmpty()) word else "$cur $word"
             if (cur.isEmpty() || width(next, size) <= w) cur = next else { out += cur; cur = word }
         }
@@ -431,7 +440,7 @@ class VmsPadHud {
         val p0 = padsSay(v, 0); val p1 = padsSay(v, 1)
         if (p0.isNotEmpty()) row("PAD BANK", v.bank == 1, qs[1], if (p1.isEmpty() || p1 == p0) listOfNotNull(Opt(p0, white, true), said("pad_v_pads_same").takeIf { it.isNotEmpty() }?.let { Opt(it, white, false) })
             else listOf(Opt(p0, white, v.bank == 0, 0), Opt(p1, white, v.bank == 1, 1)))
-        if (v.knobsOther.isNotEmpty()) row("KNOB BANK", false, qs[2], listOf(Opt(strings("pad_v_knobs_white"), white, false, 0), Opt(strings("pad_v_knobs_amber"), KNOBS_2, false, 1)))
+        if (v.knobsOther.isNotEmpty()) row("KNOB BANK", false, qs[2], listOf(Opt(strings(if (v.mode == "pad_v_sampler") "pad_v_knobs_beat" else "pad_v_knobs_white"), white, false, 0), Opt(strings(if (v.mode == "pad_v_sampler") "pad_v_knobs_tape" else "pad_v_knobs_amber"), KNOBS_2, false, 1)))
         val top = y - rowPitch + 26f
 
         // what is said under the pad: the mode's tips, then the lesson, the menu and the way out
@@ -440,7 +449,7 @@ class VmsPadHud {
         val tipsH = if (tipsOf.isEmpty()) 0f else tips(c, tipsOf, x0, right, 0f, draw = false)
         val footH = if (foot.isEmpty()) 0f else tips(c, foot, x0, right, 0f, draw = false) + 8f
         val under = tipsH + footH + 24f
-        val buttons = listOf("play" to said("pad_v_how_play"), "stop" to said("pad_v_how_stop"), "record" to said("pad_v_how_rec_$id").ifEmpty { said("pad_v_how_rec") }).filter { it.second.isNotEmpty() }
+        val buttons = listOf("play" to said("pad_v_how_play"), "stop" to said("pad_v_how_stop"), "record" to said("pad_v_how_rec_${id}_${v.bank}").ifEmpty { said("pad_v_how_rec_$id") }.ifEmpty { said("pad_v_how_rec") }).filter { it.second.isNotEmpty() }
 
         val first = if (v.knobBank == 0) v.knobs else v.knobsOther
         val second = if (v.knobBank == 0) v.knobsOther else v.knobs
@@ -538,7 +547,7 @@ class VmsPadHud {
         val white = Design.TEXT
         val ph = pitch - GAP_PAD
         val steps = writes(v)
-        val sampler = modeId(v) == "sampler"
+        val sampler = v.mode == "pad_v_sampler" && v.bank == 0
         for (row in 0 until 4) for (col in 0 until 4) {
             val i = (3 - row) * 4 + col
             val p = v.pads.getOrNull(i) ?: continue
@@ -556,6 +565,7 @@ class VmsPadHud {
             val ls = when {
                 steps -> listOf("${i + 1}")
                 mute -> lines(words(strings("vms_" + p.label.removePrefix("pad_v_mute_"))))
+                p.label.startsWith("pad_v_") -> lines(words(strings(p.label)))
                 // (a name a person or a kit gave: a sound, behind its place's number)
                 p.label.isNotEmpty() && p.text.isNotEmpty() -> lines(p.label, given = true)
                 p.text.isNotEmpty() -> listOf(fit(p.text, room, body))
@@ -581,6 +591,7 @@ class VmsPadHud {
     }
 
     companion object {
+        private val OF_STEP = setOf("pad_v_pitch", "pad_v_accent", "pad_v_loudness", "pad_v_roll", "pad_v_bars", "pad_v_length")
         /** The line the picture leaves free at its foot while a pad plays, design px. */
         const val STRIP = 64f
         /** The pad mirror's size and the gap between its squares. */
