@@ -45,6 +45,11 @@ class LiveFeed(
     /** The source's main stream instead of its small one. */
     val main: Boolean,
     private val looper: Looper = sharedLooper(),
+    /**
+     * A window's picture may be a few seconds old, so it keeps [WINDOW_MS] of it in hand: the network's hiccups do not show.
+     * The overlay (somebody rings) and the stills want it at once.
+     */
+    private val patient: Boolean = false,
 ) {
     companion object {
         const val UA = "Mozilla/5.0 (Linux; Android 11) Polyorama"
@@ -53,8 +58,11 @@ class LiveFeed(
         private val lookup = Executors.newCachedThreadPool { r -> Thread(r, "windows-lookup").apply { isDaemon = true } }
         /** The token of a pending reopen (a pause cancels it). */
         private val RETRY = Any()
-        private const val RETRY_MIN_MS = 3_000L
+        private const val RETRY_MIN_MS = 1_000L
         private const val RETRY_MAX_MS = 60_000L
+        private const val WINDOW_MS = 2_500
+        /** Played this long: what failed before is over. */
+        private const val WELL_MS = 30_000L
 
         /**
          * go2rtc takes `<stream>?video` when asked what is in it, but not `<stream>/trackID=0?video`, which is how Media3
@@ -127,6 +135,10 @@ class LiveFeed(
     /** The video decoder in use (`c2.android.avc.decoder` = the software one) and the frames it dropped: how many windows a wall takes. */
     @Volatile var decoder = ""; private set
     @Volatile var dropped = 0L; private set
+    /** Written by the scene: how often and how long its window had no picture, and since when it has none (elapsed ms, 0 = it has). */
+    @Volatile var gaps = 0
+    @Volatile var gapMs = 0L
+    @Volatile var lostAt = 0L
     /** The address actually played, for the logs (redacted). */
     @Volatile var playing = ""; private set
     /** Called on the player thread when the first picture arrives (the overlay hides its still). */
@@ -163,6 +175,9 @@ class LiveFeed(
         paused = false
         h.post { open() }
     }
+
+    /** It says it plays but no picture comes ([ms] now): opened again. (RTSP over TCP can stay silent for good.) */
+    fun stalled(ms: Long) { h.post { if (showing && !paused) failed("no new picture for ${ms / 1000} s") } }
 
     fun close() {
         closed = true
@@ -218,7 +233,9 @@ class LiveFeed(
 
     private fun build(): ExoPlayer {
         // A camera is live: start after half a second of it, keep a few seconds at most (a window that lags is no window).
-        val load = DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 6_000, 500, 1_000).build()
+        val load = DefaultLoadControl.Builder().apply {
+            if (patient) setBufferDurationsMs(8_000, 15_000, WINDOW_MS, WINDOW_MS) else setBufferDurationsMs(1_500, 6_000, 500, 1_000)
+        }.build()
         // When the hardware decoders run out (several windows), the next decoder (software) takes the stream.
         val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true).setMediaCodecSelector(DECODERS)
         val p = ExoPlayer.Builder(ctx, renderers).setLooper(looper).setLoadControl(load).build()
@@ -280,6 +297,7 @@ class LiveFeed(
 
     private fun failed(why: String) {
         if (closed) return
+        if (showing && SystemClock.elapsedRealtime() - firstFrameMs > WELL_MS) { failures = 0; retryMs = RETRY_MIN_MS }
         failures++
         error = why.take(200)
         state = "retrying"

@@ -9,7 +9,7 @@ import java.net.URLEncoder
  * the home's own (the NVR's) and a few from around the world, "so the room feels like it is somewhere else".
  *
  * Plain data, no Android: the cameras the home knows ([Source]) and the windows each projector's wall shows
- * ([Pane]). The cluster document holds both (`windows.src.<id>`, `windows.at.<unit>`), so every wall knows every
+ * ([Pane]). The cluster document holds both (`windows.src.<id>`, `windows.at.<unit>`, or `windows.at.<room>.<surface>` for a wall with a role), so every wall knows every
  * window and a wall that was off catches up. Only two looks (owner): a modern PVC window and a monitor.
  */
 
@@ -53,12 +53,7 @@ data class Source(
     val underwater: Boolean = false,
     /** What to cut off its picture (left, top, right, bottom, fractions): burned-in text, visitors' heads. */
     val trim: List<Double> = NO_TRIM,
-    /** Home's own cameras: which comes first (1 = the front wall, 0 = after the numbered ones), and its look there. */
-    val order: Int = 0,
-    val look: Style? = null,
 ) {
-    /** One of the home's own (the NVR's, or typed in without a place in the world): shown by [HomeWindows]. */
-    val home: Boolean get() = origin == Origin.NVR || (origin == Origin.OWN && place.isEmpty() && tz.isEmpty())
     val located: Boolean get() = !lat.isNaN() && !lon.isNaN()
 }
 
@@ -183,7 +178,7 @@ object Windows {
         "steps" to s.steps.map { linkedMapOf("url" to it.url, "take" to LinkedHashMap(it.take)) },
         "origin" to s.origin.id, "sound" to s.sound, "nvr" to s.nvr,
         "tz" to s.tz, "lat" to s.lat.takeIf { !it.isNaN() }, "lon" to s.lon.takeIf { !it.isNaN() }, "underwater" to s.underwater,
-        "trim" to s.trim.takeIf { it != NO_TRIM }, "order" to s.order.takeIf { it != 0 }, "look" to s.look?.id,
+        "trim" to s.trim.takeIf { it != NO_TRIM },
     )
 
     /** Four fractions (left, top, right, bottom) that leave at least a third of the picture each way; else no trim. */
@@ -229,8 +224,6 @@ object Windows {
             lon = (o["lon"] as? Number)?.toDouble()?.takeIf { it in -180.0..180.0 } ?: Double.NaN,
             underwater = o["underwater"] as? Boolean ?: false,
             trim = validTrim(o["trim"] as? List<*>),
-            order = (o["order"] as? Number)?.toInt()?.coerceIn(0, 99) ?: 0,
-            look = (o["look"] as? String)?.let { l -> Style.values().firstOrNull { it.id == l } },
         )
     }
 
@@ -463,12 +456,6 @@ object FrigateImport {
                 else -> null
             }
         }
-    }
-
-    /** Which cameras send pictures now, from Frigate's `/api/stats` ([Source.nvr] names); null when it does not say. */
-    fun alive(stats: Map<String, Any?>): Set<String>? {
-        val cams = stats["cameras"] as? Map<*, *> ?: return null
-        return cams.mapNotNull { (k, v) -> (k as? String)?.takeIf { (((v as? Map<*, *>)?.get("camera_fps") as? Number)?.toDouble() ?: 0.0) > 0.0 } }.toSet()
     }
 
     /** [config]'s cameras as sources, streamed by the go2rtc next to the Frigate at [frigateUrl]. */

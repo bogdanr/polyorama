@@ -3816,9 +3816,7 @@
     <!-- Ferestre / Windows (plan camera-windows v1): the scene, its web page and the camera over everything -->
     <string name="scene_windows">Windows</string>
     <string name="item_windows_hint">Live cameras as windows on the walls: the yard, or somewhere far away</string>
-    <string name="windows_connecting">connecting…</string>
     <string name="windows_home">Home</string>
-    <string name="windows_no_signal">no signal</string>
     <string name="win_loading">Loading the cameras…</string>
     <string name="win_retry">Retry</string>
     <string name="win_started">Windows started in the room</string>
@@ -3861,7 +3859,7 @@
     <string name="win_stream_sub">Small</string>
     <string name="win_stream_main">Big</string>
     <string name="win_remove">Remove window</string>
-    <string name="win_wall_empty">Nothing placed by hand: at Home this wall shows the home\'s cameras by itself.</string>
+    <string name="win_wall_empty">No window here: at Home this wall stays dark.</string>
     <string name="win_add_window">Add a window</string>
     <string name="win_pick_camera">Pick a camera…</string>
     <string name="win_nvr_done">%1$d added, %2$d refreshed</string>
@@ -3901,11 +3899,7 @@
     <string name="win_place_day">it is daytime there now</string>
     <string name="win_place_season">out of season</string>
     <string name="win_place_own">Home</string>
-    <string name="win_home_off">Not working now: %1$s. They come back by themselves when they send a picture again.</string>
-    <string name="win_f_order">Place at Home (1 = the front wall)</string>
-    <string name="win_f_look">Look at Home</string>
-    <string name="win_look_auto">Window</string>
-    <string name="win_f_order_hint">Home shares the cameras that work over the walls by itself: the first one in front, then left and right.</string>
+    <string name="win_no_picture">No picture now: %1$s. The window waits for it, misted over or at night.</string>
     <string name="win_place_own_hint">your own cameras</string>
     <string name="win_role_front">Front</string>
     <string name="win_role_left">Left</string>
@@ -3915,7 +3909,7 @@
     <string name="win_role_floor">Floor</string>
     <string name="win_role_auto">From the room\'s map</string>
     <string name="win_role_none">None</string>
-    <string name="win_own_hint">These show at Home, instead of the cameras shared out by themselves.</string>
+    <string name="win_own_hint">These are the windows of Home: only the cameras you put here, nothing by itself.</string>
     <string name="typing_until_key">To open key %1$s: %2$d of %3$d keys ready</string>
     <string name="typing_all_open">Every key is open!</string>
     <string name="typing_need_careful">%1$s: more careful</string>

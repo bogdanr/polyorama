@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-23
+- en: Windows: when a camera's picture drops, the window keeps the last one, then mists over, then turns to night, and clears when the camera is back; no more black glass and "no signal". Cameras are played with a few seconds in hand, so short hiccups do not show
+  ro: Ferestre: când o cameră se întrerupe, fereastra păstrează ultima imagine, apoi se aburește, apoi se lasă noaptea, și se limpezește când revine camera; gata cu geamul negru și „fără semnal”. Camerele rulează cu câteva secunde de rezervă, așa că sughițurile scurte nu se văd
 - en: VMS-1: the sampler has a beat of its own. PAD BANK turns the pads into the sixteen steps of the sound you played last; hold a step and turn a knob for its loudness, pitch, a roll, the bars it is heard in and its length. Eight patterns, in Session beside the drums and the bass, and in the songs
   ro: VMS-1: samplerul are ritmul lui. PAD BANK face din paduri cei șaisprezece pași ai sunetului cântat ultimul; ții un pas și rotești un buton pentru tărie, înălțime, tremolo, măsurile în care se aude și lungime. Opt ritmuri, în Session lângă tobe și bas, și în melodii
 - en: VMS-1: the mixer has all three machines and shows the room with its loudspeakers, whose cones move; the sand behind you is thrown by every sound and runs to that sound's figure; the bass's octave pads are violet
@@ -35,8 +37,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Copii: poți scrie înălțimea copilului în profilul lui, iar peretele nu mai salvează înălțimea altcuiva drept a lui
 - en: Windows: the whole room goes to a place at once (under water, the Pacific, a mountain cabin, a harbour at night), each with its own sound. By itself it goes where it looks good at that hour; Up and Down on the remote change the place, OK opens the windows
   ro: Ferestre: toată camera merge odată într-un loc (sub apă, Pacific, cabană la munte, port seara), fiecare cu sunetul lui. Singură merge unde arată bine la ora aceea; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele
-- en: Windows, Home: your own cameras spread over the walls by themselves, the yard in front at its full sharpness; one that stops working leaves no black window and comes back by itself. The cat feeder's camera works now (it never did)
-  ro: Ferestre, Acasă: camerele voastre se împart singure pe pereți, curtea în față, la toată claritatea ei; una care nu mai merge nu lasă o fereastră neagră și revine singură. Camera de la hrănitoarea pisicii merge acum (nu mersese niciodată)
+- en: Windows, Home: the cameras you put on each wall, and only those; the yard at its full sharpness
+  ro: Ferestre, Acasă: camerele puse de voi pe fiecare perete și numai ele; curtea, la toată claritatea ei
 - en: Windows: the frames look like real aluminium windows, lit by the room and by what is outside, with the handle where a real one is; OK opens only the active wall's window, and the sound comes from one wall, the one with the room's speakers
   ro: Ferestre: ramele arată ca niște ferestre adevărate de aluminiu, luminate de cameră și de ce e afară, cu mânerul la locul lui; OK deschide doar fereastra de pe peretele activ, iar sunetul vine de pe un singur perete, cel cu boxele camerei
 - en: Windows: a camera that is black or off air gives way to another one by itself, and windows move smoother

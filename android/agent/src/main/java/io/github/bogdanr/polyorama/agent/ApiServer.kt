@@ -3820,7 +3820,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         for ((k, v) in q) {
             if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit", "cue", "cue_at", "cue_value")) continue
             if (Scenes.isVms(d.id) && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion", "role")) continue
-            if (d.dropped(k) || (d.id == Scenes.WINDOWS.id && k in setOf("panes", "open"))) continue
+            if (d.dropped(k) || (d.id == Scenes.WINDOWS.id && k in setOf("panes", "open", "lost"))) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")
             val opts = d.settings[i].options
@@ -3829,7 +3829,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         val lab = io.github.bogdanr.polyorama.agent.mood.MoodLab.start(svc)
         // Ferestre: these windows (this wall's without them), this far open; the streams start with the first frame asked for.
-        if (d.id == Scenes.WINDOWS.id) io.github.bogdanr.polyorama.agent.windows.WindowsDraw.labView(q["panes"], q["open"]?.toDoubleOrNull() ?: 0.0)
+        if (d.id == Scenes.WINDOWS.id) io.github.bogdanr.polyorama.agent.windows.WindowsDraw.labView(q["panes"], q["open"]?.toDoubleOrNull() ?: 0.0, q["lost"]?.toDoubleOrNull() ?: 0.0)
         // VMS-1: a test frame of one picture with its sound going, silently (VmsHost.demo lists the keys).
         // (always through VmsHost.demo: it also holds the place the frame is drawn for, so the wall's own picture is not disturbed)
         val vms = Scenes.isVms(d.id)

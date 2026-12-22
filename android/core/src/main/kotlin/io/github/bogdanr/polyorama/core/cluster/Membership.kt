@@ -60,7 +60,7 @@ object Keys {
 
     /**
      * Ferestre / Windows (plan camera-windows v1): `windows.src.<id>` a camera the walls can show
-     * ([io.github.bogdanr.polyorama.core.windows.Source]), `windows.at.<unit id>` the windows of that projector's wall.
+     * ([io.github.bogdanr.polyorama.core.windows.Source]), `windows.at.<unit id>` or `windows.at.<room>.<surface>` the windows of that wall at Home.
      */
     const val WINDOWS = "windows."
     const val WINDOWS_SOURCE = "windows.src."
@@ -75,6 +75,8 @@ object Keys {
     fun set(key: String) = SET + key
     fun windowsSource(id: String) = WINDOWS_SOURCE + id
     fun windowsAt(unitId: String) = WINDOWS_AT + unitId
+    /** The windows of a room's wall (`front`, ...), whichever projector shows it. */
+    fun windowsAt(room: String, surface: String) = "$WINDOWS_AT$room.$surface"
     fun windowsPlace(id: String) = WINDOWS_PLACE + id
     fun windowsRoles(room: String) = WINDOWS_ROLES + room
     fun video(file: String) = VIDEO + file

@@ -15,11 +15,6 @@ const wallName = w => t('win_wall_n', (w.wall ?? 0) + 1) + (w.name ? ' · ' + w.
 const boxOf = p => p.style === 'full' ? { left: 0, top: 0, width: 100, height: 100 }
   : { left: ((p.x + 1) / 2 - p.w / 2) * 100, top: ((1 - p.y) / 2 - p.h / 2) * 100, width: p.w * 100, height: p.h * 100 }
 
-// The home's own: the NVR's, or typed in without a place in the world (Source.home).
-const isHome = s => s.origin === 'nvr' || (s.origin === 'own' && !s.place && !s.tz)
-// Home's order: the numbered ones first, then by name (HomeWindows.sorted).
-const homeOrder = (a, b) => (a.order || 1e9) - (b.order || 1e9) || a.name.localeCompare(b.name)
-
 export function WindowsPage({ cluster, toast, roomName }) {
   const walls = cluster?.walls || []
   const [data, setData] = useState(null), [error, setError] = useState(''), [scene, setScene] = useState(null)
@@ -46,7 +41,7 @@ export function WindowsPage({ cluster, toast, roomName }) {
   }
   const stop = async () => { try { await post('/api/scene?stop=1'); await load() } catch (e) { toast(e.message, true) } }
   const places = data.places || [], anyOpen = !!(data.open_walls || []).length
-  const panesOn = places.length || sources.some(isHome) || walls.filter(w => (data.walls?.[w.unit_id] || []).length).length
+  const panesOn = places.length || walls.filter(w => (data.walls?.[w.unit_id] || []).length).length
   return html`<div class="windowspage">
     <div class="top"><div><div class="eyebrow">${roomName || t('win_room')} / ${t('ux_library')}</div><h1>${t('scene_windows')}</h1>
       <p class="sub">${t('win_sub')}</p></div>
@@ -91,10 +86,28 @@ export function WindowsPage({ cluster, toast, roomName }) {
 
 const SURFACES = ['front', 'left', 'right', 'back', 'ceiling', 'floor']
 
+/** The windows whose camera sends nothing now (the walls themselves only mist over): asked of every wall while the scene runs. */
+function useLost(running, walls, byId) {
+  const [lost, setLost] = useState([])
+  const ids = walls.filter(w => w.online).map(w => w.unit_id).join(',')
+  useEffect(() => {
+    if (!running) { setLost([]); return }
+    let on = true
+    const ask = async () => {
+      const all = await Promise.all(ids.split(',').filter(Boolean).map(u => api(`/api/u/${u}/api/windows`).then(d => d.here?.feeds || []).catch(() => [])))
+      if (on) setLost([...new Set(all.flat().filter(f => f.lost_s >= 5).map(f => byId[f.source]?.name || f.source))])
+    }
+    ask(); const h = setInterval(ask, 10000)
+    return () => { on = false; clearInterval(h) }
+  }, [running, ids])
+  return lost
+}
+
 /** Where the whole room goes: a card for each place, and which projector shows its front, sides and ceiling. */
 function Places({ data, byId, walls, running, busy, toast, onGo, onSaved }) {
-  const places = data.places || [], own = (data.sources || []).some(isHome) || Object.values(data.walls || {}).some(p => p.length)
-  const cams = (data.sources || []).filter(isHome).sort(homeOrder), off = data.home_off || [], lead1 = cams.find(s => !off.includes(s.id))
+  const places = data.places || [], own = Object.values(data.walls || {}).some(p => p.length)
+  const lead1 = byId[(data.walls?.[data.roles?.front] || Object.values(data.walls || {}).find(p => p.length) || [])[0]?.source]
+  const lost = useLost(running, walls, byId)
   const fromCatalog = async () => {
     try { const r = checked(await post('/api/windows/places?' + q({ catalog: 'all' }))); toast(t('win_places_added', (r.added || []).length)); onSaved() } catch (e) { toast(e.message, true) }
   }
@@ -113,7 +126,7 @@ function Places({ data, byId, walls, running, busy, toast, onGo, onSaved }) {
     })}
       ${own && html`<button class=${'winplace' + (here('own') ? ' on' : '')} aria-pressed=${here('own')} disabled=${busy} onClick=${() => onGo('own')}>
         <span class="winplacepic">${lead1 ? html`<img src=${stillOf(lead1)} alt="" loading="lazy" onError=${e => { e.target.style.display = 'none' }}/>` : html`<${Icon} name="WINDOW" size=${34}/>`}</span><b>${t('win_place_own')}</b><small class="muted">${here('own') ? t('win_place_here') : t('win_place_own_hint')}</small></button>`}</div>
-    ${!!off.length && html`<p class="medianotice" role="status">${t('win_home_off', cams.filter(s => off.includes(s.id)).map(s => s.name).join(', '))}</p>`}
+    ${!!lost.length && html`<p class="medianotice" role="status">${t('win_no_picture', lost.join(', '))}</p>`}
     <div class="row wrap winroles">${used.map(s => html`<label class="f" key=${s}>${t('win_role_' + s)}<select value=${data.roles_chosen?.[s] || ''} onChange=${e => role(s, e.target.value)}>
       <option value="">${t('win_role_auto')}${!data.roles_chosen?.[s] && data.roles?.[s] ? ' (' + nameOf(data.roles[s]) + ')' : ''}</option>
       <option value="-">${t('win_role_none')}</option>${walls.map(w => html`<option value=${w.unit_id}>${wallName(w)}</option>`)}</select></label>`)}</div>`}
@@ -237,14 +250,14 @@ function CatalogDialog({ toast, onClose }) {
 /** A camera typed in (an RTSP or HLS address), or one already here changed. A password stays hidden: saving it back keeps it. */
 function SourceDialog({ source, toast, onClose }) {
   const s = source || {}
-  const [f, setF] = useState({ name: s.name || '', url: s.url || '', main: s.main || '', place: s.place || '', sound: s.sound ?? true, order: s.order || '', look: s.look || '' })
+  const [f, setF] = useState({ name: s.name || '', url: s.url || '', main: s.main || '', place: s.place || '', sound: s.sound ?? true })
   const [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const save = async e => {
     e?.preventDefault()
     setBusy(true)
     try {
-      checked(await post('/api/windows/source', { id: s.id || undefined, name: f.name.trim(), url: s.steps?.length ? undefined : f.url.trim(), main: f.main.trim(), place: f.place.trim(), sound: f.sound ? 1 : 0, ...(source && isHome(s) ? { order: f.order || 0, look: f.look } : {}) }))
+      checked(await post('/api/windows/source', { id: s.id || undefined, name: f.name.trim(), url: s.steps?.length ? undefined : f.url.trim(), main: f.main.trim(), place: f.place.trim(), sound: f.sound ? 1 : 0 }))
       toast(t('win_saved', f.name)); onClose(true)
     } catch (err) { toast(err.message, true); setBusy(false) }
   }
@@ -254,10 +267,6 @@ function SourceDialog({ source, toast, onClose }) {
       ${s.steps?.length ? html`<p class="muted small">${t('win_found_by_steps')}</p>` : html`<label class="f">${t('win_f_url')}<input value=${f.url} required placeholder="rtsp://… / https://….m3u8" onInput=${set('url')}/></label>`}
       <label class="f">${t('win_f_main')}<input value=${f.main} placeholder=${t('win_f_optional')} onInput=${set('main')}/></label>
       <label class="f">${t('win_f_place')}<input value=${f.place} maxlength="60" placeholder=${t('win_f_optional')} onInput=${set('place')}/></label>
-      ${source && isHome(s) && html`<div class="row wrap"><label class="f">${t('win_f_order')}<input type="number" min="0" max="99" value=${f.order} placeholder=${t('win_f_optional')} onInput=${set('order')}/></label>
-        <label class="f">${t('win_f_look')}<select value=${f.look} onChange=${set('look')}><option value="">${t('win_look_auto')}</option>
-          <option value="monitor">${t('win_style_monitor')}</option><option value="porthole">${t('win_style_porthole')}</option></select></label></div>
-        <p class="muted small">${t('win_f_order_hint')}</p>`}
       <label class="check"><input type="checkbox" checked=${f.sound} onChange=${set('sound')}/> ${t('win_f_sound')}</label>
       <p class="muted small">${t('win_f_hint')}</p>
       <div class="row end"><button type="button" class="btn" onClick=${() => onClose(false)}>${t('win_cancel')}</button><button class="btn primary" disabled=${busy || !f.name.trim()}>${t('win_save')}</button></div>

@@ -89,7 +89,8 @@ class WindowsHttp(private val svc: AgentService) {
     private fun state(): Out {
         val feeds = WindowsDraw.status.map { f ->
             linkedMapOf("source" to f.source.id, "main" to f.main, "state" to f.state, "error" to f.error, "w" to f.videoW, "h" to f.videoH,
-                "showing" to f.showing, "address" to f.playing, "decoder" to f.decoder, "dropped" to f.dropped)
+                "showing" to f.showing, "address" to f.playing, "decoder" to f.decoder, "dropped" to f.dropped,
+                "gaps" to f.gaps, "gap_s" to f.gapMs / 1000, "lost_s" to f.lostAt.let { if (it == 0L) 0 else (SystemClock.elapsedRealtime() - it) / 1000 })
         }
         val until = WindowsOverlay.untilMs
         return ok(
@@ -98,8 +99,6 @@ class WindowsHttp(private val svc: AgentService) {
             "open" to WindowsOpen.target,
             "open_walls" to WindowsOpen.walls(svc.store.unitId).toList(),
             "sound_wall" to WindowsStore.soundUnit(),
-            "home" to WindowsStore.homeArrangement().entries.associate { (s, l) -> s.id to l.map(Windows::paneMap) },
-            "home_off" to WindowsStore.sources.values.filter { it.home && !WindowsHome.alive(it) }.map { it.id },
             "place" to WindowsStore.placeId(),
             "places" to svc.showMs().let { now -> WindowPlaces.sorted(WindowsStore.places.values).map {
                 WindowPlaces.map(it) + mapOf("lit" to WindowPlaces.lit(it, now), "in_season" to WindowPlaces.inSeason(it, now)) } },
@@ -107,7 +106,7 @@ class WindowsHttp(private val svc: AgentService) {
             "roles_chosen" to WindowsStore.chosenRoles().entries.associate { it.key.id to it.value },
             "ambience" to WindowsAmbience.state,
             "instead" to WindowsDraw.instead,
-            "walls" to WindowsStore.walls.mapValues { (_, v) -> v.map(Windows::paneMap) },
+            "walls" to (svc.store.members().map { it.unitId } + svc.store.unitId).distinct().associateWith { WindowsStore.homeOf(it).map(Windows::paneMap) }.filterValues { it.isNotEmpty() },
             "here" to linkedMapOf("feeds" to feeds, "overlay" to WindowsOverlay.showing?.let { s ->
                 val f = WindowsOverlay.player
                 linkedMapOf("source" to s, "left_s" to ((until - SystemClock.elapsedRealtime()) / 1000).coerceAtLeast(0),
@@ -159,8 +158,6 @@ class WindowsHttp(private val svc: AgentService) {
             "lat" to (q["lat"]?.let { it.trim().toDoubleOrNull() } ?: old?.lat?.takeIf { !it.isNaN() }),
             "lon" to (q["lon"]?.let { it.trim().toDoubleOrNull() } ?: old?.lon?.takeIf { !it.isNaN() }),
             "underwater" to bool(q["underwater"], old?.underwater ?: false),
-            "order" to (q["order"]?.trim()?.toIntOrNull() ?: old?.order),
-            "look" to (q["look"]?.trim() ?: old?.look?.id),
             "trim" to (q["trim"]?.let { t -> t.split(',').map { it.trim().toDoubleOrNull() } } ?: old?.trim),
         )
         val s = Windows.source(map) ?: return bad("url: an rtsp:// or http(s):// stream (or steps that find one)")

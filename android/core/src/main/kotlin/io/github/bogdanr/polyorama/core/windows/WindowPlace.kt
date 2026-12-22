@@ -41,7 +41,10 @@ data class WindowPlace(
 }
 
 object WindowPlaces {
-    /** The windows placed by hand on each projector ([io.github.bogdanr.polyorama.core.windows.Pane] per unit), as before places. */
+    /**
+     * Home: the windows somebody put on each wall, and only those (owner 2026-12-23: "setăm unele care sunt agreate și le
+     * lăsăm pe alea"). A camera that is merely added is never shown by itself.
+     */
     const val OWN = "own"
     const val AUTO = "auto"
     const val MAX = 16
@@ -177,41 +180,40 @@ object PlaceRoles {
 }
 
 /**
- * Home (owner 2026-12-22: "handle all my home cameras properly"): the home's own cameras that work now, shared out over
- * the room's walls by themselves; a camera that dies leaves no black window, one that comes back takes its place again.
- * The same answer on every wall, from the cameras and the walls alone.
+ * How a window behaves when its camera's picture goes away (owner 2026-12-23: a dropped stream looked like a glitch): the
+ * last picture stays, then the glass mists over in that picture's own colours, then night falls outside. When the picture
+ * is back it is morning first, then the mist goes. A window that has had no picture yet starts at night.
  */
-object HomeWindows {
-    /** Who gets a camera first, and who gets the second ones: the front keeps one big view as long as it can. */
-    private val FIRST = listOf(Surface.FRONT, Surface.LEFT, Surface.RIGHT, Surface.BACK)
-    private val MORE = listOf(Surface.LEFT, Surface.RIGHT, Surface.BACK, Surface.FRONT)
+class WindowVeil {
+    /** How far the mist is, how far the night (0..1), and the live picture over the held one (0..1). */
+    var mist = 1.0; private set
+    var dusk = 1.0; private set
+    var live = 0.0; private set
+    private var c = DUSK_AT + DUSK_S
+    /** Only the camera's picture, nothing over it. */
+    val clear: Boolean get() = live >= 1.0 && mist <= 0.0 && dusk <= 0.0
 
-    fun sorted(cameras: Collection<Source>): List<Source> =
-        cameras.sortedWith(compareBy({ if (it.order == 0) Int.MAX_VALUE else it.order }, { it.name.lowercase() }, { it.id }))
-
-    /** [walls]: the surfaces a projector shows and nobody arranged by hand. */
-    fun arrange(live: Collection<Source>, walls: Set<Surface>): Map<Surface, List<Pane>> {
-        val first = FIRST.filter { it in walls }
-        if (first.isEmpty()) return emptyMap()
-        val more = MORE.filter { it in walls }
-        val on = LinkedHashMap<Surface, MutableList<Source>>()
-        sorted(live).take(first.size * Windows.MAX_PANES).forEachIndexed { i, s ->
-            on.getOrPut(if (i < first.size) first[i] else more[(i - first.size) % more.size]) { mutableListOf() } += s
+    /** [dt] seconds more, with ([ok]) or without a picture. */
+    fun step(dt: Double, ok: Boolean) {
+        if (ok) {
+            live = minOf(1.0, live + dt / FADE_S)
+            val day = minOf(dusk * DAWN_S, dt)
+            dusk = if (day < dt) 0.0 else dusk - day / DAWN_S
+            mist = maxOf(0.0, mist - (dt - day) / CLEAR_S)
+            // A picture that goes again half way through: on from here, not from the start.
+            c = when { dusk > 0.0 -> DUSK_AT + dusk * DUSK_S; mist > 0.0 -> MIST_AT + mist * MIST_S; else -> 0.0 }
+        } else {
+            live = 0.0
+            c = minOf(c + dt, DUSK_AT + DUSK_S)
+            mist = ((c - MIST_AT) / MIST_S).coerceIn(0.0, 1.0)
+            dusk = ((c - DUSK_AT) / DUSK_S).coerceIn(0.0, 1.0)
         }
-        return on.mapValues { (_, cams) -> cams.take(Windows.MAX_PANES).let { l -> l.mapIndexed { i, s -> pane(s, i, l.size) } } }
     }
 
-    /** The [i]-th of [n] windows on a wall: one big; a big one and small ones beside it; four alike. */
-    private fun pane(s: Source, i: Int, n: Int): Pane {
-        val style = s.look ?: Windows.defaultStyle(s)
-        val p = Pane(s.id, style = if (style == Style.FULL && n > 1) Style.MONITOR else style)
-        return when {
-            n == 1 -> p.copy(w = 0.86, h = 0.88)
-            n >= 4 -> p.copy(x = if (i % 2 == 0) -0.47 else 0.47, y = if (i < 2) 0.47 else -0.47, w = 0.43, h = 0.43)
-            i == 0 -> p.copy(x = -0.35, w = 0.59, h = 0.80)
-            n == 2 -> p.copy(x = 0.65, w = 0.29, h = 0.50)
-            else -> p.copy(x = 0.65, y = if (i == 1) 0.42 else -0.42, w = 0.29, h = 0.38)
-        }
+    companion object {
+        const val MIST_AT = 5.0; const val MIST_S = 15.0
+        const val DUSK_AT = 60.0; const val DUSK_S = 60.0
+        const val DAWN_S = 0.8; const val CLEAR_S = 1.4; const val FADE_S = 0.6
     }
 }
 

@@ -6,7 +6,6 @@ import io.github.bogdanr.polyorama.agent.HomeActivity
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.core.cluster.Keys
 import io.github.bogdanr.polyorama.core.room.Surface
-import io.github.bogdanr.polyorama.core.windows.HomeWindows
 import io.github.bogdanr.polyorama.core.windows.Pane
 import io.github.bogdanr.polyorama.core.windows.PlaceRoles
 import io.github.bogdanr.polyorama.core.windows.SoundWall
@@ -17,7 +16,7 @@ import io.github.bogdanr.polyorama.core.windows.Windows
 
 /**
  * The home's cameras and every wall's windows (plan camera-windows v1), from the cluster document: one key per
- * camera (`windows.src.<id>`), one per projector (`windows.at.<unit>`) and one per place the whole room can go to
+ * camera (`windows.src.<id>`), one per wall of Home (`windows.at.`) and one per place the whole room can go to
  * (`windows.place.<id>`, owner 2026-12-22), with the place chosen (`windows.now`) and who shows its surfaces
  * (`windows.roles.<room>`). The newest write of a key wins; a
  * projector that was off catches up when it is back. Read by the scene on every frame, so reads are a field.
@@ -26,8 +25,8 @@ object WindowsStore {
     @Volatile private var svc: AgentService? = null
     @Volatile var sources: Map<String, Source> = emptyMap()
         private set
-    @Volatile var walls: Map<String, List<Pane>> = emptyMap()
-        private set
+    /** Home's windows as stored: by unit id, or by "<room>.<surface>" for a wall with a role in the places ([homeOf]). */
+    @Volatile private var walls: Map<String, List<Pane>> = emptyMap()
     @Volatile var places: Map<String, WindowPlace> = emptyMap()
         private set
     @Volatile private var choice: WindowPlaces.Choice? = null
@@ -67,7 +66,6 @@ object WindowsStore {
     /** The scene this wall shows started at [t0Ms]. */
     fun run(t0Ms: Long) {
         runT0 = t0Ms
-        if (placeId() == WindowPlaces.OWN) svc?.let(WindowsHome::ask)
         val now = android.os.SystemClock.elapsedRealtime()
         if (places.isEmpty() && !hasOwn() && svc != null && (askedAt == 0L || now - askedAt > 60_000L)) {
             // Nothing here yet: the catalog's places, so the scene shows something the first time it is opened.
@@ -83,7 +81,7 @@ object WindowsStore {
     }
     @Volatile private var askedAt = 0L
 
-    /** The place the room is at ([WindowPlaces.OWN]: each wall's own windows). */
+    /** The place the room is at ([WindowPlaces.OWN]: Home). */
     fun placeId(): String = WindowPlaces.current(places, choice,
         if (runT0 != 0L) runT0 else (svc?.showMs() ?: System.currentTimeMillis()) / 3_600_000L * 3_600_000L)
     fun place(): WindowPlace? = places[placeId()]
@@ -119,8 +117,7 @@ object WindowsStore {
         val p = place()
         val r = roles()
         if (p != null) return r.filterKeys { p.walls[it]?.isNotEmpty() == true }
-        val home = homeWalls()
-        return r.filter { (s, u) -> walls[u]?.isNotEmpty() == true || home[s]?.isNotEmpty() == true }
+        return r.filterValues { homeOf(it).isNotEmpty() }
     }
 
     @Volatile private var soundUnit: String? = null
@@ -141,45 +138,26 @@ object WindowsStore {
     }
     fun soundUnit(): String? { soundHere(); return soundUnit }
 
-    private class HomeAt(val rev: Long, val live: Long, val roles: Map<Surface, String>, val walls: Map<Surface, List<Pane>>)
-    @Volatile private var homeAt: HomeAt? = null
+    private fun room(svc: AgentService) = svc.roomOrNull?.myRoom() ?: Keys.DEFAULT_ROOM
 
-    /** The home's own cameras on the walls nobody arranged by hand ([HomeWindows]); worked out again when something changes. */
-    private fun homeWalls(): Map<Surface, List<Pane>> {
-        val r = roles(); val l = WindowsHome.rev
-        homeAt?.takeIf { it.rev == rev && it.live == l && it.roles == r }?.let { return it.walls }
-        val byHand = walls.values.flatten().map { it.source }.toSet()
-        val cams = sources.values.filter { it.home && it.id !in byHand && WindowsHome.alive(it) }
-        val w = HomeWindows.arrange(cams, r.filterValues { walls[it].isNullOrEmpty() }.keys)
-        homeAt = HomeAt(rev, l, r, w)
-        return w
+    /** Home's windows on [unit]'s wall: the wall's own (front, left, ...), else what was put on this projector. */
+    fun homeOf(unit: String): List<Pane> {
+        val svc = svc ?: return emptyList()
+        val s = roles().entries.firstOrNull { it.value == unit }?.key
+        return s?.let { walls["${room(svc)}.${it.id}"] } ?: walls[unit].orEmpty()
     }
-
-    fun waiting(): Boolean = svc?.let(WindowsHome::waiting) ?: false
-
-    /** The room is at Home in this scene now: the NVR is asked again and again (also by a wall with nothing to show). */
-    fun atHome(): Boolean {
-        val st = svc?.cluster?.view()?.state ?: return false
-        return st.overlay == io.github.bogdanr.polyorama.core.remote.Overlay.SCENE && st.scene == Windows.SCENE && placeId() == WindowPlaces.OWN
-    }
-
-    /** What every surface shows at home by itself, for the web page. */
-    fun homeArrangement(): Map<Surface, List<Pane>> = homeWalls()
 
     /** This projector's windows whose camera (or one to show instead) is known: the place's, or its own. */
     fun here(): List<Pane> {
         val s = svc ?: return emptyList()
         val all = sources
         val p = place()
-        val panes = if (p == null) walls[s.store.unitId].orEmpty().ifEmpty { mySurface()?.let { homeWalls()[it] }.orEmpty() } else mySurface()?.let { p.walls[it] }.orEmpty()
+        val panes = if (p == null) homeOf(s.store.unitId) else mySurface()?.let { p.walls[it] }.orEmpty()
         return panes.filter { it.source in all || it.alt.any { a -> a in all } }
     }
 
-    /** There is a Home to go to: a camera of the home's own, or a window somebody placed by hand. */
-    fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() } || sources.values.any { it.home }
-
-    /** The home's cameras that work are others now: the scene takes them, and a wall's lamp follows. */
-    fun camerasChanged() { HomeActivity.current?.let { a -> a.runOnUiThread { a.wallScreenChanged() } } }
+    /** There is a Home to go to: a window somebody put on a wall. */
+    fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() }
 
     fun choose(id: String, who: String) {
         val svc = svc ?: return
@@ -215,7 +193,7 @@ object WindowsStore {
         val svc = svc ?: return
         val changes = LinkedHashMap<String, String?>()
         changes[Keys.windowsSource(id)] = null
-        for ((unit, panes) in walls) if (panes.any { it.source == id }) changes[Keys.windowsAt(unit)] = Windows.encode(panes.filter { it.source != id })
+        for ((unit, panes) in walls) if (panes.any { it.source == id }) changes[Keys.WINDOWS_AT + unit] = Windows.encode(panes.filter { it.source != id })
         svc.store.put(changes, "windows: $id deleted by $who")
     }
 
@@ -227,6 +205,10 @@ object WindowsStore {
 
     fun putWall(unit: String, panes: List<Pane>, who: String) {
         val svc = svc ?: return
-        svc.store.put(Keys.windowsAt(unit), if (panes.isEmpty()) null else Windows.encode(panes.take(Windows.MAX_PANES)), "windows: wall $unit set by $who")
+        val text = if (panes.isEmpty()) null else Windows.encode(panes.take(Windows.MAX_PANES))
+        val s = roles().entries.firstOrNull { it.value == unit }?.key
+        if (s == null) { svc.store.put(Keys.windowsAt(unit), text, "windows: wall $unit set by $who"); return }
+        // The wall's, not the projector's: another one that shows the front tomorrow shows its windows.
+        svc.store.put(linkedMapOf(Keys.windowsAt(room(svc), s.id) to text, Keys.windowsAt(unit) to null), "windows: ${s.id} wall set by $who")
     }
 }

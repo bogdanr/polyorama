@@ -27,6 +27,7 @@ import io.github.bogdanr.polyorama.core.windows.PictureCheck
 import io.github.bogdanr.polyorama.core.windows.PlaceLine
 import io.github.bogdanr.polyorama.core.windows.Source
 import io.github.bogdanr.polyorama.core.windows.Style
+import io.github.bogdanr.polyorama.core.windows.WindowVeil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -38,7 +39,7 @@ import kotlin.math.sin
  * ([WindowsStore.here]); a wall without one shows black and its lamp goes off ([SceneSnap.blank], set by the launcher).
  *
  * One player per camera on this wall ([LiveFeed]) plays into a SurfaceTexture; the picture fills its window's glass,
- * cropped round its middle, and fades up when its first frame comes.
+ * cropped round its middle. While there is none the glass keeps the last one, mists over and turns to night ([Glass]).
  *
  * The looks (owner 2026-12-12, "ceva fotorealist modern gen schuco antracit", "hublou extrem de fotorealist"):
  * - a window: an anthracite aluminium frame and sash drawn from a real profile ([WindowShaders], [WindowFrames]), nothing
@@ -59,10 +60,43 @@ internal class WindowsDraw(
         val m = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
         /** A new picture waits in the SurfaceTexture (set on the player thread): only then is it latched. */
         @Volatile var fresh = false
+        /** Pictures since the stream was (re)opened, and when the last one came. */
+        var pictures = 0
+        var pictureAt = 0L
+        /** It sends pictures now. (The first one of a stream is often blank, and stands still until the player has enough in hand.) */
+        fun ok(now: Long, need: Int) = live.showing && live.videoW > 0 && pictures >= need && now - pictureAt < STILL_MS
+    }
+
+    /**
+     * One window's glass: what is seen in it when its camera's picture is not ([WindowVeil]). It outlives the stream: the
+     * main stream giving way to the small one, or another camera standing in, is the same mist coming and going.
+     */
+    private class Glass {
+        val veil = WindowVeil()
+        /** The last picture before it went, as it was in this glass (0 = none). */
+        var hold = 0; var holdW = 0; var holdH = 0
+        /** The mist, at a quarter of the glass each way (it is soft anyway, and four full windows of it would be 60 ms). */
+        var fog = 0; var fogW = 0; var fogH = 0
+        /** The feed it shows, and whether that one sent pictures at the last frame. */
+        var key = ""; var ok = false
+        var lostAt = 0L
         /** The picture at 16 x 9, a little behind it: the colours the frame round it takes. */
         var glow = 0
         var glowAt = 0L
+        /** How much of the outside's light is left for the frame. */
+        val light: Float get() = if (glowAt == 0L) 0f else ((1 - veil.dusk) * (1 - 0.35 * veil.mist)).toFloat()
+        fun free(gl: Boolean) {
+            if (gl) for (t in intArrayOf(hold, fog, glow)) if (t != 0) glDeleteTextures(1, intArrayOf(t), 0)
+            hold = 0; fog = 0; glow = 0; glowAt = 0L
+        }
     }
+
+    /** A stream has started at its this-many-th picture (test frames are few and far between: the first). */
+    private val enough = if (lab) 1 else 3
+    private var glasses: List<Glass> = emptyList()
+    /** Which windows [glasses] are for: other windows, other glass. */
+    private var glassFor: Any? = null
+    private var steppedAt = 0L
 
     private class Tex(val id: Int, val w: Int, val h: Int, val text: String)
 
@@ -74,7 +108,7 @@ internal class WindowsDraw(
     private val labels = HashMap<String, Tex>()
 
     private var vprog = 0; private var tprog = 0; private var mprog = 0
-    private var pprog = 0; private var vao = 0
+    private var pprog = 0; private var hprog = 0; private var gprog = 0; private var vao = 0
     private val frames = WindowFrames { r, w, h -> drawPorthole(r, w, h) }
 
     override val wantFps: Int get() = 30
@@ -88,6 +122,8 @@ internal class WindowsDraw(
         tprog = Gl.program(VS_PX, FS_TEX)
         mprog = Gl.program(VS_PX, FS_MONITOR)
         pprog = Gl.program(VS_PX, FS_PORTHOLE)
+        hprog = Gl.program(VS_PX, FS_VEIL)
+        gprog = Gl.program(VS_PX, FS_GLASS)
         vao = Gfx.vao()
     }
 
@@ -101,10 +137,9 @@ internal class WindowsDraw(
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         val sources = WindowsStore.sources
-        // Home: which cameras work is known in a moment; until then nothing (a window opened now could be a dead one).
         val place = WindowsStore.place()
-        val wait = place == null && WindowsStore.waiting()
-        val panes = ((if (lab) labPanes else null) ?: if (wait) emptyList() else WindowsStore.here()).map { standIn(it, sources) }.filter { it.source in sources }
+        val asked = (if (lab) labPanes else null) ?: WindowsStore.here()
+        val panes = asked.map { standIn(it, sources) }.filter { it.source in sources }
         val want = LinkedHashMap<String, Pair<Source, Boolean>>()
         val keyOf = panes.map { p ->
             val src = sources.getValue(p.source)
@@ -114,8 +149,12 @@ internal class WindowsDraw(
             want[k] = src to main
             k
         }
-        reconcile(want)
         val now = SystemClock.elapsedRealtime()
+        val layout = listOf(place?.id, asked, w, h)
+        if (layout != glassFor) { glassFor = layout; glasses.forEach { it.free(gl = true) }; glasses = panes.map { Glass() }; steppedAt = now }
+        // A window that turns to another stream keeps the last picture of the one it had.
+        for (i in panes.indices) glasses[i].let { g -> if (g.key != keyOf[i]) { feeds[g.key]?.let { if (g.ok) keep(g, it, panes[i], w, h, now) }; g.key = keyOf[i]; g.ok = false } }
+        reconcile(want)
         if (panes.isEmpty() || w <= 0 || h <= 0) { if (!lab) WindowsAmbience.stop(); titleOf = WindowsStore.placeId(); return 0 }
 
         val open = if (lab) labOpen else WindowsOpen.step(now)
@@ -135,7 +174,12 @@ internal class WindowsDraw(
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) // premultiplied
         glBindVertexArray(vao)
         val scale = w / Design.W
-        for (i in panes.indices) feeds[keyOf[i]]?.let { f -> latch(f); if (panes[i].style == Style.PVC) glow(f, PaneFit.rect(panes[i], w, h), w, h, now) }
+        val dt = (now - steppedAt) / 1000.0; steppedAt = now
+        for (i in panes.indices) feeds[keyOf[i]]?.let { f ->
+            latch(f, now)
+            look(glasses[i], f, panes[i], w, h, now, dt)
+            if (panes[i].style == Style.PVC) glow(glasses[i], f, PaneFit.rect(panes[i], w, h), w, h, now)
+        }
         frames.prepare(panes, open, w, h)
         val framed = panes.indices.filter { panes[it].style == Style.PVC || panes[it].style == Style.PORTHOLE }
         var n = 0
@@ -146,23 +190,15 @@ internal class WindowsDraw(
             val f = feeds[keyOf[i]] ?: continue
             val r = PaneFit.rect(p, w, h)
             val g = PaneFit.glass(p, r, w)
-            val a = fadeOf(f, now)
+            val glass = glasses[i]
+            drawPicture(glass, f, p, src, seen(p, w, h), w, h, tS)
             when (p.style) {
-                Style.PVC -> {
-                    if (a > 0f) drawVideo(f, r.inset(WindowFrames.Geo(r, w, h).tf), w, h, a)
-                    frames.draw(framed.indexOf(i), open, WindowFrames.Glow(f.glow, if (f.glowAt != 0L) a else 0f), w, h)
-                }
-                Style.PORTHOLE -> {
-                    if (a > 0f) drawVideo(f, g, w, h, a, circle = true)
-                    frames.draw(framed.indexOf(i), open, null, w, h)
-                }
-                Style.MONITOR -> {
-                    if (a > 0f) drawVideo(f, g, w, h, a)
-                    drawMonitor(r, w, h)
-                }
-                Style.FULL -> if (a > 0f) drawVideo(f, g, w, h, a)
+                Style.PVC -> frames.draw(framed.indexOf(i), open, WindowFrames.Glow(glass.glow, glass.light), w, h)
+                Style.PORTHOLE -> frames.draw(framed.indexOf(i), open, null, w, h)
+                Style.MONITOR -> drawMonitor(r, w, h)
+                Style.FULL -> {}
             }
-            drawLabels(p, src, f, g, w, h, scale, now)
+            drawLabels(p, src, glass, g, w, h, scale)
             n++
         }
         drawTitle(place, w, h, scale, now)
@@ -197,7 +233,7 @@ internal class WindowsDraw(
     private fun check(p: Pane, f: Feed, w: Int, h: Int, now: Long) {
         if (p.alt.isEmpty()) return
         val id = p.source
-        if (!f.live.showing) {
+        if (!f.ok(now, enough)) {
             val since = now - waiting.getOrPut(id) { now }
             if (since > NO_PICTURE_MS || (f.live.failures >= 2 && since > REFUSED_MS)) turn(id, "no picture (${f.live.error.ifEmpty { "it does not come" }})", now)
             return
@@ -237,36 +273,144 @@ internal class WindowsDraw(
     }
 
     /** The newest picture of [f]'s camera into its texture. */
-    private fun latch(f: Feed) {
+    private fun latch(f: Feed, now: Long) {
         if (f.live.paused) f.live.resume()
-        if (f.fresh) { f.fresh = false; try { f.st.updateTexImage(); f.st.getTransformMatrix(f.m) } catch (e: Exception) { /* not yet attached */ } }
+        if (!f.live.showing) f.pictures = 0
+        if (f.fresh) { f.fresh = false; try { f.st.updateTexImage(); f.st.getTransformMatrix(f.m); f.pictures++; f.pictureAt = now } catch (e: Exception) { /* not yet attached */ } }
+        else if (f.live.showing && f.pictures >= 3 && now - f.pictureAt > STALL_MS) { f.live.stalled(now - f.pictureAt); f.pictures = 0 }
         noteSizes(f)
     }
 
-    private fun fadeOf(f: Feed, now: Long): Float = if (f.live.showing && f.live.videoW > 0) smooth(((now - f.live.firstFrameMs) / FADE_MS).toFloat()) else 0f
+    // ---- a picture that is not there ----------------------------------------------------------------------------------
 
-    /** The colours behind window [r], several times a second, each mixed into the last ones so the frame never flickers. */
-    private fun glow(f: Feed, r: PaneFit.Rect, w: Int, h: Int, now: Long) {
-        if (fadeOf(f, now) <= 0f || now - f.glowAt < GLOW_MS) return
+    /** Where [p]'s picture is seen (a window's also behind its sash's bars, for when it opens). */
+    private fun seen(p: Pane, w: Int, h: Int): PaneFit.Rect {
+        val r = PaneFit.rect(p, w, h)
+        return if (p.style == Style.PVC) r.inset(WindowFrames.Geo(r, w, h).tf) else PaneFit.glass(p, r, w)
+    }
+
+    /** [g] a moment later: its picture kept when it goes, the mist and the night on their way, one line in the log for a gap. */
+    private fun look(g: Glass, f: Feed, p: Pane, w: Int, h: Int, now: Long, dt: Double) {
+        val ok = f.ok(now, enough) && !(lab && labLost > 0)
+        if (g.ok && !ok) keep(g, f, p, w, h, now)
+        // Nothing to see through the mist but a night: it lifts on what is outside now.
+        if (ok && !g.ok && (g.hold == 0 || g.veil.dusk >= 1.0)) keep(g, f, p, w, h, now)
+        if (!ok && g.lostAt == 0L) g.lostAt = now
+        f.live.lostAt = if (ok) 0L else g.lostAt
+        if (ok && g.lostAt != 0L) {
+            val gap = now - g.lostAt; g.lostAt = 0L
+            if (f.live.gaps > 0 || f.live.failures > 0 || now - f.live.firstFrameMs > 5_000) {
+                f.live.gapMs += gap
+                if (!lab) AgentLog.add("windows: ${f.live.source.id}: no picture for ${gap / 1000}.${gap % 1000 / 100} s (${f.live.error.ifEmpty { "it stood still" }})")
+            }
+            f.live.gaps++
+        }
+        g.ok = ok
+        g.veil.step(dt, ok)
+        if (lab && labLost > 0) { val v = g.veil; v.step(1e4, true); v.step(labLost, false) }
+        if (g.veil.clear && (g.hold != 0 || g.fog != 0)) { glDeleteTextures(2, intArrayOf(g.hold, g.fog), 0); g.hold = 0; g.fog = 0 }
+    }
+
+    /** [f]'s picture as [p]'s glass shows it, kept with its smaller copies (the mist looks at those). One too old is no last picture. */
+    private fun keep(g: Glass, f: Feed, p: Pane, w: Int, h: Int, now: Long) {
+        if (g.hold != 0) { glDeleteTextures(1, intArrayOf(g.hold), 0); g.hold = 0 }
+        if (f.live.videoW <= 0 || now - f.pictureAt > OLD_MS) return
+        val r = seen(p, w, h)
+        val tw = r.w.toInt().coerceIn(16, 2048); val th = r.h.toInt().coerceIn(16, 2048)
         val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
         if (tinyFbo == 0) tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        if (f.glow == 0) f.glow = tinyTexture()
+        val t = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, t)
+        glTexStorage2D(GL_TEXTURE_2D, 32 - Integer.numberOfLeadingZeros(max(tw, th)), GL_RGBA8, tw, th)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glBindTexture(GL_TEXTURE_2D, 0)
         glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f.glow, 0)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0)
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            glViewport(0, 0, tw, th)
+            glBindVertexArray(vao)
+            glDisable(GL_BLEND)
+            drawVideo(f, PaneFit.Rect(0.0, 0.0, tw.toDouble(), th.toDouble()), tw, th, 1f, circle = p.style == Style.PORTHOLE, fit = r)
+            glBindTexture(GL_TEXTURE_2D, t); glGenerateMipmap(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, 0)
+            g.hold = t; g.holdW = tw; g.holdH = th
+        } else glDeleteTextures(1, intArrayOf(t), 0)
+        glBindFramebuffer(GL_FRAMEBUFFER, was)
+        glViewport(0, 0, w, h)
+        glEnable(GL_BLEND)
+    }
+
+    /** What is in the glass [r]: the camera; the last picture under it while it comes back; mist and night over them. */
+    private fun drawPicture(g: Glass, f: Feed, p: Pane, src: Source, r: PaneFit.Rect, w: Int, h: Int, tS: Double) {
+        val v = g.veil
+        val round = p.style == Style.PORTHOLE
+        if (g.hold != 0 && v.live < 1.0 && v.mist < 1.0) glass(g.hold, r, w, h, round)
+        if (v.live > 0.0) drawVideo(f, r, w, h, smooth(v.live.toFloat()), circle = round)
+        if (v.mist > 0.0 || v.dusk > 0.0) {
+            fog(g, r, w, h, tS, v.mist.toFloat(), smooth(v.dusk.toFloat()), if (src.underwater) 3 else if (p.style == Style.PVC) 1 else 2)
+            glass(g.fog, r, w, h, round)
+        }
+    }
+
+    /** The mist and the night of [g] into its own small picture. [kind]: 1 glass (it mists over from its edges), 2 a screen or no frame (evenly), 3 water. */
+    private fun fog(g: Glass, r: PaneFit.Rect, w: Int, h: Int, tS: Double, mist: Float, dusk: Float, kind: Int) {
+        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
+        if (tinyFbo == 0) tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        if (g.fog == 0) { g.fogW = (r.w / 4).toInt().coerceAtLeast(8); g.fogH = (r.h / 4).toInt().coerceAtLeast(8); g.fog = tinyTexture(g.fogW, g.fogH) }
+        glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.fog, 0)
+        glViewport(0, 0, g.fogW, g.fogH)
+        glDisable(GL_BLEND)
+        glUseProgram(hprog)
+        glUniform4f(glGetUniformLocation(hprog, "u_quad"), 0f, 0f, g.fogW.toFloat(), g.fogH.toFloat())
+        glUniform2f(glGetUniformLocation(hprog, "u_res"), g.fogW.toFloat(), g.fogH.toFloat())
+        glUniform3f(glGetUniformLocation(hprog, "u_size"), g.holdW.toFloat(), g.holdH.toFloat(), if (g.hold != 0) 1f else 0f)
+        glUniform4f(glGetUniformLocation(hprog, "u_look"), mist, dusk, kind.toFloat(), (tS % 3600.0).toFloat())
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, g.hold)
+        glUniform1i(glGetUniformLocation(hprog, "u_hold"), 0)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glEnable(GL_BLEND)
+        glBindFramebuffer(GL_FRAMEBUFFER, was)
+        glViewport(0, 0, w, h)
+    }
+
+    /** A picture of ours ([tex], the kept one or the mist) in the glass [r]. */
+    private fun glass(tex: Int, r: PaneFit.Rect, w: Int, h: Int, round: Boolean) {
+        glUseProgram(gprog)
+        glUniform4f(glGetUniformLocation(gprog, "u_quad"), r.l.toFloat(), r.b.toFloat(), r.r.toFloat(), r.t.toFloat())
+        glUniform2f(glGetUniformLocation(gprog, "u_res"), w.toFloat(), h.toFloat())
+        glUniform1f(glGetUniformLocation(gprog, "u_circle"), if (round) (r.w / 2).toFloat() else 0f)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glUniform1i(glGetUniformLocation(gprog, "u_tex"), 0)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindTexture(GL_TEXTURE_2D, 0)
+    }
+
+    /** The colours behind window [r], several times a second, each mixed into the last ones so the frame never flickers. */
+    private fun glow(g: Glass, f: Feed, r: PaneFit.Rect, w: Int, h: Int, now: Long) {
+        if (!g.ok || now - g.glowAt < GLOW_MS) return
+        val was = IntArray(1).also { glGetIntegerv(GL_FRAMEBUFFER_BINDING, it, 0) }[0]
+        if (tinyFbo == 0) tinyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        if (g.glow == 0) g.glow = tinyTexture()
+        glBindFramebuffer(GL_FRAMEBUFFER, tinyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.glow, 0)
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
             glViewport(0, 0, PictureCheck.W, PictureCheck.H)
             val glass = r.inset(WindowFrames.Geo(r, w, h).tf)
-            drawVideo(f, PaneFit.Rect(0.0, 0.0, PictureCheck.W.toDouble(), PictureCheck.H.toDouble()), PictureCheck.W, PictureCheck.H, if (f.glowAt == 0L) 1f else 0.25f, fit = glass)
-            f.glowAt = now
+            drawVideo(f, PaneFit.Rect(0.0, 0.0, PictureCheck.W.toDouble(), PictureCheck.H.toDouble()), PictureCheck.W, PictureCheck.H, if (g.glowAt == 0L) 1f else 0.25f, fit = glass)
+            g.glowAt = now
         }
         glBindFramebuffer(GL_FRAMEBUFFER, was)
         glViewport(0, 0, w, h)
     }
 
-    private fun tinyTexture(): Int {
+    private fun tinyTexture(w: Int = PictureCheck.W, h: Int = PictureCheck.H): Int {
         val t = IntArray(1).also { glGenTextures(1, it, 0) }[0]
         glBindTexture(GL_TEXTURE_2D, t)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, PictureCheck.W, PictureCheck.H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
         glBindTexture(GL_TEXTURE_2D, 0)
@@ -315,7 +459,7 @@ internal class WindowsDraw(
         glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
         val st = SurfaceTexture(t)
         val surface = Surface(st)
-        val live = LiveFeed(ctx, src, main)
+        val live = LiveFeed(ctx, src, main, patient = true)
         val f = Feed(key, t, st, surface, live)
         st.setOnFrameAvailableListener({ f.fresh = true }, android.os.Handler(LiveFeed.sharedLooper()))
         live.start(surface)
@@ -337,12 +481,13 @@ internal class WindowsDraw(
         f.live.close()
         // The player lets go of the surface on its own thread first; then the surface goes (no frame into a dead one).
         android.os.Handler(LiveFeed.sharedLooper()).post { try { surface.release(); st.release() } catch (e: Exception) {} }
-        if (gl) { glDeleteTextures(1, intArrayOf(f.tex), 0); if (f.glow != 0) glDeleteTextures(1, intArrayOf(f.glow), 0) }
+        if (gl) glDeleteTextures(1, intArrayOf(f.tex), 0)
     }
 
     private fun releaseAll(gl: Boolean) {
         for (f in feeds.values) release(f, gl)
         feeds.clear()
+        glasses.forEach { it.free(gl) }; glasses = emptyList(); glassFor = null
         watched = emptyList()
         if (gl) for (t in labels.values) glDeleteTextures(1, intArrayOf(t.id), 0)
         labels.clear()
@@ -392,11 +537,12 @@ internal class WindowsDraw(
 
     /**
      * A monitor names its camera (a red dot while it is live) and, for a camera far away, says where it is, the time
-     * and the weather there; any window that has no picture yet says so in the middle of its glass after a moment.
+     * and the weather there. A window without a picture says nothing (owner 2026-12-23: the words over it looked like a
+     * glitch): the web page names it.
      */
-    private fun drawLabels(p: Pane, src: Source, f: Feed, g: PaneFit.Rect, w: Int, h: Int, scale: Float, now: Long) {
+    private fun drawLabels(p: Pane, src: Source, glass: Glass, g: PaneFit.Rect, w: Int, h: Int, scale: Float) {
         val pad = (14 * scale).toDouble()
-        val live = f.live.showing
+        val live = glass.veil.mist <= 0.0
         if (p.style == Style.MONITOR) {
             val name = label("name:${src.id}", (if (live) "● " else "○ ") + src.name, scale, if (live) Design.ALERT else Design.DIM)
             quad(name, g.l + pad, g.b + pad, w, h)
@@ -406,17 +552,7 @@ internal class WindowsDraw(
                 quad(c, g.r - pad - c.w, g.t - pad - c.h, w, h)
             }
         }
-        if (!live) {
-            val waited = f.live.failures > 0 || now - (startedAt[f.key] ?: now.also { startedAt[f.key] = it }) > 3000
-            if (waited) {
-                val msg = ctx.getString(if (f.live.failures > 0) R.string.windows_no_signal else R.string.windows_connecting)
-                val t = label("state:${src.id}", if (p.style != Style.MONITOR) "${src.name} · $msg" else msg, scale, null)
-                quad(t, g.cx - t.w / 2, g.cy - t.h / 2, w, h)
-            }
-        } else startedAt.remove(f.key)
     }
-
-    private val startedAt = HashMap<String, Long>()
 
     private fun label(key: String, text: String, scale: Float, dot: Int?): Tex {
         labels[key]?.takeIf { it.text == text }?.let { return it }
@@ -478,7 +614,12 @@ internal class WindowsDraw(
     private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
 
     companion object {
-        private const val FADE_MS = 600.0
+        /** No new picture for this long: it stands still (a slow webcam sends one a second). */
+        private const val STILL_MS = 2_500L
+        /** ... and this long: the stream is opened again. */
+        private const val STALL_MS = 15_000L
+        /** A picture this old is not where the view left off. */
+        private const val OLD_MS = 8_000L
         private const val TITLE_MS = 5_000L
         private const val GLOW_MS = 120L
         private const val CHECK_MS = 4_000L
@@ -512,12 +653,15 @@ internal class WindowsDraw(
 
         @Volatile private var labPanes: List<Pane>? = null
         @Volatile private var labOpen = 0.0
+        /** Test frames as after this many seconds without a picture (0: as it is). */
+        @Volatile private var labLost = 0.0
         @Volatile private var labFeeds: List<LiveFeed> = emptyList()
         /** Nobody asks for test frames any more: their streams are let go (the next one takes them again). */
         private val labEnd = Runnable { labFeeds.forEach { it.pause() } }
 
-        /** What the next test frames show: [panes] (JSON, as a wall's; null: this wall's own), [open] 0..1. */
-        fun labView(panes: String?, open: Double) {
+        /** What the next test frames show: [panes] (JSON, as a wall's; null: this wall's own), [open] 0..1, [lost] s without a picture. */
+        fun labView(panes: String?, open: Double, lost: Double) {
+            labLost = lost.coerceIn(0.0, 600.0)
             labPanes = panes?.let { io.github.bogdanr.polyorama.core.windows.Windows.panes(it) }; labOpen = open.coerceIn(0.0, 1.0)
         }
 
@@ -648,6 +792,73 @@ internal class WindowsDraw(
             float vnoise(vec2 p) {
                 vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
                 return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
+        """
+
+        /** A picture of ours in a glass (y up, premultiplied), round in a porthole. */
+        private const val FS_GLASS = """#version 300 es
+            precision highp float;
+            in vec2 v_px;
+            in vec2 v_uv;
+            uniform sampler2D u_tex;
+            uniform float u_circle;
+            out vec4 o;
+            void main() {
+                vec2 q = vec2(v_uv.x, 1.0 - v_uv.y);
+                o = texture(u_tex, q);
+                if (u_circle > 0.0) o *= clamp((1.0 - length(q * 2.0 - 1.0)) * u_circle + 0.5, 0.0, 1.0);
+            }
+        """
+
+        /**
+         * What a glass shows when its camera's picture is away: the last one ([u_hold]) ever softer, its mist growing in
+         * from the edges in the picture's own colours, then the night. Premultiplied; the live picture may be under it.
+         */
+        private const val FS_VEIL = """#version 300 es
+            precision highp float;
+            in vec2 v_px;
+            in vec2 v_uv;
+            uniform sampler2D u_hold;
+            uniform vec4 u_quad;
+            uniform vec3 u_size;   // the kept picture's px, and whether there is one
+            uniform vec4 u_look;   // mist, dusk, kind, seconds
+            out vec4 o;
+            $NOISE
+            // Smooth at any size (a cubic B-spline in four looks): a small copy drawn large shows no squares.
+            vec3 soft(vec2 uv, float lod) {
+                vec2 s = max(u_size.xy / exp2(lod), 1.0);
+                vec2 p = uv * s - 0.5; vec2 i = floor(p); vec2 f = p - i; vec2 g = 1.0 - f;
+                vec2 w0 = g * g * g / 6.0; vec2 w1 = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
+                vec2 w3 = f * f * f / 6.0; vec2 w2 = 1.0 - w0 - w1 - w3;
+                vec2 a = w0 + w1; vec2 b = w2 + w3;
+                vec2 u0 = (i - 0.5 + w1 / a) / s; vec2 u1 = (i + 1.5 + w3 / b) / s;
+                return (textureLod(u_hold, u0, lod).rgb * a.x + textureLod(u_hold, vec2(u1.x, u0.y), lod).rgb * b.x) * a.y
+                     + (textureLod(u_hold, vec2(u0.x, u1.y), lod).rgb * a.x + textureLod(u_hold, u1, lod).rgb * b.x) * b.y;
+            }
+            void main() {
+                vec2 q = vec2(v_uv.x, 1.0 - v_uv.y);
+                float mist = u_look.x; float dusk = u_look.y;
+                vec2 px = u_quad.zw - u_quad.xy;
+                vec2 k = q * px / px.y;
+                bool water = u_look.z > 2.5;
+                vec3 b = u_size.z > 0.5 ? soft(q, 2.0 + 4.0 * smoothstep(0.0, 0.55, mist)) : vec3(0.0);
+                float l = dot(b, vec3(0.30, 0.59, 0.11));
+                float n = 0.6 * vnoise(k * 3.0 + vec2(u_look.w * 0.02, -u_look.w * 0.013)) + 0.4 * vnoise(k * 9.0 - u_look.w * 0.015);
+                float m = smoothstep(0.0, 0.7, mist);
+                if (u_look.z < 1.5) {
+                    // breath on a cold glass: the corners and the bottom first, the middle last
+                    vec2 e = min(q, 1.0 - q) * px / px.y;
+                    float edge = min(e.x, min(e.y * 0.85, 0.5));
+                    float r = 1.0 - (1.0 - clamp(e.x * 2.0, 0.0, 1.0)) * (1.0 - clamp(e.y * 2.0, 0.0, 1.0));
+                    m = smoothstep(0.0, 0.42, mist * 1.75 - edge * 1.4 - 0.25 * r - n * 0.38);
+                }
+                vec3 fog = water ? mix(b, vec3(0.02, 0.13, 0.16) * (0.5 + 1.2 * l), 0.65 * mist) * (0.85 + 0.3 * n)
+                    : mix(b, vec3(l) * vec3(0.96, 1.0, 1.04), 0.45 * mist) * (1.0 - 0.10 * mist) + (0.05 + 0.10 * l) * mist * (0.7 + 0.6 * n);
+                vec3 night = water ? mix(vec3(0.002, 0.012, 0.018), vec3(0.004, 0.035, 0.048), q.y) * (0.8 + 0.4 * n) + l * vec3(0.0, 0.02, 0.03)
+                    : mix(vec3(0.026, 0.038, 0.078), vec3(0.008, 0.013, 0.036), smoothstep(0.0, 1.0, q.y)) + l * vec3(0.022, 0.034, 0.066);
+                vec3 c = mix(fog, night, dusk) + (hash(v_px) - 0.5) / 255.0;
+                float a = max(m, dusk);
+                o = vec4(max(c, 0.0) * a, a);
             }
         """
 
