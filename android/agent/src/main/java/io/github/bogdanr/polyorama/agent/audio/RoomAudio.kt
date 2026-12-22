@@ -24,6 +24,8 @@ import io.github.bogdanr.polyorama.core.audio.Fx
 import io.github.bogdanr.polyorama.core.audio.FxPlayer
 import io.github.bogdanr.polyorama.core.audio.FxSynth
 import io.github.bogdanr.polyorama.core.audio.Out
+import io.github.bogdanr.polyorama.core.audio.Placing
+import io.github.bogdanr.polyorama.core.audio.ReceiverPlan
 import io.github.bogdanr.polyorama.core.audio.RoomMix
 import io.github.bogdanr.polyorama.core.audio.SoundSetup
 import io.github.bogdanr.polyorama.core.cluster.Keys
@@ -67,27 +69,50 @@ import kotlin.math.roundToLong
 class RoomAudio(private val svc: AgentService) {
     class Reply(val code: Int, val body: String)
 
-    /** Already-rendered instrument stems, mixed before bass management and limiting. */
-    @Volatile private var instrument: ((RoomMix, Long, Int) -> Unit)? = null
-    fun instrumentLatencyMs(): Double = latencyMs
-    /** True while [feed] is the one that fills the instrument's part of the mix (another may have taken its place). */
-    fun instrumentFeedIs(feed: (RoomMix, Long, Int) -> Unit): Boolean = instrument === feed
-    fun instrumentFeed(feed: ((RoomMix, Long, Int) -> Unit)?) {
-        instrument = feed
-        if (feed != null && !setup()?.feedsOf(svc.store.unitId).isNullOrEmpty()) playLocal(svc.room.myRoom(), emptyList())
-    }
-
     // ---- The synth through the room (RS4) -----------------------------------------------------------
     //
-    // Every sound the synth makes (games, lessons, VMS-1, MIDI) goes through this mix while the room output is
-    // open: the synth is told to hand its stereo mix over ([Synth.redirectToRoom]) and plays silence itself.
-    // The redirect is on only while this output runs, so a card that is gone or a mix that failed leaves the
-    // synth on the projector's own output, as before.
+    // Every sound the synth makes (games, lessons, VMS-1, MIDI) goes to the room's speakers while the room output is
+    // open, and it is the room's output that renders it ([Synth.redirectToRoom]): one clock. It was a ring filled by
+    // the synth's own silent output and emptied by this one; the two cards' clocks drifted apart, and VMS-1's stems
+    // ran dry or lost a block four times a second (p3, 2026-12-22: the crackle the owner heard while playing).
+    //
+    // While the synth plays, the output is the live one if it can be ([LiveOut]: straight to the card, 10 ms). This
+    // thread then mixes only what is not the synth's and feeds it there. Otherwise this thread renders the synth too.
+    //
+    // Only while this output runs: a card that is gone or a mix that failed leaves the synth on the projector's own.
+    private val live = LiveOut(svc)
     @Volatile private var synthOn = Synth.running
+    @Volatile private var synthSince = System.nanoTime()
     private val synthL = FloatArray(BLOCK)
     private val synthR = FloatArray(BLOCK)
-    private val synthCursor = longArrayOf(-1)
-    @Volatile private var synthShort = 0
+    private val synthStems = FloatArray(4 * BLOCK)
+
+    /** Where the synth's captured buses (4..7) are heard, a gain per speaker each ([Placing.gains]); null = not placed. */
+    private val stemWant = java.util.concurrent.atomic.AtomicReferenceArray<FloatArray?>(4)
+    private val stemNow = Array(4) { FloatArray(Ch.entries.size) }
+    private fun setStem(bus: Int, gains: FloatArray?) { stemWant.set(bus - 4, gains); Synth.Live.place(bus, gains) }
+    private var stemsBy: Any? = null
+
+    /**
+     * [who] (VMS-1, the Experimental synth) places the synth's buses 4..7 from now on: they leave its stereo mix, and
+     * are heard only where [placeStem] says. Only while this output plays the synth ([Synth.redirectedToRoom]). The
+     * last one to take them has them; said again it changes nothing.
+     */
+    @Synchronized fun takeStems(who: Any) {
+        if (stemsBy !== who) { stemsBy = who; for (b in 4..7) setStem(b, null) }
+        Synth.captureInstrumentBuses(true)
+    }
+    @Synchronized fun placeStem(who: Any, bus: Int, gains: FloatArray?) { if (stemsBy === who) setStem(bus, gains) }
+    /** Back into the stereo mix, unless somebody else has them by now. */
+    @Synchronized fun leaveStems(who: Any) {
+        if (stemsBy !== who) return
+        stemsBy = null
+        Synth.captureInstrumentBuses(false)
+        for (b in 4..7) setStem(b, null)
+    }
+
+    /** The speakers this unit drives itself: what [placeStem]'s gains are worked out for. */
+    fun placing(): Placing = Placing.of(setup()?.let { ReceiverPlan.local(it, svc.store.unitId) } ?: SoundSetup().copy(speakers = emptyList()))
 
     init {
         // The entity's voice takes this way out when the room has speakers (its mouth follows what is heard).
@@ -100,7 +125,12 @@ class RoomAudio(private val svc: AgentService) {
                 }
             }
         }
+        // Only with the USB card there: this output is then sure to open, live or through Android.
+        Synth.beforeStart = {
+            if (thread == null && usbDevice() != null && setup()?.feedsOf(svc.store.unitId).orEmpty().any { it.second.out == Out.USB }) Synth.redirectToRoom(true)
+        }
         Synth.onRunning = { on ->
+            if (on) synthSince = System.nanoTime()
             synthOn = on
             if (on && !setup()?.feedsOf(svc.store.unitId).isNullOrEmpty()) start(svc.room.myRoom())
         }
@@ -208,6 +238,53 @@ class RoomAudio(private val svc: AgentService) {
     @Volatile private var probe: Probe? = null
     private var nextId = System.currentTimeMillis() * 100
 
+    // What goes to the card, for checking (dev builds): every frame of [teeSeconds] into a file (header: channels,
+    // rate; then 32-bit floats), and with [silent] on the card itself gets silence, so a wall is checked without a sound.
+    @Volatile private var silent = false
+    @Volatile private var teeSeconds = 0
+    @Volatile private var teeFile = ""
+    private val teeEvents = ArrayList<Double>()
+    /** Something was struck here now (its place on the show clock goes with the recording): what is heard of it later tells the delay. */
+    fun teeEvent() { if (tee != null) { val t = showSample() / RATE * 1000; synchronized(teeEvents) { if (teeEvents.size < 4000) teeEvents += t } } }
+    private class Tee(val n: Int, frames: Int, val atSample: Long) { val data = FloatArray(n * frames); var at = 0 }
+    @Volatile private var tee: Tee? = null
+    /** The same of the live output, which records by itself. */
+    private fun teeLive() {
+        if (teeSeconds > 0) { synchronized(teeEvents) { teeEvents.clear() }; if (Synth.Live.tee(teeSeconds)) tee = Tee(channels, 0, 0); teeSeconds = 0 }
+        val ns = Synth.Live.teeDone()
+        if (ns <= 1 || tee == null) return
+        tee = null
+        val at = showSample() + (ns - System.nanoTime()) * RATE / 1e9
+        val n = channels
+        Thread({
+            try {
+                val f = File(svc.filesDir, "tee.f32")
+                f.writeBytes(java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(n).putInt(RATE).putLong(at.toLong()).array())
+                android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_WRITE_ONLY or android.os.ParcelFileDescriptor.MODE_APPEND).use { Synth.Live.teeTake(it.fd) }
+                teeFile = "${f.path} ${System.currentTimeMillis()}"
+            } catch (e: Exception) { AgentLog.add("sound: recording not written: ${e.message}") }
+        }, "room-tee").start()
+    }
+
+    private fun teeTake(pcm: FloatArray, n: Int, pos: Long) {
+        if (teeSeconds > 0) { synchronized(teeEvents) { teeEvents.clear() }; tee = Tee(n, teeSeconds * RATE, pos); teeSeconds = 0 }
+        val t = tee
+        if (t != null && t.n == n) {
+            val k = minOf(pcm.size, t.data.size - t.at)
+            System.arraycopy(pcm, 0, t.data, t.at, k); t.at += k
+            if (t.at >= t.data.size) {
+                tee = null
+                Thread({
+                    val f = File(svc.filesDir, "tee.f32")
+                    val b = java.nio.ByteBuffer.allocate(16 + 4 * t.data.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    b.putInt(n).putInt(RATE).putLong(t.atSample); for (v in t.data) b.putFloat(v)
+                    f.writeBytes(b.array()); teeFile = "${f.path} ${System.currentTimeMillis()}"
+                }, "room-tee").start()
+            }
+        }
+        if (silent) java.util.Arrays.fill(pcm, 0f)
+    }
+
     // Stats.
     @Volatile private var state = "off"
     @Volatile private var device = ""
@@ -243,6 +320,11 @@ class RoomAudio(private val svc: AgentService) {
             m == "POST" && p == "/api/audio/probe" -> probe(room(q), q)
             // A dev build's test of the receiver's way out and back in ([RoomReceiver.dev]); never on a wall's own build.
             m == "POST" && p == "/api/audio/receiver" && io.github.bogdanr.polyorama.agent.Sys.devBuild(svc) -> ok(svc.roomReceiver.dev(q["off"] == "1", q["now"] == "1"))
+            // A dev build's recorder of what goes to the card ([Tee]): `s=` seconds, `silent=1` plays silence instead.
+            p == "/api/audio/tee" && io.github.bogdanr.polyorama.agent.Sys.devBuild(svc) -> {
+                if (m == "POST") { q["silent"]?.let { silent = it == "1"; Synth.Live.silent(silent) }; q["s"]?.toIntOrNull()?.let { teeSeconds = it.coerceIn(1, 120) } }
+                ok(Json.obj("silent" to silent, "recording" to (tee != null || teeSeconds > 0), "file" to teeFile, "events" to synchronized(teeEvents) { teeEvents.toList() }))
+            }
             m == "POST" && p == "/api/audio/fx" -> effect(room(q), q)
             m == "POST" && p == "/api/audio/play" -> {
                 if (q["stop"] == "1") { fx.cancelAll(); clips.cancelAll(); probe = null; svc.roomReceiver.stopCheck(); ok(Json.obj("ok" to true)) }
@@ -283,7 +365,7 @@ class RoomAudio(private val svc: AgentService) {
         if (ch == "off") return ok(Json.obj("ok" to true, "units" to stopAll(room, s)))
         if (q["signal"] == "synth") return synthChime()
         // The way a film's player makes sound (a plain Android track), each channel saying its name: on the unit asked.
-        if (q["signal"] == "film") { stopAll(room, s); return ok(svc.roomReceiver.filmCheck(q["layout"] == "5.1") { voice.clip(it) }) }
+        if (q["signal"] == "film") { stopAll(room, s); return ok(svc.roomReceiver.filmCheck(q["layout"] == "5.1", quiet = silent) { voice.clip(it) }) }
         if (q["signal"] == "line") return lineCheck(room, q["az"]?.toDoubleOrNull()?.coerceIn(-180.0, 180.0) ?: 0.0)
         val signal = q["signal"]?.takeIf { it in setOf("pink", "tone", "voice", "sweep", "sine") } ?: "pink"
         // One test at a time: a new one takes over from whatever was playing.
@@ -499,7 +581,7 @@ class RoomAudio(private val svc: AgentService) {
                 "state" to state, "device" to device, "channels" to channels,
                 "latency_ms" to r1(latencyMs), "clock_err_ms" to r1(errMs), "timestamp" to usedTimestamp,
                 "underruns" to underruns, "resyncs" to resyncs, "limiter_db" to r1(20 * kotlin.math.log10(limiter.coerceAtLeast(1e-6))),
-                "cpu_pct" to r1(cpuPct), "drops_at_ms" to dropsAt, "block_max_ms" to r1(blockMaxMs), "warm" to warmState, "real_time" to rt, "synth" to if (!synthOn) "off" else if (Synth.redirectedToRoom) "here" else "own output", "synth_short" to synthShort, "lines" to lines.size, "lines_late" to lines.sumOf { it.late }, "line_check_late" to lineCheckLate, "playing" to (fx.count + clips.count + if (probe != null) 1 else 0), "error" to error,
+                "cpu_pct" to r1(cpuPct), "drops_at_ms" to dropsAt, "block_max_ms" to r1(blockMaxMs), "warm" to warmState, "real_time" to rt, "synth" to if (!synthOn) "off" else if (Synth.redirectedToRoom) "here" else "own output", "live" to live.json(), "lines" to lines.size, "lines_late" to lines.sumOf { it.late }, "line_check_late" to lineCheckLate, "playing" to (fx.count + clips.count + if (probe != null) 1 else 0), "error" to error,
             ),
         )
     }
@@ -601,7 +683,7 @@ class RoomAudio(private val svc: AgentService) {
                     last = (System.nanoTime() - b0) / 1e6
                     pos += BLOCK; blocks++
                 }
-                warmState = "done"
+                warmState = "done"; if (setup()?.feedsOf(svc.store.unitId).orEmpty().any { it.second.out == Out.USB }) live.prepare()
                 AgentLog.add("sound: mix warmed up in ${(System.nanoTime() - t0) / 1_000_000} ms ($blocks blocks, the last ${r1(last)} ms)")
             } catch (t: Throwable) {
                 warmState = "failed"
@@ -635,8 +717,11 @@ class RoomAudio(private val svc: AgentService) {
     private fun usbDevice(): AudioDeviceInfo? =
         (svc.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { isUsb(it) }
 
+    /** Nothing of ours to mix: only the synth, if that. */
+    private fun nothingToMix() = fx.idle && clips.idle && probe == null && lines.isEmpty()
+
     /** Nothing left to play and nobody feeding the bus. */
-    private fun quiet() = fx.idle && clips.idle && instrument == null && probe == null && !synthOn && lines.isEmpty()
+    private fun quiet() = fx.idle && clips.idle && probe == null && !synthOn && lines.isEmpty()
 
     private fun showSample(): Double {
         val ns = System.nanoTime()
@@ -647,6 +732,7 @@ class RoomAudio(private val svc: AgentService) {
     private fun run(room: String) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         var track: AudioTrack? = null
+        var isLive = false
         var exempt: AutoCloseable? = null
         try {
             var raw = svc.store.doc.get(Keys.sound(room))
@@ -666,19 +752,32 @@ class RoomAudio(private val svc: AgentService) {
                 val need = maxOf(2, (feeds.maxOfOrNull { it.second.index } ?: 1) + 1, if (pr0 != null) pr0.index + 1 else 0)
                 counts.firstOrNull { it >= need } ?: need
             }
+            // The synth plays: straight to the card if it can be. (The wait for Android to let go of it comes first; the
+            // synth is on the projector's own output until then.)
+            val plan = if (outKind == Out.USB && synthOn && pr0 == null) ReceiverPlan.of(s, svc.store.unitId, RATE) else null
+            fun may() = live.may(dev, if (Synth.redirectedToRoom) 0 else 1)
+            // (Android may still count the track this output just closed: look twice)
+            if (plan != null && dev != null && !yielded && (may() || run { Thread.sleep(150); may() })) isLive = live.open(dev, n, plan) { synthOn }
+            // (the instrument was closed while this waited, and nothing else wants the room)
+            if (plan != null && !isLive) synchronized(lock) { if (quiet()) { thread = null; state = "off"; return } }
+            yielded = false
             val fmt = AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .let { if (outKind == Out.JACK) it.setChannelMask(AudioFormat.CHANNEL_OUT_STEREO) else it.setChannelIndexMask((1 shl n) - 1) }
                 .build()
-            track = AudioTrack.Builder()
+            if (!isLive) track = AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(fmt)
                 .setBufferSizeInBytes(BLOCK * n * 4 * 4)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            if (dev != null) track.preferredDevice = dev
-            // These channels are already the card's: the receiver for films and other apps leaves this session alone.
-            exempt = svc.roomReceiver.exempt(track.audioSessionId)
+            if (track != null) {
+                if (dev != null) track.preferredDevice = dev
+                // These channels are already the card's: the receiver for films and other apps leaves this session alone.
+                exempt = svc.roomReceiver.exempt(track.audioSessionId)
+                // An instrument is played on it: two blocks in hand, one more each time that was not enough.
+                if (synthOn) track.setBufferSizeInFrames(2 * BLOCK)
+            }
             device = dev?.let { "${typeName(it.type)} ${it.productName}" } ?: "default"
             channels = n
             error = ""
@@ -696,14 +795,17 @@ class RoomAudio(private val svc: AgentService) {
             var spanStart = System.nanoTime()
             var lastCheck = 0L
             val openedNs = System.nanoTime()
+            var grownNs = openedNs
+            var mixed = 0          // blocks since there was nothing of ours to mix
+            var soundNs = openedNs // when the output last had sound
             realTime(Process.myTid())
-            synthCursor[0] = -1; synthShort = 0
+            for (g in stemNow) g.fill(0f)
             Synth.redirectToRoom(true)
             var slowest = 0L
             underruns = 0; dropsAt = emptyList(); blockMaxMs = 0.0
-            track.play()
+            track?.play()
             state = "playing"
-            AgentLog.add("sound: room output open ($device, $n channels)")
+            AgentLog.add("sound: room output open ($device, $n channels${if (isLive) ", live" else ""})")
             while (true) {
                 val now = System.nanoTime()
                 val pr = probe
@@ -720,11 +822,45 @@ class RoomAudio(private val svc: AgentService) {
                         raw = curRaw
                         val cur = SoundSetup.decode(curRaw) ?: SoundSetup()
                         if (cur.feedsOf(svc.store.unitId).filter { pr0 == null || it.second.out == pr0.out } != feeds) break // rewired: start again
-                        if (cur != s) { s = cur; mix.setup = cur }
+                        if (cur != s) { s = cur; mix.setup = cur; if (isLive) ReceiverPlan.of(cur, svc.store.unitId, RATE)?.let { Synth.Live.plan(it) } }
+                    }
+                    if (isLive) {
+                        val st = Synth.Live.stats()
+                        if (st.state != 1) break
+                        latencyMs = (st.feedWaiting * 1000.0 / RATE) + st.delayMs
+                        limiter = st.limiter
+                        teeLive()
+                    } else if (synthOn && outKind == Out.USB && probe == null && (now - soundNs > SILENT_NS || now - synthSince < FRESH_NS) && nothingToMix() && live.may(dev, 1)) break // to the live one
+                }
+                if (isLive) {
+                    if (live.yield) { yielded = true; break }
+                    // The live output renders the synth. Here: what else the room plays, a few blocks ahead of it.
+                    if (nothingToMix()) mixed++ else mixed = 0
+                    if (mixed > RoomMix.QUIET_BLOCKS) {
+                        mixed = RoomMix.QUIET_BLOCKS + 1
+                        Synth.Live.feedOn(false); started = false
+                        if (quiet()) {
+                            if (idleSince == 0L) idleSince = now
+                            else if (now - idleSince > IDLE_MS * 1_000_000L) synchronized(lock) { if (quiet()) { thread = null; state = "off"; return } }
+                        } else idleSince = 0L
+                        Thread.sleep(5)
+                        continue
+                    }
+                    idleSince = 0L
+                    Synth.Live.feedOn(true)
+                    if (Synth.Live.stats().feedWaiting > 2 * BLOCK) { Thread.sleep(3); continue }
+                    if (Synth.Live.feedHeardNs() == 0L) {
+                        // Silence until the cushion is there and it is known, to the sample, when the next block is heard.
+                        java.util.Arrays.fill(pcm, 0f); started = false
+                        if (Synth.Live.feed(pcm, 0, BLOCK, n) < 0) break
+                        continue
                     }
                 }
                 // Frames written but not heard yet: from the output's timestamp when it has one.
-                val queued = if (track.getTimestamp(ts) && ts.framePosition > 0) {
+                val queued = if (track == null) {
+                    usedTimestamp = true
+                    Synth.Live.feedHeardNs().let { if (it == 0L) 2L * BLOCK else (it - System.nanoTime()) * RATE / 1_000_000_000L }
+                } else if (track.getTimestamp(ts) && ts.framePosition > 0) {
                     usedTimestamp = true
                     written - ts.framePosition - (System.nanoTime() - ts.nanoTime) * RATE / 1_000_000_000L
                 } else {
@@ -732,6 +868,7 @@ class RoomAudio(private val svc: AgentService) {
                     written - track.playbackHeadPosition.toLong()
                 }.coerceAtLeast(0)
                 latencyMs = queued * 1000.0 / RATE
+                val heardNs = System.nanoTime() + queued * 1_000_000_000L / RATE // when what is written next is heard
                 val target = showSample() + queued
                 if (!started || abs(target - pos) > RESYNC_S * RATE) {
                     if (started) resyncs++
@@ -747,13 +884,19 @@ class RoomAudio(private val svc: AgentService) {
                 mix.clear(BLOCK)
                 fx.render(mix, pos, BLOCK)
                 clips.render(mix, pos, BLOCK)
-                instrument?.invoke(mix, pos, BLOCK)
-                for (l in lines) if (l.read(lineBuf, BLOCK)) mix.addPanned(lineBuf, BLOCK, l.az, l.az, 1.0)
-                if (synthOn) {
-                    val got = Synth.readRoom(synthL, synthR, synthCursor, BLOCK, SYNTH_CUSHION)
-                    if (got < BLOCK) { java.util.Arrays.fill(synthL, got, BLOCK, 0f); java.util.Arrays.fill(synthR, got, BLOCK, 0f); if (got > 0) synthShort++ }
-                    if (got > 0) mix.addStereo(synthL, synthR, BLOCK, 1.0)
+                if (synthOn && !isLive) {
+                    val got = Synth.pull(synthL, synthR, synthStems, BLOCK)
+                    if (got >= 0) {
+                        Synth.pulledHeardAt(heardNs + BLOCK * 1_000_000_000L / RATE)
+                        mix.addStereo(synthL, synthR, BLOCK, 1.0)
+                        for (b in 0..3) {
+                            val g = stemWant.get(b) ?: SILENCE
+                            if (got and (1 shl b) != 0) mix.addGains(synthStems, b * BLOCK, BLOCK, g, stemNow[b])
+                            System.arraycopy(g, 0, stemNow[b], 0, g.size)
+                        }
+                    }
                 }
+                for (l in lines) if (l.read(lineBuf, BLOCK)) mix.addPanned(lineBuf, BLOCK, l.az, l.az, 1.0)
                 val out = mix.finish(BLOCK)
                 limiter = mix.limiter
                 java.util.Arrays.fill(pcm, 0f)
@@ -765,15 +908,24 @@ class RoomAudio(private val svc: AgentService) {
                     if (pr.sound.done && probe === pr) probe = null
                 }
                 val renderNs = System.nanoTime() - t0
+                if (limiter < 1.0 || !quietBlock(pcm)) soundNs = t0
+                if (!isLive) teeTake(pcm, n, pos)
                 busyNs += renderNs
                 if (renderNs > slowest) slowest = renderNs
-                val w = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-                if (w < 0) throw IllegalStateException("AudioTrack.write $w")
-                written += w / n
+                if (track == null) {
+                    if (Synth.Live.feed(pcm, 0, BLOCK, n) < 0) break
+                } else {
+                    val w = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+                    if (w < 0) throw IllegalStateException("AudioTrack.write $w")
+                    written += w / n
+                }
                 pos += BLOCK
                 val t1 = System.nanoTime()
-                val drops = track.underrunCount
-                if (drops != underruns) { underruns = drops; if (dropsAt.size < DROPS) dropsAt = dropsAt + (t1 - openedNs) / 1_000_000 }
+                val drops = track?.underrunCount ?: 0
+                if (drops != underruns) {
+                    underruns = drops; if (dropsAt.size < DROPS) dropsAt = dropsAt + (t1 - openedNs) / 1_000_000
+                    if (track != null && t1 - grownNs > 1_000_000_000L && track.bufferSizeInFrames < 4 * BLOCK) { track.setBufferSizeInFrames(track.bufferSizeInFrames + BLOCK); grownNs = t1 }
+                }
                 if (t1 - spanStart >= 2_000_000_000L) {
                     cpuPct = busyNs * 100.0 / (t1 - spanStart)
                     blockMaxMs = slowest / 1e6; slowest = 0
@@ -784,6 +936,10 @@ class RoomAudio(private val svc: AgentService) {
                     else if (t1 - idleSince > IDLE_MS * 1_000_000L) synchronized(lock) { if (quiet()) { thread = null; state = "off"; return } }
                 } else idleSince = 0L
             }
+            // Again, another way. This output lets go of the card before the next one asks for it.
+            if (isLive) { live.close(); isLive = false }
+            track?.runCatching { pause(); flush(); release() }
+            track = null
             synchronized(lock) { thread = null; state = "off" }
             if (!quiet()) start(room)
         } catch (t: Throwable) {
@@ -795,6 +951,7 @@ class RoomAudio(private val svc: AgentService) {
         } finally {
             // The synth goes back to its own output unless a new run of this mix has already taken over.
             synchronized(lock) {
+                if (isLive) live.close()
                 if (thread === Thread.currentThread()) thread = null
                 if (thread == null) Synth.redirectToRoom(false)
             }
@@ -803,6 +960,11 @@ class RoomAudio(private val svc: AgentService) {
             if (state != "error") AgentLog.add("sound: room output closed")
         }
     }
+
+    /** The next output is an Android track: another sound is on the card ([LiveOut.yield]). */
+    @Volatile private var yielded = false
+
+    private fun quietBlock(pcm: FloatArray): Boolean { for (v in pcm) if (v > 1e-4f || v < -1e-4f) return false; return true }
 
     companion object {
         const val RATE = 48_000
@@ -816,8 +978,14 @@ class RoomAudio(private val svc: AgentService) {
         const val COLD_LEAD_MS = 500L
         private const val DROPS = 16
         private const val LINE_RING = 8192
-        /** How far behind the synth this mix reads it (frames): the slack between its thread and ours. */
-        private const val SYNTH_CUSHION = 1024
+        private val SILENCE = FloatArray(Ch.entries.size)
+        /**
+         * The way from an Android track to the live output is up to two seconds of silence (Android lets go of a card
+         * only then). So it is taken as an instrument opens, before it is played, and after that only in a pause long
+         * enough not to be a break in the music.
+         */
+        private const val SILENT_NS = 6_000_000_000L
+        private const val FRESH_NS = 3_000_000_000L
         private const val WARM_BLOCKS = 1200
 
         /** [src] into channel [idx] of the [n]-channel frames of [pcm]. */

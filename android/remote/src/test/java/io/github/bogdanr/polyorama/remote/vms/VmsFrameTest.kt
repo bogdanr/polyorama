@@ -14,9 +14,11 @@ import io.github.bogdanr.polyorama.core.vms.VmsSurfaceTarget
 import io.github.bogdanr.polyorama.agent.scene.vms.VmsPicture
 import io.github.bogdanr.polyorama.core.vms.BassParam
 import io.github.bogdanr.polyorama.core.vms.BassPattern
+import io.github.bogdanr.polyorama.core.vms.DrumVoice
 import io.github.bogdanr.polyorama.core.vms.SynthPort
 import io.github.bogdanr.polyorama.core.vms.VmsFocus
 import io.github.bogdanr.polyorama.core.vms.VmsInstrument
+import io.github.bogdanr.polyorama.core.vms.VmsRole
 import io.github.bogdanr.polyorama.core.vms.VmsView
 import java.io.File
 import java.nio.ByteBuffer
@@ -154,7 +156,7 @@ class VmsFrameTest {
         val lit = words.pixels().count { p -> (p shr 16 and 255) + (p shr 8 and 255) + (p and 255) > 120 }
         val share = lit.toFloat() / (wPx * hPx)
         println("$name: ${c.lines.count} lines, ${c.rects.count} boxes, ${pic.labels.size} words, ${"%.1f".format(share * 100)} % lit")
-        assertTrue(c.lines.count + c.rects.count > least, "$name: nothing much was drawn")
+        assertTrue(c.lines.count + c.rects.count + c.grains.count > least, "$name: nothing much was drawn")
         assertTrue(outside == 0, "$name: $outside words leave the frame")
         assertTrue(share < 0.25f, "$name: ${share * 100} % of the frame is lit")
     }
@@ -386,18 +388,29 @@ class VmsFrameTest {
      * number, and stays inside the picture and its safe margins. Returns the picture, for what a test looks up in it.
      */
     private fun picture(vms: VmsInstrument, name: String, frameW: Float, frameH: Float, oy: Float, metrics: VmsMetrics, k: Float,
-                        strip: Boolean = false, least: Int = 100, strict: Boolean = false, setup: (VmsPicture) -> Unit = {}): VmsPicture {
+                        strip: Boolean = false, least: Int = 100, strict: Boolean = false, rail: Boolean = true, head: Float = Float.NaN, frames: Int = 1,
+                        each: (Int) -> Unit = {}, setup: (VmsPicture) -> Unit = {}): VmsPicture {
         val pic = VmsPicture()
         pic.words = { it }
         setup(pic)
         val wall = metrics === VmsMetrics.WALL
         val wPx = Math.round(frameW * k); val hPx = Math.round(frameH * k)
         val h = frameH - oy - (if (wall) 24f else 0f) - (if (strip) VmsPadHud.STRIP else 0f)
-        pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.TRANSPORT_X,
-            if (oy > 0) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW)
         val c: VmsCanvas = field(pic, "c")
+        // (a picture that lives, the sand: [frames] of it go by first, a thirtieth of a second each)
+        val last = c.javaClass.getDeclaredField("lastNs").also { it.isAccessible = true }
+        for (f in 0 until frames) {
+            if (f > 0) { pass(vms, 33); each(f); last.setLong(c, System.nanoTime() - 33_000_000L) }
+            pic.draw(vms, vms.step(), wPx, hPx, frameW, frameH, 0f, oy, frameW, h, metrics, io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.TRANSPORT_X,
+                if (oy > 0 && rail) io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw.LINE - 10f - oy else Float.NaN, frameH > frameW, headY = head)
+        }
         val img = Raster(wPx, hPx)
         fun rgb(b: ByteBuffer, at: Int) = ((b.get(at).toInt() and 255) shl 16) or ((b.get(at + 1).toInt() and 255) shl 8) or (b.get(at + 2).toInt() and 255)
+        for (i in 0 until c.grains.count) {
+            val d = c.grains.data; val t = d[3 * i + 2].coerceIn(0f, 1f); val half = c.grainSize * k / 2
+            fun ch(shift: Int) = Math.round((c.grainRest shr shift and 255) * (1 - t) + (c.grainAir shr shift and 255) * t)
+            img.box(d[3 * i] * k, (d[3 * i + 1] + oy) * k, half, half, 0f, 0f, (ch(16) shl 16) or (ch(8) shl 8) or ch(0))
+        }
         val lb: ByteBuffer = field<ByteBuffer>(c.lines, "buf").duplicate().order(ByteOrder.nativeOrder())
         for (i in 0 until c.lines.count) {
             val o = i * LineBatch.STRIDE
@@ -443,13 +456,64 @@ class VmsFrameTest {
         val lit = words.pixels().count { p -> (p shr 16 and 255) + (p shr 8 and 255) + (p and 255) > 120 }
         val share = lit.toFloat() / (wPx * hPx)
         println("$name: ${c.lines.count} lines, ${c.rects.count} boxes, ${pic.labels.size} words, $ringsN rings, ${"%.1f".format(share * 100)} % lit")
-        assertTrue(c.lines.count + c.rects.count > least, "$name: nothing much was drawn")
+        assertTrue(c.lines.count + c.rects.count + c.grains.count > least, "$name: nothing much was drawn")
         assertTrue(outside == 0, "$name: $outside words leave the frame")
         if (strict) assertTrue(small == 0, "$name: $small words are smaller than 28 px")
         assertTrue(covered == 0, "$name: $covered times a hint ring covers something or leaves the picture")
         if (strict) assertTrue(clash == 0, "$name: $clash words are written over another")
         assertTrue(share < 0.25f, "$name: ${share * 100} % of the frame is lit")
         return pic
+    }
+
+    /**
+     * The room dealt by importance (plan vms-room-layout v1): what each wall shows by its part. The front with the
+     * pattern and with the Session (the pad as it lies, both knob banks), the wall where the sound is shaped, the one
+     * where it is born (every kind of drum, and the bass), the mixer, and the three kinds of sand after ten seconds
+     * of the beat.
+     */
+    @Test fun theRoomByImportance() {
+        val five = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 30f, 0f, -110f, 110f))
+        val drums = io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS; val bassM = io.github.bogdanr.polyorama.core.vms.VmsMachine.BASS
+        fun wall(v: VmsInstrument, name: String, role: VmsRole, pad: String? = null, page: Int = 0, frames: Int = 1, least: Int = 40, strict: Boolean = false, each: (Int) -> Unit = {}): VmsPicture {
+            v.place(role, true)
+            val front = role == VmsRole.FRONT
+            val bare = role.sand || role == VmsRole.MIXER
+            return picture(v, name, 1280f, 720f, if (bare) 24f else if (front) 118f else 96f, VmsMetrics.WALL, 1f, least = least, strict = strict, rail = front,
+                head = if (front || bare) Float.NaN else 76f - 96f, frames = frames, each = each) { it.room = five; it.hints = pad?.let { m -> knobs(m, page) } }
+        }
+        // the front: the machine in hand's pattern whichever of its pictures the cursor is in; under the Mix, the Session
+        val v = instrument(VmsView.VOICE, 6.3)
+        assertEquals(VmsView.PATTERN, v.also { it.place(VmsRole.FRONT, true) }.shown, "the front keeps the pattern while a drum is shaped")
+        wall(v, "room-front-drums", VmsRole.FRONT, pad = "drums")
+        wall(v, "room-shaped-drums", VmsRole.SHAPED, pad = "drums")
+        assertEquals(VmsView.VOICE, v.shown)
+        for (voice in listOf(DrumVoice.KICK, DrumVoice.SNARE, DrumVoice.HAT, DrumVoice.CLAP)) {
+            val d = instrument(VmsView.VOICE, -1.0); d.voice(voice); d.hit(voice, 110); pass(d, 60)
+            wall(d, "room-born-${voice.name.lowercase()}", VmsRole.BORN, pad = "drums", strict = true)
+        }
+        val b = instrument(VmsView.FILTER, 6.3, focus = VmsFocus.bass(BassParam.CUTOFF))
+        wall(b, "room-shaped-bass", VmsRole.SHAPED, pad = "bass"); assertEquals(VmsView.FILTER, b.shown)
+        wall(b, "room-born-bass", VmsRole.BORN, pad = "bass"); assertEquals(VmsView.SOURCE, b.shown)
+        wall(b, "room-front-bass", VmsRole.FRONT, pad = "bass"); assertEquals(VmsView.LINE, b.shown)
+        assertEquals(null, b.also { it.place(VmsRole.HEARD, true) }.cursor, "the sand has no cursor")
+        // the Session and the mixer
+        val s = instrument(VmsView.MIX, 6.3, focus = mixOf("BASS", "LEVEL"))
+        s.copySlot(drums, 0, 1); s.copySlot(drums, 0, 2); s.copySlot(bassM, 0, 1); s.pickSlot(drums, 2)
+        val white = wall(s, "room-front-session", VmsRole.FRONT, pad = "session", strict = true)
+        assertTrue(white.labels.any { it.text == "Cutoff" } && white.labels.count { it.text == "Volume" } == 2, "the knobs' first bank: each row's Volume, and the bass's Cutoff")
+        val amber = wall(s, "room-front-session-knobs-2", VmsRole.FRONT, pad = "session", page = 1, strict = true)
+        assertTrue(amber.labels.count { it.text == "Where" } == 2 && amber.labels.count { it.text == "How wide" } == 2, "the knobs' second bank")
+        val desk = wall(s, "room-mixer", VmsRole.MIXER, pad = "session", strict = true)
+        assertTrue(desk.labels.count { it.text == "Mute" } == 2 && desk.labels.any { it.text == "Master" })
+        s.muteMachine(bassM); s.set(mixOf("DRUMS", "LEVEL"), 0.8)
+        wall(s, "room-mixer-muted-pushed", VmsRole.MIXER, pad = "session", page = 1, strict = true)
+        wall(instrument(VmsView.PATTERN, 6.3), "room-mixer-no-pad", VmsRole.MIXER, strict = true)
+        // the sand, after ten seconds of the beat
+        for ((role, name) in listOf(VmsRole.HEARD_DRUMS to "drums", VmsRole.HEARD_BASS to "bass", VmsRole.HEARD to "all")) {
+            val g = instrument(VmsView.PATTERN, 2.0)
+            val pic = wall(g, "room-sand-$name", role, frames = 300, least = 1000)
+            assertTrue(pic.labels.isEmpty(), "the sand has no words")
+        }
     }
 
     /** The colour a picture wrote the word [text] in; fails when it did not write it. */

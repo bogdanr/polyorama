@@ -398,7 +398,7 @@ class VmsInstrument(private val port: SynthPort) {
         bass.adopt(o.bass); drums.adopt(o.drums); clock.tempo(o.clock.bpm); clock.swing(o.clock.swing); clock.recording = o.clock.recording
         view = o.view; focus = o.focus; gridStep = o.gridStep; gridAccent = o.gridAccent; lineStep = o.lineStep; lineNote = o.lineNote; laneTarget = o.laneTarget
         slotCell = o.slotCell; padCell = o.padCell; only = o.only; wholeView = o.wholeView; wholeFocus = o.wholeFocus; sampler.adopt(o.sampler)
-        System.arraycopy(o.recent, 0, recent, 0, recent.size); placeIndex = o.placeIndex; placeCount = o.placeCount; sink = o.sink
+        System.arraycopy(o.recent, 0, recent, 0, recent.size); placeIndex = o.placeIndex; placeCount = o.placeCount; role = o.role; roleBorn = o.roleBorn; sink = o.sink
         for (m in volumes.indices) { volumes[m] = o.volumes[m]; pushes[m] = o.pushes[m]; wheres[m] = o.wheres[m]; widths[m] = o.widths[m]; mutes[m] = o.mutes[m] }
         padMode = o.padMode; padPage = o.padPage; padBank = o.padBank
         songs = o.songs; heard = o.heard; songPlace = o.songPlace; songId = o.songId; songQueued = o.songQueued; asLoaded = o.asLoaded
@@ -429,14 +429,53 @@ class VmsInstrument(private val port: SynthPort) {
      */
     fun place(index: Int, count: Int) {
         val c = count.coerceAtLeast(1)
-        if (c == placeCount && index == placeIndex) return
+        if (role == null && c == placeCount && index == placeIndex) return
+        role = null
         placeCount = c; placeIndex = Math.floorMod(index, c)
         rewatch()
+    }
+
+    /**
+     * What this device's wall is for in a room dealt by importance (plan vms-room-layout v1, [VmsRoles]); null = the
+     * room is dealt in its reading order ([place] with an index). [born]: the room has a wall where the sound is born,
+     * so the wall where it is shaped leaves the bass's Source to that one.
+     */
+    @Volatile var role: VmsRole? = null
+        private set
+    @Volatile private var roleBorn = false
+
+    fun place(r: VmsRole, born: Boolean) {
+        if (role == r && roleBorn == born) return
+        role = r; roleBorn = born
+        rewatch()
+    }
+
+    /** The machine in hand: the one whose picture the cursor is in, or under the Mix, the Songs and the sampler the one that was. */
+    val hand: VmsMachine get() = view.own ?: watched ?: VmsMachine.DRUMS
+
+    /** The picture a wall with [r] shows of what is on show ([view]); the sand's walls answer their machine's pattern, for the taps. */
+    private fun shownAs(r: VmsRole): VmsView {
+        val v = view
+        return when (r) {
+            VmsRole.ALONE -> v
+            VmsRole.FRONT -> when (v) { VmsView.VOICE -> VmsView.PATTERN; VmsView.SOURCE, VmsView.ENVELOPE, VmsView.FILTER -> VmsView.LINE; else -> v }
+            VmsRole.SHAPED -> if (hand == VmsMachine.DRUMS) VmsView.VOICE else {
+                var best = VmsView.FILTER
+                for (k in recent) { val c = VmsView.values()[k]; if (c == VmsView.ENVELOPE || c == VmsView.FILTER || (c == VmsView.SOURCE && !roleBorn)) { best = c; break } }
+                best
+            }
+            VmsRole.BORN -> if (hand == VmsMachine.DRUMS) VmsView.VOICE else VmsView.SOURCE
+            VmsRole.MIXER -> VmsView.MIX
+            VmsRole.HEARD -> if (hand == VmsMachine.DRUMS) VmsView.PATTERN else VmsView.LINE
+            VmsRole.HEARD_DRUMS -> VmsView.PATTERN
+            VmsRole.HEARD_BASS -> VmsView.LINE
+        }
     }
 
     /** The picture this device shows. */
     val shown: VmsView get() {
         only?.let { return it }
+        role?.let { return shownAs(it) }
         val n = placeCount
         val v = view
         if (n <= 1) return v
@@ -453,7 +492,7 @@ class VmsInstrument(private val port: SynthPort) {
     }
 
     /** The cursor as this device shows it: null while it is in a picture another wall has. */
-    val cursor: VmsFocus? get() = focus.takeIf { viewOf(it) == null || lives(it, shown) }
+    val cursor: VmsFocus? get() = if (role?.sand == true) null else focus.takeIf { viewOf(it) == null || lives(it, shown) }
 
     private fun looked(v: VmsView) {
         val i = recent.indexOf(v.ordinal)

@@ -18,7 +18,8 @@ void delay_ms(uint32_t ms) { (void)ms; }
 #ifndef __ANDROID__
 /* Host builds (tests) have no audio output: offline mode only. */
 #include "pse.h"
-int pse_output_open(const pse_config *cfg, int sample_rate) {
+int pse_output_open(const pse_config *cfg, int sample_rate, int64_t first_frame) {
+    (void)first_frame;
     (void)cfg;
     (void)sample_rate;
     return -1;

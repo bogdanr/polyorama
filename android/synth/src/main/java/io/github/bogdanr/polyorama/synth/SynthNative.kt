@@ -42,9 +42,25 @@ object SynthNative {
     /** Offline mode only: render [frames] interleaved stereo frames into [out]. */
     @JvmStatic external fun render(out: ShortArray, frames: Int): Int
     @JvmStatic external fun outputMute(enabled:Boolean)
-    @JvmStatic external fun roomRedirect(enabled: Boolean)
-    @JvmStatic external fun roomRedirected(): Boolean
-    @JvmStatic external fun roomRead(left: FloatArray, right: FloatArray, frames: Int, cushion: Int, cursor: LongArray): Int
+    // The room's output renders the synth (pse.h) and, on a USB card, is a native thread of its own (pse_room.h).
+    @JvmStatic external fun external(on: Boolean): Int
+    @JvmStatic external fun externalOn(): Boolean
+    @JvmStatic external fun pull(left: FloatArray, right: FloatArray, stems: FloatArray, frames: Int): Int
+    @JvmStatic external fun pulledHeardAt(ns: Long)
+    @JvmStatic external fun liveOpen(node: String, channels: Int, period: Int, periods: Int, plan: ByteArray): Int
+    @JvmStatic external fun liveClose()
+    @JvmStatic external fun liveTid(): Int
+    @JvmStatic external fun livePlan(plan: ByteArray): Int
+    @JvmStatic external fun livePlace(bus: Int, gains: FloatArray?)
+    @JvmStatic external fun liveVolume(v: Float)
+    @JvmStatic external fun liveFeed(pcm: FloatArray, offFrames: Int, frames: Int, channels: Int): Int
+    @JvmStatic external fun liveFeedOn(on: Boolean)
+    @JvmStatic external fun liveFeedHeard(): Long
+    @JvmStatic external fun liveStats(out: DoubleArray, reset: Boolean)
+    @JvmStatic external fun liveSilent(on: Boolean)
+    @JvmStatic external fun liveTee(seconds: Int): Int
+    @JvmStatic external fun liveTeeDone(): Long
+    @JvmStatic external fun liveTeeTake(fd: Int): Int
     @JvmStatic external fun outputMuted():Boolean
     @JvmStatic external fun clockMs(): Long
     @JvmStatic external fun msForMonotonicNs(ns: Long): Long

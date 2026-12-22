@@ -73,6 +73,13 @@ class SceneSnap(
      * camera-windows v1): drawn black and the lamp goes off, as [darkSurface] does for a ceiling.
      */
     val blank: Boolean = false,
+    /**
+     * Every wall picture of the room that is on, by its angle from straight ahead in degrees (positive = to the right,
+     * ±180 = behind), and which of them this one is ([aroundAt], -1 = none): for a scene that gives each wall a part
+     * by where it is (VMS-1, plan vms-room-layout v1). Null = the room is not known.
+     */
+    val around: FloatArray? = null,
+    val aroundAt: Int = -1,
 ) {
     /**
      * This is a scene on a ceiling or floor that has no picture for it, or one with nothing for this wall ([blank]):
@@ -89,7 +96,7 @@ class SceneSnap(
 
     /** The same picture placed elsewhere in the room. */
     fun at(p: ScenePlacement?) = if (p == null) this else SceneSnap(def, seed, t0Ms, params, wall, walls, light, lampT0Ms,
-        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace, p.surface, p.cabin, blank)
+        p.x0, p.span, p.total, p.rotation, p.hero, p.heroSpan, trial, p.mesh, pattern, p.index, p.count, pace, p.surface, p.cabin, blank, p.around, p.aroundAt)
 }
 
 /** Where this projector's picture is (from the room); null = today's equal slices. */
@@ -100,6 +107,9 @@ class ScenePlacement(
     val surface: io.github.bogdanr.polyorama.core.room.Kind = io.github.bogdanr.polyorama.core.room.Kind.WALL,
     /** The picture's real place in the room ([SceneSnap.cabin]). */
     val cabin: io.github.bogdanr.polyorama.core.room.Cabin.View? = null,
+    /** [SceneSnap.around], [SceneSnap.aroundAt]. */
+    val around: FloatArray? = null,
+    val aroundAt: Int = -1,
 )
 
 /** One scene's GL code. [created] runs on every new GL context, [draw] once per frame. */

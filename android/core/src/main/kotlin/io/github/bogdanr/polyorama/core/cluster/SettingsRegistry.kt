@@ -339,6 +339,11 @@ object SettingsRegistry {
         // (core/scene/Favourites; visuals keep their truth in music_favs). Set by POST /api/favourites.
         SettingDef("favourites", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
             category = R, section = Section.MUSIC, order = 11, hidden = true),
+        // How VMS-1 deals its pictures over the room's walls (plan vms-room-layout v1): by importance, from where
+        // each wall is (the front what the pads hold, left the sound, right the mixer, behind the sand), or in the
+        // room's reading order as before. The way back while the new room is being judged.
+        SettingDef("vms_walls", C, E, "music", "room", listOf("room", "row"),
+            category = R, section = Section.MUSIC, order = 12, hidden = true),
 
         // ---- Room: Adult ------------------------------------------------------------------------
         // Adult section (adult plan v2, 1.6): listed and writable only while it is unlocked
@@ -571,7 +576,7 @@ object SettingsRegistry {
         "standby_idle_min" to "Lamp off after", "presence_on" to "On arrival", "presence_max_light" to "Arrival light",
         "light_edge" to "Soft edge (%)", "light_boost" to "Brightest picture", "lamp_sun_style" to "Sun look", "lamp_moon_phase" to "Moon phase",
         "pong_difficulty" to "Difficulty", "pong_points" to "Points to win",
-        "pong_colors" to "Colours", "pong_bot" to "Auto-play", "music_favs" to "Favourites", "favourites" to "Favourites",
+        "pong_colors" to "Colours", "pong_bot" to "Auto-play", "vms_walls" to "VMS-1 walls", "music_favs" to "Favourites", "favourites" to "Favourites",
         "adult_presence" to "Start on arrival", "adult_presence_min_people" to "Adults needed",
         "adult_presence_window" to "Hours", "adult_ha_unlock" to "Home Assistant may unlock", "adult_tease" to "Tease",
         "glasses_eyes" to "Red lens on", "glasses_colour" to "Other lens", "glasses_red" to "Red picture brightness", "glasses_other" to "Other picture brightness", "glasses_reach" to "Depth in front of the wall (cm)",

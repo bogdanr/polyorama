@@ -67,6 +67,7 @@ object Synth {
         val started = synchronized(lock) {
             val first = users == 0
             if (first) {
+                runCatching { beforeStart?.invoke() }
                 val r = SynthNative.start(config.toArray())
                 if (r != 0) throw IllegalStateException("synth start failed ($r): ${SynthNative.lastError()}")
             }
@@ -84,25 +85,68 @@ object Synth {
         if (stopped) runCatching { onRunning?.invoke(false) }
     }
 
+    /**
+     * Asked just before the engine starts: the room's output says here that it will render it ([redirectToRoom]), so the
+     * synth does not first open a stream of its own (on the very card the room's output is about to take). Quick, and
+     * under the lock: no call back into this object but that one.
+     */
+    @Volatile var beforeStart: (() -> Unit)? = null
+
     /** Told when the engine starts and when it stops (the room's mixer opens its output for it). Never under the lock. */
     @Volatile var onRunning: ((Boolean) -> Unit)? = null
 
     /**
-     * The room's speakers (room sound v2, RS4): while on, the final stereo mix goes to [readRoom] and the
-     * synth's own output plays silence, so its sound passes the room's speaker setup. Rendering, the clock,
-     * the taps and the instrument's stems are unchanged. Only the room mixer turns it on, and only while its
-     * own output is open: a redirect nobody reads is silence.
+     * The room's speakers: while on, the synth has no output of its own, and the room's output renders it, a block at
+     * a time ([pull], or [Live] by itself). So there is one clock, the room's card, and no gap between the synth and
+     * it. Off: the synth opens its own output again where its clock stands. May take a moment (a stream opens or
+     * closes). Only the room's output turns it on, and only while it runs: a synth nobody pulls stands still.
      */
-    fun redirectToRoom(enabled: Boolean) = SynthNative.roomRedirect(enabled)
-    val redirectedToRoom: Boolean get() = SynthNative.roomRedirected()
+    fun redirectToRoom(enabled: Boolean) { SynthNative.external(enabled) }
+    val redirectedToRoom: Boolean get() = SynthNative.externalOn()
 
     /**
-     * The next [frames] of the redirected mix into [left] and [right]; returns how many there were (the rest
-     * is the caller's to silence). [cursor] is the reader's place: start it at -1. [cushion]: how far behind the
-     * synth a (re)started reader begins, the slack for the two threads' timing.
+     * The next [frames] (at most 1920) of the synth: its stereo mix, and in [stems] the captured buses 4..7 one after
+     * the other. Returns a bit per bus that has sound of its own in [stems] (the others there are untouched), or -1:
+     * the engine is off, nothing was written. Then say when the last of it will be heard ([pulledHeardAt]).
      */
-    fun readRoom(left: FloatArray, right: FloatArray, cursor: LongArray, frames: Int = left.size, cushion: Int = 1024): Int =
-        SynthNative.roomRead(left, right, frames, cushion, cursor)
+    fun pull(left: FloatArray, right: FloatArray, stems: FloatArray, frames: Int): Int = SynthNative.pull(left, right, stems, frames)
+    fun pulledHeardAt(ns: Long) = SynthNative.pulledHeardAt(ns)
+
+    /**
+     * The room's live output: a native real-time thread that renders the synth, places its buses between the speakers
+     * and writes the USB card itself (`pse_room.h`). Everything else the room plays is fed to it, finished ([feed]).
+     */
+    object Live {
+        class Stats(v: DoubleArray) {
+            /** 0 closed, 1 playing, 2 failed ([error], an errno). */
+            val state = v[0].toInt(); val error = v[1].toInt()
+            val period = v[2].toInt(); val periods = v[3].toInt()
+            val xruns = v[4].toInt(); val feedShort = v[5].toInt(); val feedWaiting = v[6].toInt()
+            /** What is written now is heard this much later. */
+            val delayMs = v[7]
+            val blockMaxMs = v[8] / 1000; val lateMaxMs = v[9] / 1000; val cpuPct = v[10]; val limiter = v[11]
+            val frames = v[12].toLong()
+        }
+        /** 0, or -errno: -16 Android has the card open, -13 the node is not ours to open. [plan]: core's ReceiverPlan. */
+        fun open(node: String, channels: Int, period: Int, periods: Int, plan: ByteArray) = SynthNative.liveOpen(node, channels, period, periods, plan)
+        fun close() = SynthNative.liveClose()
+        val tid: Int get() = SynthNative.liveTid()
+        fun plan(plan: ByteArray) = SynthNative.livePlan(plan)
+        /** Where bus 4..7 is heard, a gain per speaker (FL FR C LFE RL RR); null = not played here. */
+        fun place(bus: Int, gains: FloatArray?) = SynthNative.livePlace(bus, gains)
+        fun volume(v: Float) = SynthNative.liveVolume(v)
+        /** Frames taken (what fits), or -1: closed. */
+        fun feed(pcm: FloatArray, offFrames: Int, frames: Int, channels: Int) = SynthNative.liveFeed(pcm, offFrames, frames, channels)
+        fun feedOn(on: Boolean) = SynthNative.liveFeedOn(on)
+        /** When the next frame fed is heard (System.nanoTime); 0 while its cushion fills: feed silence until it is known. */
+        fun feedHeardNs(): Long = SynthNative.liveFeedHeard()
+        fun stats(reset: Boolean = false) = Stats(DoubleArray(13).also { SynthNative.liveStats(it, reset) })
+        fun silent(on: Boolean) = SynthNative.liveSilent(on)
+        fun tee(seconds: Int) = SynthNative.liveTee(seconds) == 0
+        /** 0 no recording, 1 running, else done: when its first frame was heard (System.nanoTime). */
+        fun teeDone(): Long = SynthNative.liveTeeDone()
+        fun teeTake(fd: Int): Int = SynthNative.liveTeeTake(fd)
+    }
 
     val running: Boolean get() = synchronized(lock) { users > 0 }
 

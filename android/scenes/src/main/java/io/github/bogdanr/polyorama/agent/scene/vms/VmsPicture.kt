@@ -15,6 +15,10 @@ class VmsPicture {
     private val drums = DrumPicture(c)
     private val mix = MixPicture(c)
     private val songList = SongsPicture(c)
+    private val mixer = MixerPicture(c)
+    private val session = SessionPicture(c)
+    private val drumSource = DrumSourcePicture(c)
+    private val sand = SandPicture(c)
     /** The sampler's pads; a finger asks it where they are. */
     val pads = SamplerPicture(c)
 
@@ -63,14 +67,23 @@ class VmsPicture {
      */
     fun draw(vms: VmsInstrument, now: VmsMoment, wPx: Int, hPx: Int, frameW: Float, frameH: Float, ox: Float, oy: Float, w: Float, h: Float,
              metrics: VmsMetrics, railX: Float = 0f, railY: Float = Float.NaN, railTall: Boolean = false,
-             dim: Float = 1f, overlay: ((VmsCanvas) -> Unit)? = null) {
+             dim: Float = 1f, overlay: ((VmsCanvas) -> Unit)? = null, headY: Float = Float.NaN) {
         c.begin(wPx, hPx, frameW, frameH, ox, oy, metrics)
         c.bounds(w, h)
         lastRailX = railX; lastRailY = railY
         // (with several walls: this wall's own picture, and the cursor only while it is in it)
         val focus = vms.cursor
         val view = vms.shown
-        when (view) {
+        // (a room dealt by importance, plan vms-room-layout v1: some walls have pictures that are no view's)
+        val role = vms.role
+        val own = role != null && vms.only == null && when {
+            role.sand -> { sand.draw(vms, role, w, h); true }
+            role == io.github.bogdanr.polyorama.core.vms.VmsRole.BORN && vms.hand == VmsMachine.DRUMS -> { drumSource.draw(vms, w, h); true }
+            role == io.github.bogdanr.polyorama.core.vms.VmsRole.MIXER -> { mixer.draw(vms, now, focus, room, w, h); true }
+            role == io.github.bogdanr.polyorama.core.vms.VmsRole.FRONT && view == VmsView.MIX -> { session.draw(vms, now, room, w, h); true }
+            else -> false
+        }
+        if (!own) when (view) {
             VmsView.VOICE -> drums.voice(vms.drums, now.drums, focus, w, h)
             VmsView.PATTERN -> drums.pattern(vms.drums, vms.clock, now.step, vms.gridRow, vms.gridStep, focus, w, h)
             VmsView.LINE -> bass.pattern(vms, now, focus, w, h)
@@ -80,11 +93,12 @@ class VmsPicture {
             VmsView.SONGS -> songList.draw(vms, songs, w, h)
             VmsView.PADS -> if (!pads.deck(vms, w, h)) pads.draw(vms, focus, w, h)
         }
-        grid = when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
+        grid = if (own) null else when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; else -> null }
         gridView = view
         // (under a pad's cheat sheet the picture goes quiet; the rail stays)
         c.dimSoFar(dim)
         if (!railY.isNaN()) rail(vms, now, focus, railX, railY, railTall, w, h)
+        else if (!headY.isNaN() && role != null && !role.sand && role != io.github.bogdanr.polyorama.core.vms.VmsRole.MIXER) head(vms, own, headY, w)
         overlay?.invoke(c)
         c.end()
     }
@@ -128,6 +142,16 @@ class VmsPicture {
             // (low in the margin: the pictures keep handles along their foot)
             c.label(hint, c.m.pad, h - 2f, Design.DIM)
         }
+    }
+
+    /**
+     * What a wall beside the front says of itself, where the front has its rail ([y]: the words' baseline, above the
+     * picture): the machine in hand in its colour, and the picture's name.
+     */
+    private fun head(vms: VmsInstrument, source: Boolean, y: Float, w: Float) {
+        val mc = vms.hand
+        c.label(mc.label, RAIL_SAFE, y, colorOf(mc), VmsLabel.LEFT, Design.LABEL.toFloat())
+        c.label(if (source) VmsView.SOURCE.label else vms.shown.label, w - RAIL_SAFE, y, Design.TEXT, VmsLabel.RIGHT, Design.LABEL.toFloat())
     }
 
     private fun colorOf(m: VmsMachine) = Design.accent(if (m == VmsMachine.DRUMS) 1 else 0)

@@ -784,7 +784,12 @@ class RoomService(private val svc: AgentService) {
             else mid?.let { m -> g.tiles.firstOrNull { t -> g.slice(t.spot.unitId)?.let { it.kind == Kind.WALL && it.index == m.index } == true }?.spot?.unitId }
         // Which pictures show now (a projector off or away: the Snow Globe fits each wall to the ones that are on).
         val on = g.tiles.map { it.spot.unitId }.filter { svc.store.online(it) }.toSet()
-        val cabin = try { io.github.bogdanr.polyorama.core.room.Cabin.views(g, heroUnit, on)[me] } catch (e: Exception) { null }
+        val views = try { io.github.bogdanr.polyorama.core.room.Cabin.views(g, heroUnit, on) } catch (e: Exception) { null }
+        val cabin = views?.get(me)
+        // Every wall picture that is on, by its angle from straight ahead (a scene that gives each wall a part by where it is).
+        val ring = views?.entries?.filter { it.value.pitch == 0 && it.key in on }?.sortedBy { it.key }
+        val around = ring?.map { io.github.bogdanr.polyorama.core.vms.VmsRoles.angle(it.value.yaw, it.value.across, it.value.dist) }?.toFloatArray()
+        val aroundAt = ring?.indexOfFirst { it.key == me } ?: -1
         return when (sl.kind) {
             Kind.CEILING -> {
                 // Its own world, as wide as its picture; the hero in the middle.
@@ -797,7 +802,7 @@ class RoomService(private val svc: AgentService) {
             }
             Kind.WALL -> {
                 val hero = if (hasCeiling || mid == null) off else mid.x0 + mid.span / 2
-                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh, sl.index, sl.count, cabin = cabin)
+                Placement(sl.x0, sl.span, sl.total, sl.rotation, hero, mid?.span ?: 1.0, mesh, sl.index, sl.count, cabin = cabin, around = around, aroundAt = aroundAt)
             }
         }
     }

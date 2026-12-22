@@ -190,11 +190,11 @@ static void *monitor(void *arg) {
     return NULL;
 }
 
-int pse_output_open(const pse_config *cfg, int sample_rate) {
+int pse_output_open(const pse_config *cfg, int sample_rate, int64_t first_frame) {
     ocfg = *cfg;
     orate = sample_rate;
-    frame_base = 0;
-    atomic_store(&frames_rendered, 0);
+    frame_base = first_frame;
+    atomic_store(&frames_rendered, first_frame);
     atomic_store(&reopen, 0);
     int r = open_stream();
     if (r != 0) {

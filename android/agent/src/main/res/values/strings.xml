@@ -1055,6 +1055,13 @@
     <string name="item_sampler_hint">Sixteen sounds that are creatures: wake them, and catch new ones from the room</string>
     <string name="item_vms_hint">Build a beat, shape a bass, and see what the sound is made of</string>
     <string name="vms_bass">Bass</string>
+    <string name="vms_mute">Mute</string>
+    <string name="vms_master">Master</string>
+    <string name="vms_sine">Sine</string>
+    <string name="vms_hiss">Hiss</string>
+    <string name="vms_pitch_falls">Pitch falls</string>
+    <string name="vms_only_top">Only the top</string>
+    <string name="vms_recording">A recording</string>
     <string name="vms_source">Source</string>
     <string name="vms_envelope">Envelope</string>
     <string name="vms_filter">Filter</string>

@@ -3802,7 +3802,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val params = ScenePrefs(svc).params(d).toMutableList()
         for ((k, v) in q) {
             if (k in setOf("id", "seed", "token", "t", "w", "h", "lead", "wall", "walls", "surface", "bench", "unit", "cue", "cue_at", "cue_value")) continue
-            if (Scenes.isVms(d.id) && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion")) continue
+            if (Scenes.isVms(d.id) && k in setOf("station", "note", "ms", "up", "voice", "accent", "play", "focus", "step", "rec", "motion", "role")) continue
             if (d.dropped(k)) continue
             val i = d.index(k)
             if (i < 0) return bad("$k: settings are ${d.settings.joinToString(",") { it.key }}")

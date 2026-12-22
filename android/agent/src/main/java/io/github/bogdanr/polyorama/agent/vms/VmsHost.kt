@@ -64,7 +64,7 @@ object VmsHost : VmsFeed {
     private const val ELSEWHERE_MS = 1200
 
     private val port = object : SynthPort {
-        override fun send(wire: String) { Synth.send(wire) }
+        override fun send(wire: String) { AgentService.instance?.roomAudio?.teeEvent(); Synth.send(wire) }
         override fun sendAt(atMs: Long, wire: String) { Synth.sendAt(atMs, wire) }
         override fun nowMs() = Synth.nowMs()
         override fun heardMs() = Synth.msAtNanoTime(System.nanoTime()).takeIf { it >= 0 } ?: Synth.nowMs()
@@ -148,7 +148,8 @@ object VmsHost : VmsFeed {
         live = on
         // (the Sampler is this instrument with its pads alone; VMS-1 is all of it)
         door = if (on && sampler) VmsView.PADS else null
-        if (vms.only != door) vms.alone(door)
+        // (not under a test frame, which is of the whole instrument: [demoEnd] puts the door back)
+        if (!testing && vms.only != door) vms.alone(door)
         if (!on && was != false) stop()
     }
 
@@ -166,6 +167,8 @@ object VmsHost : VmsFeed {
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
         // pad layout plan VP3 and VP6: the Mix and the Songs
+        "Mute" to R.string.vms_mute, "Master" to R.string.vms_master, "Sine" to R.string.vms_sine, "Hiss" to R.string.vms_hiss, "Pitch falls" to R.string.vms_pitch_falls,
+        "Only the top" to R.string.vms_only_top, "A recording" to R.string.vms_recording,
         "Mix" to R.string.vms_mix, "Songs" to R.string.pad_v_songs, "Song" to R.string.vms_song, "Volume" to R.string.pad_v_volume,
         "Where" to R.string.pad_v_where, "How wide" to R.string.pad_v_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
         "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right, "front left" to R.string.vms_mix_front_left, "front right" to R.string.vms_mix_front_right, "behind left" to R.string.vms_mix_behind_left, "behind right" to R.string.vms_mix_behind_right, "middle" to R.string.vms_mix_middle, "one spot" to R.string.vms_mix_spot, "all around" to R.string.vms_mix_around)
@@ -281,6 +284,7 @@ object VmsHost : VmsFeed {
         Thread({
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (e: Throwable) { /* then at the usual priority */ }
             while (running) {
+                try { if (heardHere && speakerAngles.isNotEmpty() && placed != Synth.redirectedToRoom) placeSound(); placeStems() } catch (t: Throwable) { android.util.Log.e("vms", "place", t) }
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
                 // the sampler's microphone: open only while its pads are on show on the wall that is heard
                 try { if (vms.sampler.mic == null) vms.sampler.mic = SamplerRec; SamplerRec.tick(heardHere && !testing && vms.view == VmsView.PADS) } catch (t: Throwable) { android.util.Log.e("vms", "mic", t) }
@@ -413,46 +417,31 @@ object VmsHost : VmsFeed {
     /** How many speakers a machine's sound can be placed between: 1 = none to choose from ([VmsSurfaceTarget]'s knobs). */
     fun speakers(): Int = if (running) speakerAngles.size.coerceAtLeast(1) else 1
 
-    /**
-     * One machine's sound as the synth made it (its bus, after its effects and its volume), taken a block at a time
-     * for the room's mix. The synth and the room's output run on two clocks, so a block's worth is kept in hand
-     * ([WAIT] blocks pass before the first is taken); a stem that runs dry starts over, one that has fallen behind
-     * drops a block.
-     */
-    private class Stem(val bus: Int, val machine: VmsMachine) {
-        val buf = FloatArray(3 * 960)
-        private val cursor = longArrayOf(-1)
-        private var wait = 0
-
-        fun restart() { cursor[0] = -1 }
-
-        /** The next [frames] samples in [buf]; false = silence this time. */
-        fun read(frames: Int): Boolean {
-            if (cursor[0] < 0) { Synth.readInstrumentBus(bus, buf, cursor); wait = WAIT; return false }
-            if (wait > 0) { wait--; return false }
-            val at = cursor[0]
-            val n = Synth.readInstrumentBus(bus, buf, cursor)
-            if (n < frames) { cursor[0] = -1; if (n <= 0) return false; java.util.Arrays.fill(buf, n, frames, 0f); return true }
-            cursor[0] = at + frames + (if (n >= buf.size) frames else 0)
-            return true
-        }
-        companion object { const val WAIT = 1 }
-    }
+    /** A machine's sound as the synth makes it: its bus, after its effects and its volume. */
+    private class Stem(val bus: Int, val machine: VmsMachine) { var where = -1.0; var width = -1.0 }
     private val stems = arrayOf(Stem(DrumVoice.BUS, VmsMachine.DRUMS), Stem(DrumVoice.FOCUS_BUS, VmsMachine.DRUMS),
         Stem(io.github.bogdanr.polyorama.core.vms.BassVoice.BUS, VmsMachine.BASS))
     /** A placed machine is as loud as it was through the front pair, where the same sound came from two speakers. */
     private const val STEM_GAIN = 1.41
+    @Volatile private var placing: io.github.bogdanr.polyorama.core.audio.Placing? = null
 
-    /** The room's mix asks for a block: each machine's sound goes where its Where says, as wide as its How wide. */
-    private val roomFeed: (io.github.bogdanr.polyorama.core.audio.RoomMix, Long, Int) -> Unit = { mix, _, frames ->
+    /** Each machine's sound goes where its Where says, as wide as its How wide: told to the room's output when they change. */
+    private fun placeStems() {
+        val p = placing ?: return
+        val room = AgentService.instance?.roomAudio ?: return
         val v = vms
-        for (s in stems) if (s.read(frames)) mix.addPlaced(s.buf, frames, mix.azOf(v.where(s.machine)), v.width(s.machine), STEM_GAIN)
+        for (s in stems) {
+            val where = v.where(s.machine); val width = v.width(s.machine)
+            if (where == s.where && width == s.width) continue
+            s.where = where; s.width = width
+            room.placeStem(this, s.bus, p.gains(p.azOf(where), width, STEM_GAIN, FloatArray(6)))
+        }
     }
     @Volatile private var placed = false
 
     /**
      * Now and then ([greet]): while this wall is the one heard and feeds the room's speakers, the machines' sounds are
-     * taken out of the synth's own mix and handed to the room's one by one ([roomFeed]); when it is no longer, they go
+     * taken out of the synth's own mix and placed in the room one by one ([placeStems]); when it is no longer, they go
      * back. Said again while it holds: the Experimental synth uses the same way out and closes it when it leaves.
      */
     private fun placeSound() {
@@ -460,17 +449,19 @@ object VmsHost : VmsFeed {
         // (only while the room's output runs and takes the synth's sound: with its card gone, the sound stays on the wall's own output)
         val want = running && heardHere && !testing && speakerAngles.isNotEmpty() && heardUnit == svc.store.unitId && Synth.redirectedToRoom
         if (!want) { unplaceSound(); return }
-        if (!placed) { for (s in stems) s.restart(); AgentLog.add("vms: each machine has its place between ${speakerAngles.size} speakers") }
+        val p = svc.roomAudio.placing()
+        if (p.mains != placing?.mains) { for (s in stems) s.where = -1.0; placing = p }
+        if (!placed) { for (s in stems) s.where = -1.0; AgentLog.add("vms: each machine has its place between ${speakerAngles.size} speakers") }
         placed = true
-        Synth.captureInstrumentBuses(true)
-        if (!svc.roomAudio.instrumentFeedIs(roomFeed)) svc.roomAudio.instrumentFeed(roomFeed)
+        svc.roomAudio.takeStems(this)
+        placeStems()
     }
 
     private fun unplaceSound() {
         if (!placed) return
         placed = false
-        val svc = AgentService.instance
-        if (svc?.roomAudio?.instrumentFeedIs(roomFeed) == true) { svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false) }
+        placing = null
+        AgentService.instance?.roomAudio?.leaveStems(this)
     }
 
     /**
@@ -551,6 +542,26 @@ object VmsHost : VmsFeed {
         return null
     }
 
+    override fun place(role: io.github.bogdanr.polyorama.core.vms.VmsRole, born: Boolean) {
+        val d = demoRole; val p = demoPlace
+        if (d != null) vms.place(d, true) else if (p != null) vms.place(p.first, p.second) else {
+            if (role != vms.role) AgentLog.add("vms: this wall is ${role.name.lowercase()} in the room")
+            vms.place(role, born)
+        }
+    }
+
+    override fun forcedRole(): io.github.bogdanr.polyorama.core.vms.VmsRole? = demoRole
+    @Volatile private var demoRole: io.github.bogdanr.polyorama.core.vms.VmsRole? = null
+
+    /** The room's walls by importance, unless the room says "row" (`vms_walls`, the way back to the reading order). Asked a few times a second at most. */
+    override fun byRole(): Boolean {
+        val t = SystemClock.elapsedRealtime()
+        if (t - byRoleAt > 500) { byRoleAt = t; byRoleNow = try { AgentService.instance?.settings?.effective("vms_walls") != "row" } catch (e: Exception) { true } }
+        return byRoleNow
+    }
+    @Volatile private var byRoleAt = 0L
+    @Volatile private var byRoleNow = true
+
     override fun place(index: Int, count: Int) { val p = demoPlace; if (p != null) vms.place(p.first, p.second) else vms.place(index, count) }
 
     override fun frame(): VmsMoment {
@@ -594,6 +605,10 @@ object VmsHost : VmsFeed {
     fun demo(q: Map<String, String>) {
         val ms = (q["ms"]?.toIntOrNull() ?: 400).coerceIn(20, 9000)
         testing = true
+        // `role=front|shaped|born|mixer|heard|heard_drums|heard_bass`: the wall's part in a room dealt by importance (plan vms-room-layout v1)
+        // (a wall last opened as the Sampler alone shows only its pads: a test frame is of the whole instrument)
+        if (vms.only != null) vms.alone(null)
+        demoRole = q["role"]?.let { r -> io.github.bogdanr.polyorama.core.vms.VmsRole.values().firstOrNull { it.name.equals(r, ignoreCase = true) } }
         if (q["station"] == null && q["note"] == null) {
             // only `walls` (and `wall`): the instrument as it is, as that wall of so many shows it
             val n = (q["walls"]?.toIntOrNull() ?: 1).coerceIn(1, 8)
@@ -676,7 +691,8 @@ object VmsHost : VmsFeed {
     private var staged = false
 
     fun demoEnd() {
-        demoPlace = null
+        demoPlace = null; demoRole = null
+        if (vms.only != door) vms.alone(door)
         testing = false
         if (!staged) return
         staged = false

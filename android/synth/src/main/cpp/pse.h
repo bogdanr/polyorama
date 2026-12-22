@@ -91,15 +91,18 @@ int pse_sample_bytes(void);               /* memory held by loaded samples */
 
 /* Render frames of interleaved stereo int16 (offline mode, or by the output callback). */
 int pse_render(int16_t *out, int frames);
-/* Room redirect (room sound v2, RS4): the final stereo mix goes to a ring that the room mixer reads and
- * the output gets silence, so every sound of the synth passes the room's speaker setup. Rendering, the
- * clock, taps and the instrument stems are unchanged.
- * pse_room_read: up to `frames` of the mix from *cursor into left/right (float -1..1); returns how many.
- * A cursor of -1 (the first read, or after a short one) starts `cushion` frames behind the writer, which
- * is what absorbs the two threads' jitter. A short read sets *cursor back to -1. */
-void pse_room_redirect(int enabled);
-int pse_room_redirected(void);
-int pse_room_read(float *left, float *right, int frames, int cushion, int64_t *cursor);
+/* The room's output renders the synth (one clock, 2026-12-22): while external is on, the synth has no output of its
+ * own; whoever feeds the room's speakers calls pse_pull for each of its blocks, and the engine makes exactly what
+ * that output plays. (It was a ring between two outputs on two clocks: the instrument's stems ran dry or were
+ * dropped several times a second, heard as crackle.) Taking over closes the synth's own stream; giving back opens
+ * it again where the clock stands. Blocks: not for a real-time thread. 0, or the error of the reopened output.
+ * pse_pull: `frames` of the stereo mix and of the captured buses 4..7 (post effects, mono); any number of frames.
+ * Never waits. Returns a bit per bus that was captured, or -1 (silence) when the engine is off or being started.
+ * After each pull say when it will be heard: pse_note_presentation(pse_rendered_frames(), ns). One puller. */
+int pse_external(int on);
+int pse_external_on(void);
+int pse_pull(float *left, float *right, float *const stems[4], int frames);
+int64_t pse_rendered_frames(void);
 /* Final PCM and routed stems only; taps and rendering are unchanged. */
 void pse_output_mute(int enabled);
 int pse_output_muted(void);
@@ -123,7 +126,7 @@ void pse_stats_reset(void);
 void pse_note_presentation(int64_t frame_pos, int64_t mono_ns); /* from AAudioStream_getTimestamp */
 void pse_note_output(int32_t burst, int32_t buffer, int32_t capacity, int32_t xruns,
                      int32_t perf_mode, int32_t sharing_mode, double latency_ms);
-int pse_output_open(const pse_config *cfg, int sample_rate); /* pse_aaudio.c */
+int pse_output_open(const pse_config *cfg, int sample_rate, int64_t first_frame); /* pse_aaudio.c */
 void pse_output_close(void);
 
 #ifdef __cplusplus

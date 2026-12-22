@@ -15,8 +15,12 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Ferestre: toată camera merge odată într-un loc (sub apă, Pacific, cabană la munte, port seara), fiecare cu sunetul lui. Singură merge unde arată bine la ora aceea; Sus și Jos de pe telecomandă schimbă locul, OK deschide ferestrele
 - en: Windows: a camera that is black or off air gives way to another one by itself, and windows move smoother
   ro: Ferestre: o cameră neagră sau căzută e înlocuită singură cu alta, iar ferestrele se mișcă mai fluid
+- en: VMS-1 and the instruments answer at once: a pad is heard in the room's speakers 10 ms after it is hit (was over 110), and the crackle while playing is gone (a USB sound card on a HY450)
+  ro: VMS-1 și instrumentele răspund pe loc: un pad se aude în boxele camerei la 10 ms după ce îl lovești (erau peste 110), iar pârâitul din timpul cântatului a dispărut (placă de sunet USB pe un HY450)
 
 ## 2026-12-21
+- en: VMS-1 in a room of several walls: the front shows what the pads hold, the left how the sound is made and shaped, the right a mixing desk, and the walls behind sand that the sound arranges
+  ro: VMS-1 într-o cameră cu mai mulți pereți: în față ce țin padurile, în stânga cum se naște și se modelează sunetul, în dreapta un mixer, iar pe pereții din spate nisip aranjat de sunet
 - en: Sampler: a new app in the menu, and a machine of VMS-1. Sixteen pads, each sound a creature; hold an empty pad to record the room (a wall's Kinect, or the phone's microphone), Rec + pad records over
   ro: Sampler: o aplicație nouă în meniu și o mașină a lui VMS-1. Șaisprezece pad-uri, fiecare sunet o creatură; ține un pad gol ca să înregistrezi camera (Kinect-ul unui perete sau microfonul telefonului), Rec + pad înregistrează peste
 - en: Sampler, tape machine: PAD BANK on the SMC-PAD puts the last pad's sound on a tape machine. Knobs cut it (3 4 marks, 5 6 finely), wind the tape (7) and set its speed (2); hold Rec to record on it; the numbers on the wall say which knob and pad

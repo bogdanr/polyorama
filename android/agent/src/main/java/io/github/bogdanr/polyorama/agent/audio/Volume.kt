@@ -84,6 +84,9 @@ object Volume {
         main.post { apply(ctx, room); if (room.known) VolumeOverlay.show(ctx, RoomVolume.heard(room, trim(ctx)), room.muted) }
     }
 
+    /** The step of Android's media stream this unit's sound is at, whatever output Android is on; null: not known yet. */
+    fun index(ctx: Context): Int? = room.takeIf { it.known }?.let { (RoomVolume.heard(it, trim(ctx)) * am(ctx).getStreamMaxVolume(STREAM) / 100.0).roundToInt() }
+
     /** The room's level 0-100 for the settings rows (null before any wall knows it). */
     fun level(): Int? = room.takeIf { it.known }?.level
 
@@ -204,6 +207,11 @@ object Volume {
     /** A USB card (or headphones) came or went: Android switched to that output's own volume. */
     private fun outputs(svc: AgentService, list: Array<out AudioDeviceInfo>) {
         if (list.none { it.isSink }) return
+        outputSwitched(svc)
+    }
+
+    /** Android's media sound goes to another output from now on (also by our own doing: [LiveOut]). */
+    fun outputSwitched(svc: AgentService) {
         quietUntil = SystemClock.uptimeMillis() + 2_000
         for (ms in longArrayOf(300, 1_200)) main.postDelayed({ apply(svc, room) }, ms)
     }

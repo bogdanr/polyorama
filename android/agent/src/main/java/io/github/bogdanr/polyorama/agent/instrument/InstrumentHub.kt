@@ -105,7 +105,7 @@ class InstrumentHub(private val svc: AgentService) {
     private val surfaces = LinkedHashMap<String, Surface>()
     private val held = LinkedHashMap<String, Held>()
     private val idleAudio=InstrumentIdleAudio()
-    private val sound = InstrumentSound(afterResume={ idleAudio.reset();attachRoomOutput();retimeClock() },afterSuspend={ svc.roomAudio.instrumentFeed(null);Synth.captureInstrumentBuses(false);retimeClock() })
+    private val sound = InstrumentSound(afterResume={ idleAudio.reset();attachRoomOutput();retimeClock() },afterSuspend={ leaveRoomOutput();retimeClock() })
     private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);r.run() }, "instrument-clock").apply { isDaemon = true } }
     private val io = Executors.newFixedThreadPool(3)
     private val liveIo=Executors.newFixedThreadPool(2)
@@ -163,7 +163,6 @@ class InstrumentHub(private val svc: AgentService) {
     @Volatile private var coordinator = ""
     private var closed = false
     private var roomOutput = false
-    private var roomDelayMs=0L
     @Volatile private var wallFrame:Pair<Session,Map<String,Any?>> = history.session to emptyMap()
     var light=LightState();private set
     private val lightTap=LightTap()
@@ -187,24 +186,36 @@ class InstrumentHub(private val svc: AgentService) {
     @Volatile private var roomSession = history.session
     @Volatile private var roomOrigin = 0L
     @Volatile private var roomPattern = 0
-    private val stems = Array(4) { FloatArray(960) }
-    private val stemCursor = Array(4) { longArrayOf(-1) }
+    private var placing: io.github.bogdanr.polyorama.core.audio.Placing? = null
+    private var placingAt = 0L
+    private var placingUnits: Map<String,Double> = emptyMap()
+    private val placedAz = DoubleArray(4) { Double.NaN }
     private fun attachRoomOutput() {
         roomOutput = !svc.roomAudio.setup()?.feedsOf(svc.store.unitId).isNullOrEmpty()
-        Synth.captureInstrumentBuses(roomOutput)
-        if (roomOutput) svc.roomAudio.instrumentFeed { mix, atSample, frames ->
-            val s = roomSession; val pat = s.patterns[roomPattern]
-            val tick = Math.floorMod(((atSample/48.0-roomOrigin)*s.bpm*PPQ/60000).toInt(), pat.ticks)
-            for (part in 0..3) {
-                val buf=stems[part]; val n=Synth.readInstrumentBus(4+part,buf,stemCursor[part])
-                if(n<frames)java.util.Arrays.fill(buf,n,frames,0f)
-                val p=s.parts[part]
-                var position=p.value(Parameter.AZIMUTH); var latest=-1
-                for(m in pat.clips[part].motions) if(m.parameter==Parameter.AZIMUTH && m.tick<=tick && m.tick>latest && m.tick/BAR !in pat.clips[part].mutedBars) { position=m.value; latest=m.tick }
-                val fixed=p.unit.takeIf { it.isNotEmpty() }?.let { unit -> mix.setup.speakers.firstOrNull { it.on && !it.ch.isLfe && it.feed?.unit==unit }?.az }
-                val az=fixed ?: (position*360-180)
-                mix.addPanned(buf,frames,az,az,1.0)
-            }
+        placingAt = 0L; placedAz.fill(Double.NaN)
+    }
+    private fun leaveRoomOutput() { svc.roomAudio.leaveStems(this); placedAz.fill(Double.NaN) }
+    /** Each part between the room's speakers, where its Position (or its motion on the timeline) says now: from [pump]. */
+    private fun placeParts(now:Long) {
+        // Only while the room's output plays the synth: with its card gone the parts are heard from the projector.
+        if(!active || !roomOutput || !Synth.redirectedToRoom) { leaveRoomOutput(); return }
+        if(placing==null || now-placingAt>1000) {
+            placingAt=now
+            placingUnits=svc.roomAudio.setup()?.speakers.orEmpty().filter { it.on && !it.ch.isLfe }.mapNotNull { sp -> sp.feed?.unit?.let { it to sp.az } }.reversed().toMap()
+            val p=svc.roomAudio.placing(); if(p.mains!=placing?.mains) { placing=p; placedAz.fill(Double.NaN) }
+        }
+        svc.roomAudio.takeStems(this)
+        val s = roomSession; val pat = s.patterns[roomPattern]; val p0=placing ?: return
+        val tick = Math.floorMod(((now-roomOrigin).toDouble()*s.bpm*PPQ/60000).toInt(), pat.ticks)
+        for (part in 0..3) {
+            val p=s.parts[part]
+            var position=p.value(Parameter.AZIMUTH); var latest=-1
+            for(m in pat.clips[part].motions) if(m.parameter==Parameter.AZIMUTH && m.tick<=tick && m.tick>latest && m.tick/BAR !in pat.clips[part].mutedBars) { position=m.value; latest=m.tick }
+            val fixed=p.unit.takeIf { it.isNotEmpty() }?.let { placingUnits[it] }
+            val az=fixed ?: (position*360-180)
+            if(az==placedAz[part])continue
+            placedAz[part]=az
+            svc.roomAudio.placeStem(this,4+part,p0.gains(az,0.0,1.0,FloatArray(6)))
         }
     }
     @Volatile var active = false; private set
@@ -274,7 +285,7 @@ class InstrumentHub(private val svc: AgentService) {
     /** This wall stops following: sound, inputs and the screen go; the next host snapshot can bring it back. */
     private fun leave() {
         timeline.stop(); active=false; stopAt=svc.showMs()+2000; recording=false; showScreens=false; shownEpoch=-1
-        input.stop(); kinect.stop(); sound.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false)
+        input.stop(); kinect.stop(); sound.stop(); leaveRoomOutput()
         main.post { InstrumentActivity.current?.finish() }
     }
     /**
@@ -297,7 +308,7 @@ class InstrumentHub(private val svc: AgentService) {
     }
     @Synchronized fun shutdown() {
         if (closed) return
-        closed = true; input.stop(); active = false; timeline.stop(); kinect.stop(); svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow();wallIo.shutdownNow(); liveIo.shutdownNow(); io.shutdownNow()
+        closed = true; input.stop(); active = false; timeline.stop(); kinect.stop(); leaveRoomOutput(); sound.stop(); clock.shutdownNow(); inputIo.shutdownNow();wallIo.shutdownNow(); liveIo.shutdownNow(); io.shutdownNow()
         persist()
     }
     private fun edit(group: String? = null, f: (Session) -> Session) {
@@ -648,7 +659,7 @@ class InstrumentHub(private val svc: AgentService) {
                 if(previewContext && previewCommand(action,q,p))return@synchronized Reply(200,snapshot()+mapOf("ok" to true))
                 when(action) {
                     "open" -> open(previewContext)
-                    "close" -> { transportStop(); showScreens=false; active=false; stopAt=svc.showMs()+2000; svc.roomAudio.instrumentFeed(null); Synth.captureInstrumentBuses(false); sound.stop(); kinect.stop(); input.stop(); main.post { InstrumentActivity.current?.finish() } }
+                    "close" -> { transportStop(); showScreens=false; active=false; stopAt=svc.showMs()+2000; leaveRoomOutput(); sound.stop(); kinect.stop(); input.stop(); main.post { InstrumentActivity.current?.finish() } }
                     "start" -> if(!timeline.running) { timeline.start(svc.showMs()+180);cursor=timeline.startMs }
                     "play" -> if (timeline.running) transportStop() else { timeline.start(svc.showMs()+300); cursor=timeline.startMs }
                     "record" -> toggleRecord()
@@ -943,7 +954,7 @@ class InstrumentHub(private val svc: AgentService) {
         }
         if(!active && now>stopAt) { coordinator=""; ticker?.cancel(false); timerStarted=false; return }
         if(active)publishWall(now)
-        roomSession=session; roomOrigin=timeline.startMs; roomPattern=timeline.pattern
+        roomSession=session; roomOrigin=timeline.startMs; roomPattern=timeline.pattern; placeParts(now)
         if(active && coordinator!=svc.store.unitId && now-lastLeaderSeen>3000) {
             if(now-lastLeaderSeen>HOST_GONE_MS) {
                 AgentLog.add("instrument: host $coordinator silent for ${(now-lastLeaderSeen)/1000} s, closed here")
@@ -979,7 +990,6 @@ class InstrumentHub(private val svc: AgentService) {
                 val quiet=Synth.lightSilenceMs()>=1000
                 if(idleAudio.shouldSuspend(now,svc.lamp.lit,timeline.running,held.isNotEmpty()||remoteHeld.isNotEmpty(),quiet))sound.suspend()
             }
-            if(active && roomOutput && !sound.suspended) { val stats=Synth.stats(); roomDelayMs=(svc.roomAudio.instrumentLatencyMs()-stats.latencyMs.coerceAtLeast(0.0)).toLong().coerceIn(-100,100) }
             if(active && (timeline.running || held.isNotEmpty()))svc.lamp.touch("instrument"); persist(); lastSave=now }
         if(coordinator==svc.store.unitId && now-lastSync>250) {
             lastSync=now; syncSequence++
@@ -999,7 +1009,7 @@ class InstrumentHub(private val svc: AgentService) {
             }
         }
     }
-    private fun scheduledAt(at:Long,now:Long)=sound.engineAt(at-if(roomOutput)roomDelayMs else 0L,now)
+    private fun scheduledAt(at:Long,now:Long)=sound.engineAt(at,now)
     private fun route(e: MusicalEvent):String {
         val part=e.part
         val p=session.parts[part]

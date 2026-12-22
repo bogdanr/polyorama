@@ -65,6 +65,12 @@ class VmsGrid(val x0: Float, val pitch: Float, val gap: Float, val top: Float, v
 class VmsCanvas {
     val lines = LineBatch(9000)
     val rects = RectBatch(5200)
+    /** Grains of sand ([SandPicture]): many, small, drawn under everything else. */
+    val grains = io.github.bogdanr.polyorama.agent.scene.gfx2d.PointBatch(GRAINS)
+    /** The grains' side in design px, and their colour at rest and in the air. */
+    var grainSize = 3f
+    var grainRest = Design.TEXT
+    var grainAir = Design.BRIGHT
     private val view = LineBatch.View()
     private var labelsNow = ArrayList<VmsLabel>()
     private var handlesNow = ArrayList<VmsHandle>()
@@ -104,7 +110,7 @@ class VmsCanvas {
     /** The room a ring takes in a row of things, a gap on each side of it included; 0 while no pad plays. */
     val hintSlot: Float get() = if (hints == null) 0f else 2 * hintR + 8f * m.stroke
 
-    fun created() { lines.created(); rects.created(); lastNs = 0 }
+    fun created() { lines.created(); rects.created(); grains.created(); lastNs = 0 }
 
     /**
      * Starts a frame in a [wPx] x [hPx] target that holds a [frameW] x [frameH] frame of design units; the picture's
@@ -114,7 +120,7 @@ class VmsCanvas {
         m = metrics
         view.fit(wPx, hPx, frameW, frameH)
         view.offX += ox * view.scale; view.offY += oy * view.scale
-        lines.begin(); rects.begin()
+        lines.begin(); rects.begin(); grains.begin()
         labelsNow = ArrayList(); handlesNow = ArrayList(); targetsNow = ArrayList()
         ringsN = 0; boxW = Float.MAX_VALUE; boxH = Float.MAX_VALUE
         val t = System.nanoTime()
@@ -127,6 +133,7 @@ class VmsCanvas {
 
     /** Draws the frame and hands out its words and handles. */
     fun end() {
+        if (grains.count > 0) grains.draw(view, grainSize, grainRest, grainAir)
         rects.draw(view)
         lines.draw(view)
         labels = labelsNow; handles = handlesNow; targets = targetsNow
@@ -273,6 +280,8 @@ class VmsCanvas {
     fun line(xa: Float, ya: Float, xb: Float, yb: Float, width: Float, color: Int) = lines.seg(xa, ya, 0f, xb, yb, 0f, width * m.stroke, color)
 
     companion object {
+        /** The most grains a picture may draw. */
+        const val GRAINS = 9000
         /** Dimmed below this, the picture's words are not written at all ([dimSoFar]). */
         const val WORDS_GONE = 0.25f
         /** Where a handle's hint ring goes ([handle]): chosen for it, above, below, left or right of it, on the side its name is not, or nowhere. */

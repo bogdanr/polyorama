@@ -24,6 +24,7 @@ static uint8_t qscratch[QBYTES];    /* render-thread copy, so the lock is held f
 
 static pthread_mutex_t ctlmu = PTHREAD_MUTEX_INITIALIZER; /* start/stop */
 static int running, out_kind;
+static pse_config ocfg;                /* what the engine was started with */
 static char last_error[160];
 
 /* Render state: render thread only. */
@@ -38,6 +39,9 @@ static float tap_buf[TAP_MAX];
 static _Atomic uint32_t bus_ring[4][BUS_RING];
 static _Atomic int64_t bus_written[4];
 static _Atomic int bus_capture;
+/* The captured buses of the block in left_block, for pse_pull (render thread only); a bit per bus that has one. */
+static float stem_block[4][AMY_BLOCK_SIZE];
+static int stem_live;
 
 /* Light analysis is passive. Separate storage and enable flag from room redirect/capture.
  * One render core on Android/host AMY; no allocation, JNI, locks or network on this path.
@@ -121,10 +125,12 @@ static void capture_bus(uint16_t bus, SAMPLE *buf, uint16_t len) {
     int b = bus - 4;
     int64_t w = atomic_load_explicit(&bus_written[b], memory_order_relaxed);
     float gain = 0.1f * amy_global.volume[bus];
+    stem_live |= 1 << b;
     for (int i = 0; i < len; ++i) {
         float v = 0.f;
         for (int c = 0; c < AMY_NCHANS; ++c) v += S2F(buf[i + c * len]);
         v *= gain / AMY_NCHANS;
+        if (i < AMY_BLOCK_SIZE) stem_block[b][i] = v;
         uint32_t bits; memcpy(&bits, &v, sizeof bits);
         atomic_store_explicit(&bus_ring[b][(w+i) & (BUS_RING-1)], bits, memory_order_relaxed);
     }
@@ -137,30 +143,11 @@ static _Atomic int output_muted;
 void pse_output_mute(int enabled) { atomic_store(&output_muted, enabled != 0); }
 int pse_output_muted(void) { return atomic_load(&output_muted); }
 
-/* Room redirect: one writer (the render thread), one reader (the room mixer); see pse.h. */
-#define ROOM_RING 16384
-static float room_ring[2][ROOM_RING];
-static _Atomic int64_t room_written;
-static _Atomic int room_redirect;
-void pse_room_redirect(int enabled) { atomic_store(&room_redirect, enabled != 0); }
-int pse_room_redirected(void) { return atomic_load(&room_redirect); }
-
-int pse_room_read(float *left, float *right, int frames, int cushion, int64_t *cursor) {
-    if (frames <= 0 || !cursor || !left || !right) return 0;
-    if (cushion < 0) cushion = 0;
-    if (frames + cushion > ROOM_RING / 2) return 0;
-    int64_t end = atomic_load_explicit(&room_written, memory_order_acquire);
-    int64_t at = *cursor;
-    if (at < 0 || at > end || end - at > ROOM_RING - 2048) { at = end - frames - cushion; if (at < 0) at = 0; }
-    int n = (int)(end - at); if (n > frames) n = frames;
-    for (int i = 0; i < n; ++i) {
-        left[i] = room_ring[0][(at + i) & (ROOM_RING - 1)];
-        right[i] = room_ring[1][(at + i) & (ROOM_RING - 1)];
-    }
-    *cursor = n < frames ? -1 : at + n;
-    if (pse_output_muted()) { memset(left, 0, (size_t)n * sizeof(float)); memset(right, 0, (size_t)n * sizeof(float)); }
-    return n;
-}
+/* The room's output renders the synth itself (pse_pull): see pse.h. rendermu keeps a pull and a start or stop of the
+ * engine apart; the puller only try-locks it, so it never waits. */
+static pthread_mutex_t rendermu = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int external;
+int pse_external_on(void) { return atomic_load(&external); }
 
 int pse_bus_read(int bus, float *dst, int frames, int64_t *cursor) {
     if (bus < 4 || bus > 7 || frames <= 0 || !cursor || !dst) return 0;
@@ -440,6 +427,7 @@ static void render_block(void) {
     q_drain();
     int64_t t0 = mono_ns();
     if(atomic_load_explicit(&light_enabled,memory_order_relaxed))memset(light_scratch,0,sizeof light_scratch);
+    stem_live = 0;
     int16_t *b = amy_simple_fill_buffer();
     light_publish();
     double dt = (double)(mono_ns() - t0);
@@ -450,14 +438,6 @@ static void render_block(void) {
     memcpy(left_block, b, sizeof left_block);
     left_pos = 0;
     atomic_fetch_add(&st_blocks, 1);
-    if (atomic_load_explicit(&room_redirect, memory_order_relaxed)) {
-        int64_t w = atomic_load_explicit(&room_written, memory_order_relaxed);
-        for (int i = 0; i < AMY_BLOCK_SIZE; i++) { /* AMY_NCHANS is 2 */
-            room_ring[0][(w + i) & (ROOM_RING - 1)] = left_block[i * AMY_NCHANS] * (1.0f / 32768.0f);
-            room_ring[1][(w + i) & (ROOM_RING - 1)] = left_block[i * AMY_NCHANS + 1] * (1.0f / 32768.0f);
-        }
-        atomic_store_explicit(&room_written, w + AMY_BLOCK_SIZE, memory_order_release);
-    }
     if (tap) {
         int64_t w = atomic_load_explicit(&tap_frames_written, memory_order_relaxed);
         for (int i = 0; i < AMY_BLOCK_SIZE; i++) {
@@ -486,9 +466,70 @@ int pse_render(int16_t *out, int frames) {
         left_pos += n;
         done += n;
     }
-    if (pse_output_muted() || atomic_load_explicit(&room_redirect, memory_order_relaxed)) memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
+    if (pse_output_muted()) memset(out, 0, sizeof(int16_t) * 2 * (size_t)frames);
     atomic_fetch_add(&st_frames, (uint64_t)frames);
     return frames;
+}
+
+int64_t pse_rendered_frames(void) {
+    return (int64_t)atomic_load(&st_blocks) * AMY_BLOCK_SIZE - (AMY_BLOCK_SIZE - left_pos);
+}
+
+int pse_pull(float *left, float *right, float *const stems[4], int frames) {
+    int live = -1;
+    if (pthread_mutex_trylock(&rendermu) == 0) {
+        if (running && atomic_load_explicit(&external, memory_order_relaxed)) {
+            int done = 0;
+            live = 0;
+            while (done < frames) {
+                if (left_pos >= AMY_BLOCK_SIZE) render_block();
+                int n = AMY_BLOCK_SIZE - left_pos;
+                if (n > frames - done) n = frames - done;
+                for (int i = 0; i < n; i++) {
+                    left[done + i] = left_block[(left_pos + i) * AMY_NCHANS] * (1.0f / 32768.0f);
+                    right[done + i] = left_block[(left_pos + i) * AMY_NCHANS + 1] * (1.0f / 32768.0f);
+                }
+                for (int b = 0; b < 4; b++) {
+                    if (stem_live & (1 << b)) memcpy(stems[b] + done, stem_block[b] + left_pos, (size_t)n * sizeof(float));
+                    else memset(stems[b] + done, 0, (size_t)n * sizeof(float));
+                }
+                live |= stem_live;
+                left_pos += n;
+                done += n;
+            }
+            atomic_fetch_add(&st_frames, (uint64_t)frames);
+        }
+        pthread_mutex_unlock(&rendermu);
+    }
+    if (live < 0 || pse_output_muted()) {
+        memset(left, 0, (size_t)frames * sizeof(float));
+        memset(right, 0, (size_t)frames * sizeof(float));
+        for (int b = 0; b < 4; b++) memset(stems[b], 0, (size_t)frames * sizeof(float));
+        if (live > 0) live = 0;
+    }
+    return live;
+}
+
+/* With ctlmu held. */
+static int output_open(void) { return pse_output_open(&ocfg, AMY_SAMPLE_RATE, pse_rendered_frames()); }
+
+int pse_external(int on) {
+    int r = 0;
+    pthread_mutex_lock(&ctlmu);
+    on = on != 0;
+    if (atomic_load(&external) != on) {
+        if (on) {
+            if (running && out_kind == PSE_OUT_AAUDIO) pse_output_close(); /* its callback is over when this returns */
+            atomic_store(&external, 1);
+        } else {
+            pthread_mutex_lock(&rendermu);
+            atomic_store(&external, 0);
+            pthread_mutex_unlock(&rendermu);
+            if (running && out_kind == PSE_OUT_AAUDIO) r = output_open();
+        }
+    }
+    pthread_mutex_unlock(&ctlmu);
+    return r;
 }
 
 uint64_t pse_clock_ms(void) { return running ? amy_sysclock64() : 0; }
@@ -534,7 +575,7 @@ int pse_tap_read(float *dst, int frames, int64_t *end_frame) {
 
 void pse_note_output(int32_t burst, int32_t buffer, int32_t capacity, int32_t xruns,
                      int32_t perf_mode, int32_t sharing_mode, double latency_ms) {
-    pthread_mutex_lock(&outmu);
+    if (pthread_mutex_trylock(&outmu) != 0) return; /* a reader has it: the next one says it (a real-time thread calls this) */
     o_burst = burst;
     o_buffer = buffer;
     o_capacity = capacity;
@@ -621,12 +662,16 @@ int pse_start(const pse_config *cfg) {
     if (cfg->max_voices > 0) c.max_voices = (uint32_t)cfg->max_voices;
     /* Never reset + bleep on overload: we report the load and the caller sheds voices. */
     c.overload_threshold = 0.f;
-    amy_start(c);
-    running = 1;
     out_kind = cfg->output;
+    ocfg = *cfg;
+    pthread_mutex_lock(&rendermu);
+    amy_start(c);
+    stem_live = 0;
+    running = 1;
+    pthread_mutex_unlock(&rendermu);
 
-    if (cfg->output == PSE_OUT_AAUDIO) {
-        int r = pse_output_open(cfg, AMY_SAMPLE_RATE);
+    if (cfg->output == PSE_OUT_AAUDIO && !atomic_load(&external)) {
+        int r = output_open();
         if (r < 0) {
             running = 0;
             amy_stop();
@@ -646,10 +691,12 @@ void pse_stop(void) {
         pthread_mutex_unlock(&ctlmu);
         return;
     }
-    if (out_kind == PSE_OUT_AAUDIO) pse_output_close();
+    if (out_kind == PSE_OUT_AAUDIO && !atomic_load(&external)) pse_output_close();
+    pthread_mutex_lock(&rendermu);
     running = 0;
     amy_stop();
     tap = NULL;
+    pthread_mutex_unlock(&rendermu);
     pthread_mutex_unlock(&ctlmu);
 }
 

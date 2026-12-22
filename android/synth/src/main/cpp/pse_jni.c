@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "pse.h"
+#include "pse_room.h"
 
 #define FN(name) Java_io_github_bogdanr_polyorama_synth_SynthNative_##name
 
@@ -186,28 +187,95 @@ JNIEXPORT jint JNICALL FN(lightRead)(JNIEnv *env, jclass cls, jfloatArray dst) {
     return read;
 }
 
-JNIEXPORT void JNICALL FN(roomRedirect)(JNIEnv *env, jclass cls, jboolean enabled) {
-    (void)env; (void)cls; pse_room_redirect(enabled);
+/* The room's output renders the synth: pse.h (external, pull) and pse_room.h (the live output on the card itself). */
+JNIEXPORT jint JNICALL FN(external)(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls; return pse_external(on);
 }
-JNIEXPORT jboolean JNICALL FN(roomRedirected)(JNIEnv *env, jclass cls) {
-    (void)env; (void)cls; return pse_room_redirected() ? JNI_TRUE : JNI_FALSE;
+JNIEXPORT jboolean JNICALL FN(externalOn)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls; return pse_external_on() ? JNI_TRUE : JNI_FALSE;
 }
-JNIEXPORT jint JNICALL FN(roomRead)(JNIEnv *env, jclass cls, jfloatArray left, jfloatArray right, jint frames, jint cushion, jlongArray cursor) {
+/* stems: four buses one after the other, `frames` each. One thread calls this (static buffers: the engine renders for
+ * milliseconds, no array may be held that long). */
+#define PULL_MAX 1920
+JNIEXPORT jint JNICALL FN(pull)(JNIEnv *env, jclass cls, jfloatArray left, jfloatArray right, jfloatArray stems, jint frames) {
     (void)cls;
-    if (!cursor || (*env)->GetArrayLength(env, cursor) < 1 || frames < 1) return 0;
-    int cap = (*env)->GetArrayLength(env, left), cap2 = (*env)->GetArrayLength(env, right);
-    if (cap2 < cap) cap = cap2;
-    if (frames > cap) frames = cap;
-    jlong pos; (*env)->GetLongArrayRegion(env, cursor, 0, 1, &pos);
-    int64_t at = pos;
-    jfloat *l = (*env)->GetFloatArrayElements(env, left, NULL);
-    jfloat *r = (*env)->GetFloatArrayElements(env, right, NULL);
-    int n = pse_room_read(l, r, frames, cushion, &at);
-    (*env)->ReleaseFloatArrayElements(env, left, l, 0);
-    (*env)->ReleaseFloatArrayElements(env, right, r, 0);
-    pos = at; (*env)->SetLongArrayRegion(env, cursor, 0, 1, &pos);
-    return n;
+    static float l[PULL_MAX], r[PULL_MAX], s[4][PULL_MAX];
+    float *sp[4] = {s[0], s[1], s[2], s[3]};
+    if (frames < 1 || frames > PULL_MAX || (*env)->GetArrayLength(env, left) < frames || (*env)->GetArrayLength(env, right) < frames
+        || (*env)->GetArrayLength(env, stems) < 4 * frames) return -1;
+    int got = pse_pull(l, r, sp, frames);
+    if (got < 0) return got;
+    (*env)->SetFloatArrayRegion(env, left, 0, frames, l);
+    (*env)->SetFloatArrayRegion(env, right, 0, frames, r);
+    for (int b = 0; b < 4; b++) if (got & (1 << b)) (*env)->SetFloatArrayRegion(env, stems, b * frames, frames, s[b]);
+    return got;
 }
+/* What has been pulled so far is heard in full at CLOCK_MONOTONIC ns. */
+JNIEXPORT void JNICALL FN(pulledHeardAt)(JNIEnv *env, jclass cls, jlong ns) {
+    (void)env; (void)cls; pse_note_presentation(pse_rendered_frames(), ns);
+}
+
+JNIEXPORT jint JNICALL FN(liveOpen)(JNIEnv *env, jclass cls, jstring node, jint channels, jint period, jint periods, jbyteArray plan) {
+    (void)cls;
+    jbyte p[2048];
+    int n = (*env)->GetArrayLength(env, plan);
+    if (n > (int)sizeof p) return -22;
+    (*env)->GetByteArrayRegion(env, plan, 0, n, p);
+    const char *path = (*env)->GetStringUTFChars(env, node, NULL);
+    if (!path) return -12;
+    int r = pse_room_open(path, channels, period, periods, (const uint8_t *)p, n);
+    (*env)->ReleaseStringUTFChars(env, node, path);
+    return r;
+}
+JNIEXPORT void JNICALL FN(liveClose)(JNIEnv *env, jclass cls) { (void)env; (void)cls; pse_room_close(); }
+JNIEXPORT jint JNICALL FN(liveTid)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return pse_room_tid(); }
+JNIEXPORT jint JNICALL FN(livePlan)(JNIEnv *env, jclass cls, jbyteArray plan) {
+    (void)cls;
+    jbyte p[2048];
+    int n = (*env)->GetArrayLength(env, plan);
+    if (n > (int)sizeof p) return -22;
+    (*env)->GetByteArrayRegion(env, plan, 0, n, p);
+    return pse_room_plan((const uint8_t *)p, n);
+}
+JNIEXPORT void JNICALL FN(livePlace)(JNIEnv *env, jclass cls, jint bus, jfloatArray gains) {
+    (void)cls;
+    jfloat g[PSE_ROOM_SPEAKERS];
+    if (!gains || (*env)->GetArrayLength(env, gains) < PSE_ROOM_SPEAKERS) { pse_room_place(bus, NULL); return; }
+    (*env)->GetFloatArrayRegion(env, gains, 0, PSE_ROOM_SPEAKERS, g);
+    pse_room_place(bus, g);
+}
+JNIEXPORT void JNICALL FN(liveVolume)(JNIEnv *env, jclass cls, jfloat v) { (void)env; (void)cls; pse_room_volume(v); }
+JNIEXPORT jint JNICALL FN(liveFeed)(JNIEnv *env, jclass cls, jfloatArray pcm, jint offFrames, jint frames, jint channels) {
+    (void)cls;
+    if (frames < 1 || (*env)->GetArrayLength(env, pcm) < (offFrames + frames) * channels) return -1;
+    jfloat *p = (*env)->GetPrimitiveArrayCritical(env, pcm, NULL);
+    if (!p) return -1;
+    int r = pse_room_feed(p + offFrames * channels, frames);
+    (*env)->ReleasePrimitiveArrayCritical(env, pcm, p, JNI_ABORT);
+    return r;
+}
+JNIEXPORT jlong JNICALL FN(liveFeedHeard)(JNIEnv *env, jclass cls) { (void)env; (void)cls; return pse_room_feed_heard(); }
+JNIEXPORT void JNICALL FN(liveFeedOn)(JNIEnv *env, jclass cls, jboolean on) { (void)env; (void)cls; pse_room_feed_on(on); }
+/* Layout: Synth.LiveStats. */
+JNIEXPORT void JNICALL FN(liveStats)(JNIEnv *env, jclass cls, jdoubleArray out, jboolean reset) {
+    (void)cls;
+    pse_room_stats_t s;
+    pse_room_stats(&s, reset);
+    jdouble v[13] = {s.state, s.error, s.period, s.periods, s.xruns, s.feed_short, s.feed_waiting, s.delay_ms,
+                     s.block_max_us, s.late_max_us, s.cpu_pct, s.limiter, (double)s.frames};
+    int n = (*env)->GetArrayLength(env, out);
+    (*env)->SetDoubleArrayRegion(env, out, 0, n < 13 ? n : 13, v);
+}
+JNIEXPORT void JNICALL FN(liveSilent)(JNIEnv *env, jclass cls, jboolean on) { (void)env; (void)cls; pse_room_silent(on); }
+JNIEXPORT jint JNICALL FN(liveTee)(JNIEnv *env, jclass cls, jint seconds) { (void)env; (void)cls; return pse_room_tee_start(seconds); }
+/* 0 none, 1 running; done: when its first frame was heard (CLOCK_MONOTONIC ns). */
+JNIEXPORT jlong JNICALL FN(liveTeeDone)(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    int64_t ns = 0;
+    int st = pse_room_tee_state(&ns);
+    return st == 2 ? (jlong)ns : st;
+}
+JNIEXPORT jint JNICALL FN(liveTeeTake)(JNIEnv *env, jclass cls, jint fd) { (void)env; (void)cls; return pse_room_tee_take(fd); }
 
 JNIEXPORT void JNICALL FN(outputMute)(JNIEnv *env, jclass cls, jboolean enabled) {
     (void)env; (void)cls; pse_output_mute(enabled);

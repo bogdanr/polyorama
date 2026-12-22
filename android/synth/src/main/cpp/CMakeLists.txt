@@ -23,7 +23,7 @@ target_compile_definitions(amy PUBLIC ${AMY_DEFS})
 target_compile_options(amy PRIVATE -std=gnu11 -O2 -w -fvisibility=hidden)
 target_link_libraries(amy PUBLIC m)
 
-add_library(polysynth SHARED pse.c pse_platform.c pse_aaudio.c pse_jni.c)
+add_library(polysynth SHARED pse.c pse_platform.c pse_aaudio.c pse_room.c pse_jni.c)
 target_compile_options(polysynth PRIVATE -std=gnu11 -Wall -O2)
 target_link_libraries(polysynth amy aaudio log m)
 

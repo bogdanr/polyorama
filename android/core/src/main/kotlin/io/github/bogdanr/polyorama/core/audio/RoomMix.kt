@@ -103,6 +103,52 @@ object Pan {
 }
 
 /**
+ * Where a named place is between the [mains] (the full-range speakers that are on, with their angles), and each
+ * speaker's share of a sound put there. The same for this mix and for the live output, which mixes in C and is told
+ * gains.
+ */
+class Placing(val mains: List<Pair<Ch, Double>>) {
+    private val pan = DoubleArray(Ch.entries.size)
+
+    /**
+     * The angle of a place a knob names, [where] 0..1 (VMS-1's "Where", per instrument). Around the room, 0.5 is the
+     * front's centre, 0 and 1 are behind, a quarter and three quarters the left and the right. With only a pair of
+     * speakers there is nothing behind to turn through: 0 is the left speaker, 1 the right, as a pan knob.
+     */
+    fun azOf(where: Double): Double {
+        val w = where.coerceIn(0.0, 1.0)
+        if (mains.size != 2) return (w - 0.5) * 360
+        val a = Pan.wrap(mains[0].second); val b = Pan.wrap(mains[1].second)
+        val left = minOf(a, b); val right = maxOf(a, b)
+        // (the pair's shorter side is its front: one at -30° and one at 30° pan through 0°, not round the back)
+        return if (right - left <= 180) left + (right - left) * w else Pan.wrap(right + (left + 360 - right) * w)
+    }
+
+    /**
+     * Per speaker (index = [Ch.ordinal]) into [out]: a mono sound at [az] that is [width] wide (VMS-1's "How wide"):
+     * 0 = a point there, 1 = every full-range speaker alike (the whole room), between them each speaker's share of
+     * both, so that the sound is as loud whatever its width (the shares add in power: a speaker that has both would
+     * otherwise play them twice).
+     */
+    fun gains(az: Double, width: Double, gain: Double, out: FloatArray): FloatArray {
+        out.fill(0f)
+        if (mains.isEmpty()) return out
+        val w = width.coerceIn(0.0, 1.0) * PI / 2
+        val point = cos(w) * cos(w); val all = sin(w) * sin(w) / mains.size
+        Pan.gains(az, mains, pan)
+        for ((c, _) in mains) {
+            val g = (sqrt(point * pan[c.ordinal] * pan[c.ordinal] + all) * gain).toFloat()
+            if (g >= 1e-5f) out[c.ordinal] = g
+        }
+        return out
+    }
+
+    companion object {
+        fun of(s: SoundSetup) = Placing(Ch.MAINS.filter { s.on(it) }.map { it to s.speaker(it).az })
+    }
+}
+
+/**
  * The room bus (room sound plan, phase 2): sources add into six channels ([bus], order of [Ch]),
  * then [finish] folds missing speakers into their neighbours, does bass management (everything
  * below [SoundSetup.crossoverHz] goes to the sub), applies trims, distance delays and a limiter.
@@ -150,6 +196,8 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
     private val rearDelay = REAR_DELAY_MS * rate / 1000
     private val pan = DoubleArray(Ch.entries.size)
     private val pan2 = DoubleArray(Ch.entries.size)
+    private val placed = FloatArray(Ch.entries.size)
+    private var placing = Placing(emptyList())
 
     /** Peak gain reduction of the last block (1 = none), for the stats. */
     var limiter = 1.0
@@ -175,7 +223,8 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
         gains = setup.gains()
         val d = setup.delaysMs()
         delay = IntArray(Ch.entries.size) { (d[it] * rate / 1000).roundToInt().coerceIn(0, lines[it].size - 1) }
-        mainsOn = Ch.MAINS.filter { setup.on(it) }.map { it to setup.speaker(it).az }
+        placing = Placing.of(setup)
+        mainsOn = placing.mains
         isOn = BooleanArray(Ch.entries.size) { setup.on(Ch.entries[it]) }
         mainsOn2 = Ch.MAINS.filter { setup.on(it) }.map { it.ordinal }.toIntArray()
     }
@@ -212,35 +261,20 @@ class RoomMix(val rate: Int, val maxBlock: Int = 4096) {
         }
     }
 
-    /**
-     * The angle of a place a knob names, [where] 0..1 (VMS-1's "Where", per instrument). Around the room, 0.5 is the
-     * front's centre, 0 and 1 are behind, a quarter and three quarters the left and the right. With only a pair of
-     * speakers there is nothing behind to turn through: 0 is the left speaker, 1 the right, as a pan knob.
-     */
-    fun azOf(where: Double): Double {
-        val w = where.coerceIn(0.0, 1.0)
-        if (mainsOn.size != 2) return (w - 0.5) * 360
-        val a = Pan.wrap(mainsOn[0].second); val b = Pan.wrap(mainsOn[1].second)
-        val left = minOf(a, b); val right = maxOf(a, b)
-        // (the pair's shorter side is its front: one at -30° and one at 30° pan through 0°, not round the back)
-        return if (right - left <= 180) left + (right - left) * w else Pan.wrap(right + (left + 360 - right) * w)
-    }
+    /** [Placing.azOf] between this mix's speakers. */
+    fun azOf(where: Double): Double = placing.azOf(where)
 
-    /**
-     * A mono sound at [az] that is [width] wide (VMS-1's "How wide"): 0 = a point there (as [addPanned]), 1 = every
-     * full-range speaker alike (the whole room), between them each speaker's share of both, so that the sound is as
-     * loud whatever its width (the shares add in power: a speaker that has both would otherwise play them twice).
-     */
-    fun addPlaced(src: FloatArray, n: Int, az: Double, width: Double, gain: Double) {
-        if (mainsOn.isEmpty()) return
-        val w = width.coerceIn(0.0, 1.0) * PI / 2
-        val point = cos(w) * cos(w); val all = sin(w) * sin(w) / mainsOn.size
-        Pan.gains(az, mainsOn, pan)
-        for ((c, _) in mainsOn) {
-            val g = (sqrt(point * pan[c.ordinal] * pan[c.ordinal] + all) * gain).toFloat()
-            if (g < 1e-5f) continue
-            val b = bus[c.ordinal]
-            for (i in 0 until n) b[i] += src[i] * g
+    /** A mono sound at [az], [width] wide ([Placing.gains]). */
+    fun addPlaced(src: FloatArray, n: Int, az: Double, width: Double, gain: Double) = addGains(src, 0, n, placing.gains(az, width, gain, placed), null)
+
+    /** [n] samples of [src] from [off] into every speaker by its share in [gains]; gliding there from [from] over the block. */
+    fun addGains(src: FloatArray, off: Int, n: Int, gains: FloatArray, from: FloatArray?) {
+        for (c in bus.indices) {
+            val g1 = gains[c]; val g0 = from?.get(c) ?: g1
+            if (g0 == 0f && g1 == 0f) continue
+            val b = bus[c]
+            if (g0 == g1) for (i in 0 until n) b[i] += src[off + i] * g1
+            else { val step = (g1 - g0) / n; for (i in 0 until n) b[i] += src[off + i] * (g0 + step * i) }
         }
     }
 

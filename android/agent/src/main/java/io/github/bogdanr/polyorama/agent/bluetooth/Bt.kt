@@ -700,6 +700,9 @@ class Bt(private val svc: AgentService) {
     /** MIDI devices whose radio link is up now (a watcher saw it, or the MIDI open found it up). */
     private val midiLinked = ConcurrentHashMap.newKeySet<String>()
 
+    /** How often each MIDI device may send, in ms (the connection's interval): a hit waits up to this long in the device. */
+    private val midiTurn = ConcurrentHashMap<String, Double>()
+
     /** One background GATT link per MIDI device held here ([watchMidi]). */
     private val midiWatch = ConcurrentHashMap<String, BluetoothGatt>()
 
@@ -724,6 +727,8 @@ class Bt(private val svc: AgentService) {
                         val wait = (droppedAt[addr] ?: 0L).let { t -> if (t == 0L) 0L else (REOPEN_AFTER_DROP_MS - (android.os.SystemClock.elapsedRealtime() - t)).coerceAtLeast(0L) }
                         if (wait == 0L) { if (!midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true) }
                         else h.postDelayed({ if (midiLinked.contains(addr) && !midi.containsKey(addr) && holdsMidi(addr)) openMidi(d, quiet = true) }, wait)
+                        // Played live: the radio's shortest turns (11-15 ms; else up to 50, and a hit waits for its turn).
+                        runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
                         // PD7: a user of this link (the SMC-PAD's lights) gets it once its services are known
                         if (gattUsers.containsKey(addr)) runCatching { g.discoverServices() }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
@@ -739,6 +744,13 @@ class Bt(private val svc: AgentService) {
                         runCatching { g.connect() }
                     }
                 }
+            }
+
+            // Android's own callback, kept from the SDK (it is called all the same): how often the radio lets the device speak.
+            @Suppress("unused", "UNUSED_PARAMETER")
+            fun onConnectionUpdated(g: BluetoothGatt, interval: Int, latency: Int, timeout: Int, status: Int) {
+                val ms = interval * 1.25
+                if (midiTurn.put(addr, ms) != ms) AgentLog.add("bt: MIDI ${d.name ?: addr}: a turn every $ms ms" + if (latency > 0) ", may skip $latency" else "")
             }
 
             // PD7: the watcher is this device's one GATT link of ours; a GattUser (the SMC-PAD's lights on AE40)

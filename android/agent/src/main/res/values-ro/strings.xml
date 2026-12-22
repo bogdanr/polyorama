@@ -1043,6 +1043,13 @@
     <string name="item_sampler_hint">Șaisprezece sunete care sunt creaturi: trezește-le și prinde altele noi din cameră</string>
     <string name="item_vms_hint">Fă un ritm, modelează un bas și vezi din ce e făcut sunetul</string>
     <string name="vms_bass">Bass</string>
+    <string name="vms_mute">Mut</string>
+    <string name="vms_master">Tot</string>
+    <string name="vms_sine">Sinus</string>
+    <string name="vms_hiss">Fâșâit</string>
+    <string name="vms_pitch_falls">Tonul coboară</string>
+    <string name="vms_only_top">Doar înaltele</string>
+    <string name="vms_recording">O înregistrare</string>
     <string name="vms_source">Sursă</string>
     <string name="vms_envelope">Anvelopă</string>
     <string name="vms_filter">Filtru</string>

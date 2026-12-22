@@ -494,7 +494,7 @@ class RoomReceiver(private val svc: AgentService) {
      * each channel saying its name in turn ([name]: a recorded name at [RoomAudio.RATE], or null). With the
      * receiver on, each name comes from its speaker; without it, from wherever the card's outputs are wired.
      */
-    fun filmCheck(surround: Boolean, name: (Ch) -> FloatArray?): Json.Obj {
+    fun filmCheck(surround: Boolean, quiet: Boolean = false, name: (Ch) -> FloatArray?): Json.Obj {
         stopCheck()
         val rate = RoomAudio.RATE
         // Android's channel order for 5.1: front left, front right, centre, LFE, back left, back right.
@@ -512,7 +512,7 @@ class RoomReceiver(private val svc: AgentService) {
         val lead = rate * 3 / 10
         val frames = lead + slot * n
         val pcm = FloatArray(frames * n)
-        parts.forEachIndexed { k, p -> for (i in p.indices) pcm[(lead + k * slot + i) * n + k] = p[i] * FILM_GAIN }
+        parts.forEachIndexed { k, p -> for (i in p.indices) pcm[(lead + k * slot + i) * n + k] = p[i] * (if (quiet) 0.0005f else FILM_GAIN) }
         val flag = AtomicBoolean(true)
         thread(name = "room-film-check", isDaemon = true) {
             var track: AudioTrack? = null
@@ -529,7 +529,7 @@ class RoomReceiver(private val svc: AgentService) {
                 var w = 0
                 val step = rate / 20 * n
                 val ts = android.media.AudioTimestamp()
-                var sum = 0.0; var count = 0; var worst = 0.0
+                var sum = 0.0; var count = 0; var worst = 0.0; var last = 0.0
                 while (w < pcm.size && check.get() && flag.get()) {
                     val r = track.write(pcm, w, minOf(step, pcm.size - w), AudioTrack.WRITE_BLOCKING)
                     if (r <= 0) break
@@ -537,11 +537,11 @@ class RoomReceiver(private val svc: AgentService) {
                     // Written and not yet heard, by the output's own clock: what a player holds the picture back by.
                     if (w > rate * n && track.getTimestamp(ts)) {
                         val late = (w / n - ts.framePosition) * 1000.0 / rate - (System.nanoTime() - ts.nanoTime) / 1e6
-                        sum += late; count++; if (late > worst) worst = late
+                        sum += late; count++; last = late; if (late > worst) worst = late
                     }
                 }
                 lastCheck = Json.obj("channels" to n, "latency_ms" to if (count > 0) Math.round(sum / count * 10) / 10.0 else null,
-                    "latency_max_ms" to Math.round(worst * 10) / 10.0, "underruns" to track.underrunCount, "buffer_frames" to track.bufferSizeInFrames,
+                    "latency_max_ms" to Math.round(worst * 10) / 10.0, "latency_end_ms" to Math.round(last * 10) / 10.0, "underruns" to track.underrunCount, "buffer_frames" to track.bufferSizeInFrames,
                     "receiver" to state)
                 // What is still in the track plays out (unless stopped).
                 var left = 400

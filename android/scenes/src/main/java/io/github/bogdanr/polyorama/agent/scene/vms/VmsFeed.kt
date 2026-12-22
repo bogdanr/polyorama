@@ -14,6 +14,12 @@ interface VmsFeed {
     fun frame(): VmsMoment
     /** This picture is wall [index] of [count] that show the instrument together, in the order the room is read. */
     fun place(index: Int, count: Int) {}
+    /** This picture's part in a room dealt by importance (plan vms-room-layout v1); [born]: the room has a wall where the sound is born. */
+    fun place(role: io.github.bogdanr.polyorama.core.vms.VmsRole, born: Boolean) {}
+    /** True when the room deals its walls by importance ([io.github.bogdanr.polyorama.core.vms.VmsRoles]); false = in its reading order, as before. */
+    fun byRole(): Boolean = true
+    /** A part this wall is to play whatever the room says (a test frame); null = the room's. */
+    fun forcedRole(): io.github.bogdanr.polyorama.core.vms.VmsRole? = null
     /** One of the picture's words in the viewer's language. */
     fun word(english: String): String = english
     /**

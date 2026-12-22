@@ -767,7 +767,9 @@ class MidiHub(private val svc: AgentService) {
                 val times = (q["repeat"]?.toIntOrNull() ?: 1).coerceIn(1, 2000)
                 if (q["reset_latency"] == "1") lat.reset()
                 val gap = (q["gap_ms"]?.toLongOrNull() ?: 0L).coerceIn(0L, 1000L)
-                repeat(times) { feed(addr, transport, bytes, 0, bytes.size); if (gap > 0) Thread.sleep(gap) }
+                val at = ArrayList<Double>()
+                repeat(times) { at += (svc.clock.showNs(System.nanoTime()) ?: 0L) / 1e6; feed(addr, transport, bytes, 0, bytes.size); if (gap > 0) Thread.sleep(gap) }
+                if (q["times"] == "1") return Out(200, Json.write(linkedMapOf("at" to at)) + "\n")
                 val d = devices[addr]!!
                 Out(200, Json.write(deviceJson(d)) + "\n")
             }

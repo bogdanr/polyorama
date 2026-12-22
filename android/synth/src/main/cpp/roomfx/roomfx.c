@@ -110,6 +110,7 @@ typedef struct {
     float in_pk[MAX_CH], out_pk[MAX_CH], lim;
 } inst_t;
 
+#ifndef ROOMFX_CORE /* pse_room.c includes this file for its arithmetic alone (plan_parse, state_reset, run) */
 /* One plan and one set of counters for the process: instances come and go with the sessions. */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static plan_t g_plan;
@@ -140,6 +141,8 @@ static const effect_descriptor_t DESCRIPTOR = {
     .name = "Polyorama room receiver",
     .implementor = "Polyorama",
 };
+
+#endif
 
 /* ---- the plan, as bytes (little-endian; ReceiverPlan.kt writes them) ---------------------------------- */
 
@@ -545,6 +548,7 @@ static void run(inst_t *s, const float *in, float *out, int n, int acc)
     }
 }
 
+#ifndef ROOMFX_CORE
 static int usb(uint32_t device) { return device == AUDIO_DEVICE_OUT_USB_DEVICE || device == AUDIO_DEVICE_OUT_USB_HEADSET; }
 
 static int32_t fx_process(effect_handle_t self, audio_buffer_t *in, audio_buffer_t *out)
@@ -869,3 +873,4 @@ audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .get_descriptor = lib_get_descriptor,
     .create_effect_3_1 = NULL,
 };
+#endif /* ROOMFX_CORE */
