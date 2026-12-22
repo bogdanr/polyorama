@@ -92,6 +92,7 @@ class AgentArchStore(ctx: Context) : ArchStore(ctx) {
         require(tmp.renameTo(dst)) { "could not move the pack into place" }
         rescan()
         ArchInput.reload = true
+        packAll()
         return Out(200, Json.of("ok" to true, "id" to id, "files" to files.size + 1))
     }
 

@@ -2,6 +2,7 @@ package io.github.bogdanr.polyorama.agent.scene
 
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.audio.VoiceFile
 import io.github.bogdanr.polyorama.core.timemachine.Prowl
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineFacts
@@ -38,7 +39,7 @@ object TimeMachineVoice {
 
     private fun file(svc: AgentService, lang: String, text: String): File {
         val h = java.security.MessageDigest.getInstance("SHA-256").digest("$lang|$text".toByteArray()).take(10).joinToString("") { "%02x".format(it) }
-        return File(File(svc.filesDir, "timemachine-voice").apply { mkdirs() }, "$h.pcm")
+        return File(File(svc.filesDir, "timemachine-voice"), h)
     }
 
     /** [pcm] at [rate] as floats at [to] Hz, its peak at 0.5 (unless its [level] was already set: the whispers would come out shouted), with a few ms of fade at both ends. */
@@ -67,7 +68,7 @@ object TimeMachineVoice {
      */
     private fun clip(svc: AgentService, lang: String, text: String, rate: Int, keep: Boolean = true): FloatArray? {
         clips[text]?.let { if (it.isNotEmpty()) return it }
-        if (!keep && file(svc, lang, text).length() > 8) return null
+        if (!keep && VoiceFile.exists(file(svc, lang, text))) return null
         val now = System.currentTimeMillis()
         val last = asked[text]
         if (last != null && now - last < 60_000) return null
@@ -77,18 +78,16 @@ object TimeMachineVoice {
                 val f = file(svc, lang, text)
                 var pcm: ShortArray? = null
                 var srcRate = 0
-                if (f.length() > 8) {
-                    val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-                    srcRate = b.int
-                    pcm = ShortArray((b.remaining()) / 2) { b.short }
+                val kept = VoiceFile.read(f)
+                if (kept != null) {
+                    srcRate = kept.rate
+                    pcm = kept.pcm
                 } else {
                     val link = svc.entity.link() ?: run { clips[text] = FloatArray(0); return@execute }
                     val t0 = System.nanoTime()
                     val r = link.speak(text)
                     pcm = r.samples; srcRate = r.rate
-                    val out = ByteBuffer.allocate(4 + pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN).putInt(srcRate)
-                    for (s in pcm) out.putShort(s)
-                    val tmp = File(f.path + ".tmp"); tmp.writeBytes(out.array()); tmp.renameTo(f)
+                    VoiceFile.write(f, pcm, srcRate)
                     AgentLog.add("time machine: narrator recorded \"${text.take(28)}…\" in ${(System.nanoTime() - t0) / 1_000_000} ms (${pcm.size * 10 / srcRate / 10.0} s)")
                 }
                 if (keep) clips[text] = prepare(pcm, srcRate, rate / 2)

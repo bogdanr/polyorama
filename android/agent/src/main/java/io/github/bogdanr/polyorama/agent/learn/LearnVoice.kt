@@ -6,10 +6,9 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.audio.VoiceFile
 import io.github.bogdanr.polyorama.core.learn.Speech
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -44,6 +43,7 @@ class LearnVoice(private val svc: AgentService) {
     private val fetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "learn-voice").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     /** Lines about to be said: never behind the ones recorded ahead. */
     private val urgent = Executors.newSingleThreadExecutor { r -> Thread(r, "learn-voice-now").apply { isDaemon = true } }
+    private val keeper = Executors.newSingleThreadExecutor { r -> Thread(r, "learn-voice-keep").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     private val running: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val player = Executors.newSingleThreadExecutor { r -> Thread(r, "learn-say").apply { isDaemon = true } }
     /** Recent clips in memory (a problem's text is a few hundred KB): the last [MEM_CLIPS]. */
@@ -110,7 +110,7 @@ class LearnVoice(private val svc: AgentService) {
 
     /** For `GET /api/learn`: what the voice has done and kept. */
     fun status(): Map<String, Any?> {
-        val files = dir.listFiles()?.filter { it.name.endsWith(".pcm") }.orEmpty()
+        val files = VoiceFile.all(dir)
         return linkedMapOf(
             "kept" to files.size, "kept_kb" to files.sumOf { it.length() } / 1024, "spoken" to spoken,
             "fono" to (svc.entity.link()?.where), "last_error" to lastError,
@@ -202,21 +202,18 @@ class LearnVoice(private val svc: AgentService) {
 
     private fun file(text: String): File {
         val h = MessageDigest.getInstance("SHA-256").digest("ro|$text".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
-        return File(dir, "$h.pcm")
+        return File(dir, h)
     }
 
     private fun cached(text: String): Clip? {
         synchronized(mem) { mem[text] }?.let { return it }
         val f = file(text)
-        if (f.length() <= 8) return null
         return try {
-            val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-            val rate = b.int
-            val pcm = ShortArray(b.remaining() / 2) { b.short }
-            f.setLastModified(System.currentTimeMillis())
-            Clip(pcm, rate).also { synchronized(mem) { mem[text] = it } }
+            val v = VoiceFile.read(f) ?: return null
+            VoiceFile.touch(f)
+            Clip(v.pcm, v.rate).also { synchronized(mem) { mem[text] = it } }
         } catch (e: Exception) {
-            f.delete(); null
+            AgentLog.add("learn voice: a kept line could not be read (${e.javaClass.simpleName}: ${e.message})"); null
         }
     }
 
@@ -232,7 +229,7 @@ class LearnVoice(private val svc: AgentService) {
             fetching.remove(text)
         }
         val pool = if (now) urgent else fetcher
-        if (keep && file(text).length() > 8) return pool.submit<Clip?> { cached(text) }
+        if (keep && VoiceFile.exists(file(text))) return pool.submit<Clip?> { cached(text) ?: record(text) }
         failed[text]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return null }
         val f = pool.submit<Clip?> {
             running += text
@@ -254,15 +251,9 @@ class LearnVoice(private val svc: AgentService) {
                 AgentLog.add("learn voice: free text read (${text.length} chars, ${(System.nanoTime() - t0) / 1_000_000} ms)")
                 return Clip(pcm, r.rate)
             }
-            dir.mkdirs()
-            val out = ByteBuffer.allocate(4 + pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN).putInt(r.rate)
-            for (s in pcm) out.putShort(s)
-            val f = file(text)
-            val tmp = File(f.path + ".tmp")
-            tmp.writeBytes(out.array())
-            tmp.renameTo(f)
-            trimDir()
             failed.remove(text)
+            // kept after it is handed over: compressing takes a moment and somebody may be waiting for the line
+            keeper.execute { try { VoiceFile.write(file(text), pcm, r.rate); trimDir() } catch (e: Exception) { AgentLog.add("learn voice: a line was not kept: ${e.message}") } }
             AgentLog.add("learn voice: recorded \"${text.take(28)}…\" in ${(System.nanoTime() - t0) / 1_000_000} ms (${pcm.size * 10L / r.rate / 10.0} s, ${link.where})")
             Clip(pcm, r.rate).also { synchronized(mem) { mem[text] = it } }
         } catch (e: Exception) {
@@ -288,12 +279,14 @@ class LearnVoice(private val svc: AgentService) {
     }
 
     private fun trimDir() {
-        val files = dir.listFiles()?.filter { it.name.endsWith(".pcm") } ?: return
-        var total = files.sumOf { it.length() }
+        val files = VoiceFile.all(dir)
+        // (one still raw from an older build counts as what it is about to become)
+        fun size(f: File) = if (f.extension == "pcm") f.length() / 8 else f.length()
+        var total = files.sumOf(::size)
         if (total <= CAP_BYTES) return
         for (f in files.sortedBy { it.lastModified() }) {
             if (total <= CAP_BYTES * 3 / 4) break
-            total -= f.length()
+            total -= size(f)
             f.delete()
         }
     }
@@ -305,7 +298,7 @@ class LearnVoice(private val svc: AgentService) {
         const val LONG_WAIT_MS = 8000L
         /** A little air after a line before the screen moves on. */
         const val TAIL_MS = 150L
-        const val CAP_BYTES = 48L * 1024 * 1024
+        const val CAP_BYTES = 16L * 1024 * 1024
         private const val MEM_CLIPS = 24
         private const val RETRY_MS = 60_000L
         private const val QUIET = 300

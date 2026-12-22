@@ -5,6 +5,7 @@ import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.scene.SceneHost
 import io.github.bogdanr.polyorama.core.archeology.ArchCatalog
 import io.github.bogdanr.polyorama.core.archeology.Artefacts
+import io.github.bogdanr.polyorama.core.storage.Packed
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  * again at start and every [REFRESH_MS]. A pack is fetched the first time its artefact is shown
  * ([ensure]) into `files/archeology/<id>/` (format: `tools/archeology/pack.py`), every file checked
  * against the catalog's size and sha256, then swapped in whole; `version.txt` names the catalog
- * version it came from, so a republished artefact is fetched again.
+ * version it came from, so a republished artefact is fetched again. The big files are then kept gzipped ([Packed], [packAll]).
  *
  * Owner 2026-11-06: the first visit must not wait on R2. After each catalog fetch, while fewer
  * packs than the room has walls are here, the catalog thread fetches the ones the walls would show
@@ -65,6 +66,7 @@ open class ArchStore(
             try { Thread.sleep(firstFetchAfterMs) } catch (e: InterruptedException) { return@Thread }
             while (true) {
                 val ok = refresh() && (!prefetchAhead || prefetch())
+                packAll()
                 // Offline or short of packs: try again soon rather than in 6 h.
                 try { Thread.sleep(if (ok) REFRESH_MS else RETRY_PREFETCH_MS) } catch (e: InterruptedException) { return@Thread }
             }
@@ -96,7 +98,7 @@ open class ArchStore(
             val d = packDir(i.id)
             val v = File(d, "version.txt").takeIf { it.isFile }?.readText()?.trim()
             v != null && (v == "local" || v == i.pack?.version) && File(d, "meta.json").isFile &&
-                (v == "local" || (i.pack?.files ?: emptyList()).all { File(d, it.name).length() == it.size })
+                (v == "local" || (i.pack?.files ?: emptyList()).all { Packed.size(File(d, it.name)) == it.size })
         }.map { it.id }.toSet()
         Artefacts.installed = ok
     }
@@ -137,6 +139,16 @@ open class ArchStore(
     protected open fun remembered(d: io.github.bogdanr.polyorama.core.scene.SceneDef): List<Int> = d.normalize(emptyList())
 
     protected fun log(msg: String) = SceneHost.current.log(msg)
+
+    /** The big files of every pack here, gzipped: 28 MB an artefact become 11. A wall loading one meanwhile keeps the file it has open. */
+    protected fun packAll() {
+        var n = 0; var saved = 0L
+        for (d in dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") } ?: return) for (f in d.listFiles { f -> f.extension == "ktx" || f.extension == "bin" } ?: continue) try {
+            val size = f.length()
+            if (Packed.pack(f)) { n++; saved += size - Packed.of(f).length() }
+        } catch (e: Exception) { log("archeology: ${d.name}/${f.name} not packed: ${e.message}") }
+        if (n > 0) log("archeology: $n files packed, ${saved / 1_000_000} MB freed")
+    }
 
     /** Starts fetching [id]'s pack unless it is here, on its way, or failed less than a minute ago. */
     override fun ensure(id: String) {
@@ -188,6 +200,7 @@ open class ArchStore(
             ArchInput.reload = true
             jobs.remove(item.id)
             log("archeology: ${item.id} ${pack.version} fetched (${pack.bytes / 1_000_000} MB)")
+            packAll()
         } catch (e: Exception) {
             tmp.deleteRecursively()
             job.failedAtMs = SystemClock.elapsedRealtime()

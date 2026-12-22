@@ -470,6 +470,7 @@ class AgentService : Service() {
         bootMark("moods = mood.MoodStore(this).also { it.s")
         art = io.github.bogdanr.polyorama.agent.gallery.ArtStore(this).also { it.start() }
         arch = io.github.bogdanr.polyorama.agent.archeology.AgentArchStore(this).also { it.start() }
+        io.github.bogdanr.polyorama.agent.audio.VoiceFile.packLater(listOf(java.io.File(filesDir, "learn/voice"), java.io.File(filesDir, "timemachine-voice")))
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
         appSync = io.github.bogdanr.polyorama.agent.apps.AppSyncer(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }

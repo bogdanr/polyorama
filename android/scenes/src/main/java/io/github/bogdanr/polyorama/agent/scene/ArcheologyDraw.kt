@@ -14,6 +14,7 @@ import io.github.bogdanr.polyorama.scenes.R
 import io.github.bogdanr.polyorama.agent.archeology.ArchInput
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.scene.gfx.Glsl
+import io.github.bogdanr.polyorama.core.storage.Packed
 import io.github.bogdanr.polyorama.core.archeology.ArchMesh
 import io.github.bogdanr.polyorama.core.archeology.ArchView
 import io.github.bogdanr.polyorama.core.archeology.Artefacts
@@ -667,8 +668,11 @@ class ArcheologyDraw(private val ctx: Context, private val sync: Boolean = false
             val mesh = ArchMesh.parse(map(File(dir, lods.getJSONObject(lod).getString("file"))))
             val move: ArchMesh? = null
             val skip = ArchInput.benchSkip.takeIf { it >= 0 } ?: 0
-            val albedo = File(dir, "albedo.ktx").takeIf { it.isFile }?.let { Ktx.parse(map(it)) }
-            val normal = File(dir, "normal.ktx").takeIf { it.isFile }?.let { Ktx.parse(map(it)) }
+            // two at a time: unpacking them is most of the wait (up to 0.7 s each on a HY450 with its lamp off)
+            val second = java.util.concurrent.FutureTask { File(dir, "normal.ktx").takeIf { Packed.size(it) > 0 }?.let { Ktx.parse(map(it)) } }
+            Thread(second, "arch-load-2").apply { isDaemon = true }.start()
+            val albedo = File(dir, "albedo.ktx").takeIf { Packed.size(it) > 0 }?.let { Ktx.parse(map(it)) }
+            val normal = second.get()
             val layout = meta.optJSONObject("textures")?.optJSONObject("normal")?.optString("layout")
             val xa = layout == "xa"
             val obj = layout == "object"
@@ -686,8 +690,11 @@ class ArcheologyDraw(private val ctx: Context, private val sync: Boolean = false
 
     /** [f] mapped and read in here (the loader thread): left to fault in, the GL thread read the
      *  textures from storage during the upload (1.3 s on a HY450 before the first artefact). */
-    private fun map(f: File): ByteBuffer = RandomAccessFile(f, "r").use { r ->
-        r.channel.map(FileChannel.MapMode.READ_ONLY, 0, r.length()).load().order(ByteOrder.LITTLE_ENDIAN)
+    private fun map(f: File): ByteBuffer = try {
+        RandomAccessFile(f, "r").use { r -> r.channel.map(FileChannel.MapMode.READ_ONLY, 0, r.length()).load().order(ByteOrder.LITTLE_ENDIAN) }
+    } catch (_: java.io.FileNotFoundException) {
+        // Kept gzipped: into shared memory, not the Java heap (two textures are 28 MB); it goes with its buffer, as a mapped file does.
+        Packed.read(f) { n -> android.os.SharedMemory.create(null, n).use { it.mapReadWrite() } }.order(ByteOrder.LITTLE_ENDIAN)
     }
 
     /** One piece per frame (mesh, albedo, normal map), or everything at once for the lab. */

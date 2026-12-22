@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-22
+- en: The artefacts and the recorded voices take a third of the room they took on the projector, with nothing lost to the eye
+  ro: Obiectele de arheologie și vocile înregistrate ocupă pe proiector cam o treime din cât ocupau, fără să se vadă vreo diferență
 - en: Time machine: people and animals stop now and then, look around, graze, and set off again; nobody glides by at one speed any more
   ro: Mașina timpului: oamenii și animalele se mai opresc, se uită în jur, pasc și pornesc iar; nimeni nu mai alunecă la viteză constantă
 - en: Time machine: among the dinosaurs nobody explains anything any more: something huge walks round the room, a whisper asks for silence, and with a Kinect it hears whoever speaks. New setting Subwoofer: the bass at full strength, the rest softer to match
