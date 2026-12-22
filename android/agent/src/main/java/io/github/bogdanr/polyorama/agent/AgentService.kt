@@ -151,6 +151,8 @@ class AgentService : Service() {
     var localName: LocalName? = null
     /** Phones' YouTube / YouTube Music cast here (plan cast-v1). */
     var dial: io.github.bogdanr.polyorama.agent.cast.DialServer? = null
+    /** A phone's screen on this wall (Miracast, Samsung Smart View). */
+    @Volatile var mirror: io.github.bogdanr.polyorama.agent.cast.MirrorHost? = null
         private set
 
     /** Immich: key, client, photo collections (photo gallery plan v1 phase 1, v3). */
@@ -542,6 +544,7 @@ class AgentService : Service() {
         nsd = Discovery(this).also { it.start() }
         localName = LocalName(this).also { it.start() } // http://polyorama.local/
         dial = io.github.bogdanr.polyorama.agent.cast.DialServer(this).also { it.start() }
+        mirror = io.github.bogdanr.polyorama.agent.cast.MirrorHost(this).also { it.start() }
         bootMark("nsd = Discovery(this).also { it.start() ")
         kinect.start()
         bootMark("kinect.start()")
@@ -727,7 +730,7 @@ class AgentService : Service() {
 
     /** This unit's site-local IPv4 address (for Identify and the status page). */
     fun ipv4(): String? = try {
-        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.name.startsWith("p2p") } // not a mirrored phone's own little network
             .flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
     } catch (e: Exception) {
         null
@@ -752,6 +755,7 @@ class AgentService : Service() {
         nsd?.stop()
         localName?.stop()
         dial?.stop()
+        mirror?.stop()
         netOrNull?.stop()
         memberView.stop()
         kinect.stop()

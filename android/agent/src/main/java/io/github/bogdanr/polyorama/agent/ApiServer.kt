@@ -892,6 +892,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "POST" && p == "/api/dev/shell" -> ok(Dev.shell(q["cmd"].orEmpty(), q["timeout_s"]?.toLongOrNull() ?: 10))
             m == "POST" && p == "/api/dev/dark" -> ok("result" to svc.lamp.trialDark(q["level"]?.toIntOrNull() ?: 1))
+            // A pretend phone on the network instead of one in a Wi-Fi Direct group (plan smartview-v1, fakephone.py).
+            m == "POST" && p == "/api/dev/mirror" && Sys.devBuild(svc) -> { svc.mirror?.pretend(q["addr"].orEmpty(), q["port"]?.toIntOrNull() ?: 7236); ok("mirror" to svc.mirror?.json()) }
             m == "GET" && p == "/api/dev/grants" -> ok(Dev.grants(svc))
             m == "POST" && p == "/api/dev/grant" -> ok(Dev.grant(svc, q["what"].orEmpty()))
             // Adult lock plan v3: a forgotten 18+ PIN (owner; the next unlock sets a new one).

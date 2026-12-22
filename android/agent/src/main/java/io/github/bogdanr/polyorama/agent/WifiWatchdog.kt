@@ -32,6 +32,12 @@ object WifiWatchdog {
     /** Offline this long (ms) before the next restart, after [restarts] restarts in this offline spell. */
     fun waitMs(restarts: Int): Long = (FIRST_MS shl restarts.coerceAtMost(4)).coerceAtMost(MAX_MS)
 
+    /**
+     * On the network? No [ssid] alone doesn't mean offline: Android hides the name while another app is in
+     * front (p3, 2026-12-22: a phone's cast was cut after 3 min by a restart nobody needed).
+     */
+    fun online(ssid: String?, wifiIp: Boolean): Boolean = ssid != null || wifiIp
+
     /** Restart Wi-Fi now? */
     fun shouldRestart(offlineMs: Long, restarts: Int, savedInRange: Boolean, wifiOn: Boolean, joining: Boolean): Boolean =
         wifiOn && !joining && savedInRange && offlineMs >= waitMs(restarts)
@@ -72,7 +78,7 @@ object WifiWatchdog {
                 try {
                     Thread.sleep(CHECK_MS)
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (WifiJoin.connectedSsid(app) != null) {
+                    if (online(WifiJoin.connectedSsid(app), WifiJoin.hasWifiIp(app))) {
                         if (restarts > 0) AgentLog.add("wifi watchdog: back on the network after $restarts Wi-Fi restart(s)")
                         offlineSince = -1L; restarts = 0; continue
                     }

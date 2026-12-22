@@ -19,6 +19,10 @@ the same text. Fixes nobody would notice don't need a line.
   ro: VMS-1 pe telefon: apare și samplerul, cu padurile, ritmul și banda lui, pe care o tai cu degetul
 
 ## 2026-12-22
+- en: Your phone's whole screen on any projector with Smart View (or any other wireless-display menu). The projectors show up in the phone's list only while someone looks for one, and nothing needs pressing on the wall. A Samsung phone's volume buttons turn the room's volume
+  ro: Tot ecranul telefonului pe orice proiector, cu Smart View (sau alt meniu de proiectare fără fir). Proiectoarele apar în lista telefonului doar cât le caută cineva și nu trebuie apăsat nimic la perete. Butoanele de volum ale unui telefon Samsung schimbă volumul camerei
+- en: A projector no longer restarts its Wi-Fi by mistake after three minutes with another app in front
+  ro: Un proiector nu își mai repornește din greșeală Wi-Fi-ul după trei minute cu altă aplicație în față
 - en: The artefacts take two thirds of the room they took on the projector, with the same picture, and the recorded voices about a seventh
   ro: Obiectele de arheologie ocupă pe proiector două treimi din cât ocupau, cu aceeași imagine, iar vocile înregistrate cam o șeptime
 - en: Time machine: people and animals stop now and then, look around, graze, and set off again; nobody glides by at one speed any more

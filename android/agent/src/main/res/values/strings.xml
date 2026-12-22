@@ -2948,6 +2948,7 @@
     <string name="updates_prod">Production</string>
     <string name="updates_beta">Beta</string>
     <string name="updates_off">Off</string>
+    <string name="mirror_wait">Connecting to %1$s…</string>
     <string name="upd_ask_title">Update %1$s is ready</string>
     <string name="upd_ask_hint">OK installs it · Back asks again in 3 days</string>
     <string name="upd_installing">Installing the update…</string>

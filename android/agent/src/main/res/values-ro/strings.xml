@@ -2934,6 +2934,7 @@
     <string name="updates_prod">Producție</string>
     <string name="updates_beta">Beta</string>
     <string name="updates_off">Oprit</string>
+    <string name="mirror_wait">Se conectează la %1$s…</string>
     <string name="upd_ask_title">Actualizarea %1$s e gata</string>
     <string name="upd_ask_hint">OK o instalează · Înapoi întreabă din nou peste 3 zile</string>
     <string name="upd_installing">Se instalează actualizarea…</string>

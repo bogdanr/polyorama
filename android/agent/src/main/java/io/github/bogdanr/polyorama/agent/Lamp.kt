@@ -650,8 +650,9 @@ class Lamp(private val svc: AgentService) {
             AgentLog.add("lamp: no notification-listener access, playback can't hold the lamp (hy300-install grants it)")
         }
         val was = playing
-        playing = p != null || silentVideo != null
-        playingWhat = p?.packageName ?: silentVideo
+        val mirror = if (svc.mirror?.playing == true) "a phone's screen" else null
+        playing = p != null || silentVideo != null || mirror != null
+        playingWhat = mirror ?: p?.packageName ?: silentVideo
         if (playing != was) AgentLog.add("lamp: ${if (playing) "playing (${playingWhat})" else "nothing playing"}")
         // A phone that reached YouTube through YouTube's servers (its remembered TV), not our DIAL:
         // its volume should still move the room's (plan cast-v1 CA3).

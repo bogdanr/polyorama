@@ -139,6 +139,7 @@ object Volume {
         val first = !room.known
         room = v
         apply(svc, v)
+        svc.mirror?.volume(v)
         // A press or a web/HA change shows on the room's main wall (every wall plays it); a seed or an old state arriving does not.
         if (v.tMs > 0 && svc.showMs() - v.tMs < 3_000 && shows(svc)) {
             if (VolumeOverlay.can(svc)) VolumeOverlay.show(svc, v.level, v.muted)

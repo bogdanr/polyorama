@@ -63,7 +63,7 @@ class DialServer(private val svc: AgentService) {
     fun json() = Json.obj(
         "state" to state, "ssdp" to ssdp.state, "port" to PORT, "name" to name(),
         "youtube" to installed(), "searches_answered" to ssdp.answered, "launches" to launches,
-        "last_launch" to lastLaunch, "lounge" to lounge.state, "recent" to CastLog.recent(),
+        "last_launch" to lastLaunch, "lounge" to lounge.state, "mirror" to svc.mirror?.json(), "recent" to CastLog.recent(),
     )
 
     fun start() {

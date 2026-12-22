@@ -41,6 +41,13 @@ class WifiWatchdogTest {
         assertFalse(WifiWatchdog.savedInRange(list, far))
     }
 
+    // p3, 2026-12-22: another app in front hides the name, the wall still has its address.
+    @Test fun aHiddenNameIsNotOffline() {
+        assertTrue(WifiWatchdog.online(null, wifiIp = true))
+        assertTrue(WifiWatchdog.online("HouseWifi", wifiIp = false))
+        assertFalse(WifiWatchdog.online(null, wifiIp = false))
+    }
+
     @Test fun backOff() {
         assertEquals(3 * 60_000L, WifiWatchdog.waitMs(0))
         assertEquals(6 * 60_000L, WifiWatchdog.waitMs(1))

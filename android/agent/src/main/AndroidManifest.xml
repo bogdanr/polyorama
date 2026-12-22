@@ -151,6 +151,17 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- A phone's screen on this wall (Smart View), and the question before the first time: its own
+             task, so closing it shows what was in front before. -->
+        <activity
+            android:name=".cast.MirrorActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.bogdanr.polyorama.agent.mirror"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Settings › Bluetooth on the wall (Bluetooth devices plan v1): pair with the remote alone. -->
         <activity
             android:name=".launcher.BluetoothActivity"

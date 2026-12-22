@@ -54,6 +54,21 @@ object WifiJoin {
         return s.removeSurrounding("\"").takeIf { it.isNotEmpty() && it != "<unknown ssid>" }
     }
 
+    /**
+     * Has this wall an IPv4 address on Wi-Fi (a Wi-Fi Direct group doesn't count)? Unlike [connectedSsid] it
+     * needs no location access, which Android takes away while another app is in front.
+     */
+    fun hasWifiIp(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { n ->
+            val caps = cm.getNetworkCapabilities(n)
+            caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_WIFI_P2P) &&
+                cm.getLinkProperties(n)?.linkAddresses?.any { it.address is java.net.Inet4Address } == true
+        }
+    }.getOrDefault(false)
+
     /** The scan, one entry per name, the connected one first, then by signal. */
     fun nets(ctx: Context): List<Net> {
         val wm = ctx.getSystemService(WifiManager::class.java) ?: return emptyList()
