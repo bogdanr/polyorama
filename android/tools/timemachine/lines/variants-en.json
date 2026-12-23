@@ -315,31 +315,6 @@
   "style": "warm, relieved, quiet"
  },
  {
-  "id": "homea3",
-  "text": "We are home. <short pause> Or... almost.",
-  "style": "warm, relieved, quiet"
- },
- {
-  "id": "homeb2",
-  "text": "Do you hear the steps? <short pause> I have heard them somewhere before.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homeb3",
-  "text": "I think... <short pause> we did not close the door of time.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homec2",
-  "text": "Do not tell anyone. <short pause> They will think it was the metro.",
-  "style": "hushed, worried and amused, slow"
- },
- {
-  "id": "homec3",
-  "text": "It has gone by. <short pause> Tomorrow someone will find some... very big footprints.",
-  "style": "hushed, worried and amused, slow"
- },
- {
   "id": "hometruth2",
   "text": "A secret... <short pause> We are all travelling in time. One second... every second.",
   "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"

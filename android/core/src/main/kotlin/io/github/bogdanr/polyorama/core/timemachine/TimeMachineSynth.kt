@@ -480,7 +480,6 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 near(Call(0.16 * here, 1.3, doubleArrayOf(0.0, 100.0, 1.0, 34.0), drive = 1.3, f1 = 300.0, q = 0.5, attack = 0.02, release = 0.8), 0.02, 0.4)
             }
             Kind.RADIO -> radio(here, e.lenS.toInt())
-            Kind.STEP -> big(Footfall(g.coerceIn(0.0, 1.0), small))
             // the city's own voice: glass, three notes, answered an octave up
             Kind.TONE -> {
                 val hz = doubleArrayOf(329.6, 440.0, 659.3, 880.0)[e.lenS.toInt().coerceIn(0, 3)]

@@ -25,7 +25,7 @@ object Told {
 
     /** Which way of saying [line] to use at [moment] (null = what it would be now, without settling on it). */
     @Synchronized fun variant(moment: String?, line: String): String {
-        fun pick(): String = (listOf(line) + (2..VARIANTS).map { "$line$it" }).minByOrNull { at[it] ?: 0L }!!
+        fun pick(): String = (listOf(line) + (2..VARIANTS).map { "$line$it" } - DROPPED).minByOrNull { at[it] ?: 0L }!!
         return if (moment == null) pick() else chosen.getOrPut("v/$moment/$line") { pick() } as String
     }
 
@@ -37,4 +37,6 @@ object Told {
 
     /** Every line of a mystery is recorded in so many ways: `id`, `id2`, `id3`. */
     const val VARIANTS = 3
+    /** Recorded but no longer said: home is safe ("Suntem acasă. Sau... aproape."). */
+    private val DROPPED = setOf("homea3")
 }

@@ -125,16 +125,6 @@
   "style": "warm, relieved, quiet"
  },
  {
-  "id": "homeb",
-  "text": "Wait a moment... <short pause> Something followed us.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homec",
-  "text": "Do you think... <short pause> it knows the way back?",
-  "style": "hushed, worried and amused, slow"
- },
- {
   "id": "hometruth",
   "text": "Let me tell you something... <short pause> Dinosaurs still live among us. We call them birds.",
   "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"

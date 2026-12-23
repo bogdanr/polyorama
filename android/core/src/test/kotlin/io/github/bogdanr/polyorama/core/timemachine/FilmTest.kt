@@ -30,8 +30,8 @@ class FilmTest {
         assertEquals((LabTour.STATIONS.map { it.key } + listOf("0", "6", "7")).toSet(), lab.map { it.view }.toSet())
     }
 
-    @Test fun `every world but the laboratory has its mystery, told by the narrator, without two lines at once`() {
-        for (era in TimeMachine.ERAS) if (era != Era.LAB && era != Era.DINOSAURS) for (heard in listOf(null, 40.0, 25.0)) {
+    @Test fun `every world but home and the laboratory has its mystery, told by the narrator, without two lines at once`() {
+        for (era in TimeMachine.ERAS) if (era != Era.LAB && era != Era.DINOSAURS && era != Era.HOME) for (heard in listOf(null, 40.0, 25.0)) {
             val m = Mystery(era, heard)
             assertTrue(m.says.size >= 2 && m.noises.isNotEmpty(), era.key)
             for ((a, b) in m.says.zipWithNext()) assertTrue(b.atS - a.atS >= 5.0, "${era.key}: ${a.id} runs into ${b.id}")
@@ -39,6 +39,22 @@ class FilmTest {
             // nothing loud while the microphones listen
             if (m.listen.second > 0 && !m.answered) assertTrue(m.noises.none { it.atS > m.listen.first && it.atS < m.listen.second }, era.key)
         }
+    }
+
+    @Test fun `home is safe - nobody but cats, birds and cars, no noises, the lights stay as they are`() {
+        val m = Mystery(Era.HOME)
+        assertTrue(m.noises.isEmpty() && m.says.map { it.id } == listOf("homea"))
+        val def = io.github.bogdanr.polyorama.core.scene.Scenes.TIMEMACHINE
+        val trip = TimeMachine.trip(def, def.defaults().toMutableList().also { it[0] = Era.HOME.ordinal }, 0L, io.github.bogdanr.polyorama.core.scene.PaceAnchor())
+        for (sp in spots(Era.HOME, 9)) {
+            assertTrue(Staging.creatures(Era.HOME, sp.view).all { it in setOf("cat", "eagle", "car") }, "${sp.view}: ${Staging.creatures(Era.HOME, sp.view)}")
+            for (t in 0..500) {
+                val s = trip.arriveS + t
+                val mood = Staging.shot(Staging.Now(Era.HOME, sp, 7L, t.toDouble(), s, null, Mystery.at(trip, null, s)?.let { it.first to it.second }, Double.NaN)).mood
+                assertTrue(mood.dim >= 1.0 && mood.tremor == 0.0, "${sp.view} at $t")
+            }
+        }
+        assertTrue((0..5).none { Told.variant("home$it", "homea") == "homea3" })
     }
 
     @Test fun `the views stay lit and whoever comes by stays in the picture's world`() {

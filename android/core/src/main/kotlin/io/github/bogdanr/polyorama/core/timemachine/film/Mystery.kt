@@ -11,6 +11,7 @@ import kotlin.math.floor
  * What happens once in each world and is never explained (plan time-machine v3; the dinosaurs have theirs in [Prowl]). One
  * timeline for the picture, the sound and the narrator, f(era, time, [heardS]): seconds count from its start, angles are
  * degrees seen from the box (0 = ahead, + = right). Where the room is asked something, silence is an answer too.
+ * Home has none: nothing there frightens anybody (owner 2026-12-23: "Acasă ești în siguranță"), the narrator only says we are back.
  */
 class Mystery(val era: Era, val heardS: Double? = null) {
     class Say(val atS: Double, val id: String)
@@ -53,7 +54,6 @@ class Mystery(val era: Era, val heardS: Double? = null) {
                 n(20.0, Kind.RADIO, RADIO_AZ, 1.0, -1.0)
                 for (b in 0 until 15) n(24.8 + b * 1.35, Kind.RADIO, RADIO_AZ, 1.0, b.toDouble())
             }
-            Era.HOME -> for (k in 0 until 11) { val t = GIANT_S + 0.5 + k * GIANT_GAP; n(t, Kind.STEP, giant(t), 0.30 + 0.35 * (1 - abs(k - 5) / 5.0)) }
             Era.FUTURE -> {
                 for (k in 0..2) n(9.0 + 0.8 * k, Kind.TONE, 0.0, 0.8, k.toDouble())
                 for (k in 0..2) n(12.5 + 0.8 * k, Kind.TONE, 180.0, 0.6, k.toDouble())
@@ -70,14 +70,14 @@ class Mystery(val era: Era, val heardS: Double? = null) {
         Era.EGYPT -> listOf(Say(0.0, "egypta"), Say(12.8, "egyptb"), Say(29.0, "egyptc"), Say(RELIGHT_S + 5, "egyptd"))
         Era.CASTLE -> listOf(Say(0.0, "castlea"), Say(BREATH0_S + 2 * BREATH_S + 1.7, "castleb"), Say(BREATH0_S + BREATHS * BREATH_S + 2, "castlec"), Say(FLY_END_S + 6, "castled"))
         Era.INTERWAR -> listOf(Say(0.0, "wara"), Say(16.5, "warb"), Say(28.0, "warc"), Say(53.0, "ward"))
-        Era.HOME -> listOf(Say(0.0, "homea"), Say(8.0, "homeb"), Say(GIANT_END_S + 1.5, "homec"))
+        Era.HOME -> listOf(Say(0.0, "homea"))
         Era.FUTURE -> listOf(Say(0.0, "futurea"), Say(15.8, "futureb")) + (if (answered) listOf(Say(answerS + 9.5, "futurec")) else emptyList())
         else -> emptyList()
     }
 
-    val endS: Double get() = 62.0
+    val endS: Double get() = if (era == Era.HOME) 4.0 else 62.0
     /** Until then the world holds its breath (its own animals and wind step back). */
-    val quietS: Double = when (era) { Era.ICE -> 46.0; Era.STONE -> FIRE_BACK_S + 2; Era.EGYPT -> RELIGHT_S; Era.CASTLE -> FLY_END_S + 3; Era.INTERWAR -> 50.0; Era.HOME -> GIANT_END_S + 3; else -> answerS + 10 }
+    val quietS: Double = when (era) { Era.ICE -> 46.0; Era.STONE -> FIRE_BACK_S + 2; Era.EGYPT -> RELIGHT_S; Era.CASTLE -> FLY_END_S + 3; Era.INTERWAR -> 50.0; Era.HOME -> 0.0; else -> answerS + 10 }
 
     /** Three pulses starting at [at], 0..1. */
     private fun three(t: Double, at: Double, gap: Double): Double { var x = 0.0; for (k in 0..2) x = maxOf(x, ramp(t, at + k * gap, at + k * gap + 0.12) * (1 - ramp(t, at + k * gap + 0.25, at + k * gap + 0.65))); return x }
@@ -132,9 +132,6 @@ class Mystery(val era: Era, val heardS: Double? = null) {
         }
         const val RADIO_AZ = -80.0
 
-        const val GIANT_S = 11.0; const val GIANT_GAP = 1.7; const val GIANT_END_S = GIANT_S + 19.0
-        fun giant(t: Double) = lerp(-55.0, -195.0, ((t - GIANT_S) / (GIANT_END_S - GIANT_S)).coerceIn(0.0, 1.0))
-
         /** The angle from [b] to [a], -180..180. */
         fun turn(a: Double, b: Double): Double { val d = (a - b) - 360 * floor((a - b) / 360); return if (d > 180) d - 360 else d }
 
@@ -145,6 +142,7 @@ class Mystery(val era: Era, val heardS: Double? = null) {
             val a = sec - trip.arriveS - AFTER_S
             if (a < -2) return null
             val k = maxOf(0L, floor(a / EVERY_S).toLong())
+            if (era == Era.HOME && k > 0) return null   // (we come home once)
             val from = trip.arriveS + AFTER_S + k * EVERY_S
             return Triple(Mystery(era, did?.takeIf { it.cue == TimeMachine.Cue.HEARD }?.let { it.atS - from }), sec - from, k)
         }

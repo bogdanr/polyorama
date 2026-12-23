@@ -82,15 +82,14 @@ object Staging {
     private val PROWL = mapOf(
         "0" to Lane(0.335, 0.58, 0.36, 0.55, true), "1" to Lane(0.16, 0.62, 0.50, 0.45), "2" to Lane(0.27, 0.56, 0.45, 0.50), "3" to Lane(0.24, 0.62, 0.52, 0.42),
         "4" to Lane(0.27, 0.62, 0.42, 0.50), "5" to Lane(0.32, 0.54, 0.50, 0.42), "6" to Lane(0.33, 0.54, 0.36, 0.55, true), "7" to Lane(0.24, 0.60, 0.42, 0.45))
-    /** The same for the castle's dragon in the air, and for what walks behind the blocks at home. */
+    /** The same for the castle's dragon in the air. */
     private val SKY = mapOf("0" to Lane(0.68, 0.27, 0.30, 0.10), "2" to Lane(0.68, 0.38, 0.30, 0.15), "3" to Lane(0.66, 0.34, 0.35, 0.10), "5" to Lane(0.64, 0.42, 0.30, 0.18),
         "6" to Lane(0.70, 0.36, 0.30, 0.12))
-    private val GIANT = mapOf("5" to Lane(0.18, 0.66, 0.30, 0.40), "6" to Lane(0.38, 0.44, 0.30, 0.45), "7" to Lane(0.30, 0.62, 0.42, 0.45), "3" to Lane(0.26, 0.60, 0.40, 0.45))
 
     /** Every creature [view] of [era] may show (they are fetched and loaded with it). */
     fun creatures(era: Era, view: String): List<String> = (listOfNotNull(
         if (era == Era.DINOSAURS && view in PROWL) "trex" else null, if (era == Era.CASTLE && (view in SKY || view == "U")) "dragon" else null,
-        if (era == Era.HOME && view in GIANT) "trex" else null, if (era == Era.ICE && view == "2") "whale" else null, if (era == Era.STONE && view in listOf("0", "4", "7")) "wolf" else null) +
+        if (era == Era.ICE && view == "2") "whale" else null, if (era == Era.STONE && view in listOf("0", "4", "7")) "wolf" else null) +
         PASSES.filter { it.era == era && it.view == view }.map { it.creature }).distinct()
 
     /** Snow, sparks and fireflies drift only where there is a sky or a fire. */
@@ -275,16 +274,6 @@ object Staging {
                 val radio = ramp(t, 20.0, 22.0) * (1 - ramp(t, 45.0, 47.0))
                 val keep = if (v == "6" && radio > 0) doubleArrayOf(RADIO[0], RADIO[1], RADIO[2] * (0.9 + 0.05 * wave(t, 2.7))) else null
                 return Mood(dim = 1 - 0.72 * (1 - on), glow = 0.03 + 0.98 * on, flicker = 0.12, night = 0xFF1A2846.toInt(), mist = 0.30, wave = 0.35, rain = 0.55, keep = keep)
-            }
-            Era.HOME -> {
-                val lane = GIANT[v]
-                if (t > Mystery.GIANT_S && t < Mystery.GIANT_END_S && lane != null) n.spot.x(Mystery.giant(t))?.let { x ->
-                    who += Shown("trex", "walk", x, lane.y, lane.h, dir = -1, near = lane.near, fog = lane.fog, path = (Mystery.GIANT_S + t) * 0.24, turn = 8.0)
-                }
-                var shake = 0.0
-                for (s in m.noises) if (s.kind == Noise.Kind.STEP) { val u = t - s.atS; if (u >= 0 && u < 2) shake += s.gain * kotlin.math.exp(-u * 3.2) }
-                val by = if (t in Mystery.GIANT_S..Mystery.GIANT_END_S) (1 - abs(Mystery.turn(Mystery.giant(t), az)) / 70).coerceIn(0.0, 1.0) else 0.0
-                return Mood(glow = 1 - 0.35 * shake * by, flicker = 0.10 + 1.6 * shake, mist = 0.12, wave = 0.7, wind = 0.7, tremor = shake.coerceAtMost(1.0), dim = 1 - 0.12 * by, night = 0xFF1A2440.toInt())
             }
             Era.FUTURE -> {
                 val p = m.pulse(t, az)

@@ -125,16 +125,6 @@
   "style": "warm, relieved, quiet"
  },
  {
-  "id": "homeb",
-  "text": "Stați puțin... <short pause> Ne-a urmărit ceva.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homec",
-  "text": "Credeți că... <short pause> știe drumul înapoi?",
-  "style": "hushed, worried and amused, slow"
- },
- {
   "id": "hometruth",
   "text": "Să vă spun ceva... <short pause> Dinozaurii mai trăiesc printre noi. Le spunem păsări.",
   "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"

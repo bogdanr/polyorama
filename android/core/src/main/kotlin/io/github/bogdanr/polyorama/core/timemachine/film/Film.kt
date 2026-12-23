@@ -111,7 +111,7 @@ class Shot(val mood: Mood, val who: List<Shown>, val lights: List<Glint>)
 
 /** Something heard once: [atS] seconds into the era's mystery, [az] degrees round the room (NaN = everywhere). */
 class Noise(val atS: Double, val kind: Kind, val az: Double, val gain: Double = 1.0, val lenS: Double = 0.0) {
-    enum class Kind { GROAN, CRACK, HOWL, GROWL, HISS, KNOCK, STONE, BREATH, ROAR, WINGS, SWITCH, RADIO, STEP, TONE }
+    enum class Kind { GROAN, CRACK, HOWL, GROWL, HISS, KNOCK, STONE, BREATH, ROAR, WINGS, SWITCH, RADIO, TONE }
 }
 
 internal fun ease(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }

@@ -432,8 +432,6 @@ object TimeMachineFacts {
                 "Behind every lit window... there is a story.", card = false),
             Fact("Într-o zi, cineva o să călătorească în vremea noastră. Ce o să i se pară ciudat?",
                 "One day someone will travel to our time. What will they find strange?", card = false),
-            Fact("Toate sunt la locul lor. Dar voi... mai sunteți aceiași?",
-                "Everything is where it was. But you... are you still the same?", card = false),
         ),
         TimeMachine.Era.FUTURE to listOf(
             Fact("Dacă ați lăsa un mesaj pentru oamenii de aici... ce le-ați spune?",
@@ -496,6 +494,7 @@ object TimeMachineFacts {
 
     /** A fact [sinceS] after the arrival, [len] long, would come into the world's own mystery ([Prowl], `film/Mystery`): not then. */
     private fun busy(era: TimeMachine.Era, sinceS: Double, len: Double): Boolean {
+        if (era == TimeMachine.Era.HOME) return sinceS < 12
         val (first, every, lasts) = if (era == TimeMachine.Era.DINOSAURS) Triple(Prowl.AFTER_S, Prowl.EVERY_S, 86.0)
             else Triple(io.github.bogdanr.polyorama.core.timemachine.film.Mystery.AFTER_S, io.github.bogdanr.polyorama.core.timemachine.film.Mystery.EVERY_S, 66.0)
         val a = sinceS - first

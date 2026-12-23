@@ -315,31 +315,6 @@
   "style": "warm, relieved, quiet"
  },
  {
-  "id": "homea3",
-  "text": "Suntem acasă. <short pause> Sau... aproape.",
-  "style": "warm, relieved, quiet"
- },
- {
-  "id": "homeb2",
-  "text": "Auziți pașii? <short pause> Eu i-am mai auzit undeva.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homeb3",
-  "text": "Cred că... <short pause> n-am închis bine ușa timpului.",
-  "style": "whispered, very close, tense, slow"
- },
- {
-  "id": "homec2",
-  "text": "Să nu spuneți nimănui. <short pause> O să creadă că e metroul.",
-  "style": "hushed, worried and amused, slow"
- },
- {
-  "id": "homec3",
-  "text": "A trecut. <short pause> Mâine o să găsească cineva niște urme... foarte mari.",
-  "style": "hushed, worried and amused, slow"
- },
- {
   "id": "hometruth2",
   "text": "Un secret... <short pause> Toți călătorim în timp. Câte o secundă... în fiecare secundă.",
   "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
