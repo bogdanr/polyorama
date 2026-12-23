@@ -28,7 +28,7 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * pitch; a bass step held and a later one tapped joins the note up to there. A new bass step takes the note last played.
  *
  * **The sampler** has a second side, its tape machine, and KNOB BANK turns to it: on bank 1 the knobs are the beat's
- * (Volume, Level, Tune, Where, Width, Tempo, Swing) and PAD BANK 2 its steps; on bank 2 they cut the picked sound,
+ * (Volume, Level, Tune, Kit, Where, Space, Tempo, Swing) and PAD BANK 2 its steps; on bank 2 they cut the picked sound,
  * PAD BANK 1 still plays the sounds and PAD BANK 2 has the machine's own keys ([deckKey]). While a step is held, K2 is
  * its loudness, K3 its pitch, K4 how often it is struck in its time, K5 in which bars it sounds and K6 its length.
  * While none is held, K4 is another kit ([KitShelf]): turned, the wall shows each kit's creatures; the one it rests on
@@ -906,6 +906,7 @@ class VmsSurfaceTarget(
         private val TEMPO: K = K.Handle(VmsFocus.Tempo, "vms_tempo")
         private val SWING: K = K.Handle(VmsFocus.Swing, "vms_swing")
         private val PUMP: K = K.Handle(VmsFocus.Pump, "vms_pump")
+        private val SPACE: K = K.Handle(VmsFocus.Space, "vms_space")
 
         /** The knobs, K1 first, per mode and knob bank (the class comment draws them as they lie). */
         /** The knob that is the volume everywhere, in both banks (0 = K1). */
@@ -919,9 +920,9 @@ class VmsSurfaceTarget(
         private val MIX_1: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.LEVEL) }
         private val MIX_2: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
             mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH)).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.WHERE); it[3] = mix(VmsMachine.SAMPLER, MixParam.WIDTH) }
-        /** The sampler's beat: its volume where every volume is, the picked sound's level and tune where a drum voice's are, another kit, its place in the room, the tempo and the swing. */
+        /** The sampler's beat: its volume where every volume is, the picked sound's level and tune where a drum voice's are, another kit, its place in the room, the room and echo behind it, the tempo and the swing. */
         private val SAMPLER_1: List<K?> = listOf(mix(VmsMachine.SAMPLER, MixParam.LEVEL), K.Deck(SamplerEngine.Edit.LEVEL, SamplerEngine.Edit.UNIT, "vms_level"), K.Deck(SamplerEngine.Edit.TUNE, 4800, "vms_tune", 100), K.Kit,
-            mix(VmsMachine.SAMPLER, MixParam.WHERE), mix(VmsMachine.SAMPLER, MixParam.WIDTH), TEMPO, SWING)
+            mix(VmsMachine.SAMPLER, MixParam.WHERE), SPACE, TEMPO, SWING)
         /** What K2 to K6 are while a step of the sampler is held. */
         private val CLIP: List<K> = listOf(K.Clip(SamplerBeat.What.TIER, 1, 3, 10, "pad_v_loudness"), K.Clip(SamplerBeat.What.TUNE, -SamplePattern.TUNE_MOST, SamplePattern.TUNE_MOST, 5, "pad_v_pitch"),
             K.Clip(SamplerBeat.What.ROLL, 1, SamplePattern.ROLL_MOST, 12, "pad_v_roll"), K.Clip(SamplerBeat.What.BARS, 0, Bars.values().size - 1, 9, "pad_v_bars"),

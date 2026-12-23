@@ -30,11 +30,10 @@ class SandPicture(private val c: VmsCanvas) {
         val drums = vms.gain(VmsMachine.DRUMS).toFloat(); val bass = vms.gain(VmsMachine.BASS).toFloat(); val sampler = vms.gain(VmsMachine.SAMPLER).toFloat()
         // what was struck since the last frame
         for (v in DrumEngine.VOICES) {
-            // (a hit of the pattern is known before it is heard: the sand waits until it is)
-            val at = vms.drums.lastHitAt(v)
+            val at = vms.hitAt(v)
             if (seen[v.ordinal] == Long.MIN_VALUE) { seen[v.ordinal] = at; continue }
             val ago = vms.hitAgo(v)
-            if (at == seen[v.ordinal] || ago < 0) continue
+            if (at == seen[v.ordinal]) continue
             seen[v.ordinal] = at
             if (drums > 0f && ago < 600) { s.strike(v.ordinal, drums, all || kind == Sand.Kind.DRUMS) }
         }

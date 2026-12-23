@@ -390,6 +390,27 @@ class VmsLinkTest {
         } finally { a.close(); b.close() }
     }
 
+    /** Steps are sent ahead of their sound: in a quick pattern a new one is always on its way, and every picture must see the ones before it all the same. */
+    @Test fun noWallMissesAHitOfAQuickPattern() {
+        val (net, d) = room(1, 0)
+        d[0].port.latency = 40; d[1].port.latency = 90
+        for (s in 0 until DrumPattern.STEPS) d[0].vms.drums.lay(DrumVoice.HAT, s, true)
+        d[0].vms.set(VmsFocus.Tempo, 1.0); net.run(1500); d[0].vms.play(true); net.run(1000)
+        val seen = d.map { HashSet<Long>() }
+        repeat(200) { net.run(10); for ((i, x) in d.withIndex()) { val at = x.vms.hitAt(DrumVoice.HAT); assertTrue(x.vms.hitAgo(DrumVoice.HAT) in 0..200, "device ${x.n}: ${x.vms.hitAgo(DrumVoice.HAT)} ms ago"); seen[i].add(at) } }
+        val due = (2000 / d[0].vms.clock.stepMs).toInt()
+        assertTrue(seen.all { it.size in due - 1..due + 2 }, "$due hits in two seconds, seen: ${seen.map { it.size }}")
+    }
+
+    /** A device of the build before Space sends a state one byte shorter: it is followed all the same. */
+    @Test fun aStateWithoutSpaceIsFollowed() {
+        val a = VmsInstrument(Fake(1000)).also { it.init() }; val b = VmsInstrument(Fake(1000)).also { it.init() }
+        a.set(VmsFocus.Space, 0.5); a.set(VmsFocus.Tempo, 0.5)
+        val o = java.io.ByteArrayOutputStream(); a.save(java.io.DataOutputStream(o)); val whole = o.toByteArray()
+        assertTrue(b.restore(java.io.DataInputStream(whole.inputStream(0, whole.size - 1)), 0)); assertEquals(0.0, b.space); assertEquals(130.0, b.clock.bpm)
+        assertTrue(b.restore(java.io.DataInputStream(whole.inputStream()), 0)); assertEquals(0.5, b.space)
+    }
+
     @Test fun theBeatOfEveryDeviceGoesWithTheSoundOfTheHost() {
         val (net, d) = room(1, 0)
         d[0].port.latency = 70                                      // the host's sound is heard 70 ms after its engine makes it

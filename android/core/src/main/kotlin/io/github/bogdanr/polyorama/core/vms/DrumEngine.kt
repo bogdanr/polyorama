@@ -354,6 +354,9 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) : Vms
         private set
     private val offAt = LongArray(VOICES.size)                     // engine ms at which a rung-out voice is told so; 0 = nothing owed
     private val lastHit = LongArray(VOICES.size) { Long.MIN_VALUE / 2 }
+    // the latest hits of each voice, a ring each: steps are sent ahead, so in a quick pattern the last one sent is never the last one heard
+    private val hits = LongArray(VOICES.size * HITS) { Long.MIN_VALUE / 2 }
+    private val hitNext = IntArray(VOICES.size)
     private class Hit(val frame: Long, val accent: Boolean, val windowMs: Double)
     /** The level of the last hit struck by hand, 0..1 ([DrumVoice.levelOf]): for a picture of how hard. */
     @Volatile var lastLevel = DrumVoice.VELOCITY
@@ -546,6 +549,7 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) : Vms
         val decay = settings[v, DrumParam.DECAY]
         offAt[v.ordinal] = atMs + decay.toLong() + OFF_MS
         lastHit[v.ordinal] = atMs
+        val k = hitNext[v.ordinal]; hits[v.ordinal * HITS + k] = atMs; hitNext[v.ordinal] = (k + 1) % HITS
         if (v == voice) { if (pending.size >= 8) pending.removeFirst(); pending.addLast(Hit(atMs * rate / 1000, accent, windowFor(decay))) }
     }
 
@@ -596,6 +600,12 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) : Vms
 
     /** When [v] was last struck (engine ms; a step sent ahead counts from when it sounds); far in the past when never. */
     fun lastHitAt(v: DrumVoice): Long = lastHit[v.ordinal]
+    /** When [v] was struck last of what has been heard by [heardMs]; far in the past when never. */
+    fun heardHitAt(v: DrumVoice, heardMs: Long): Long {
+        var at = Long.MIN_VALUE / 2
+        for (i in v.ordinal * HITS until (v.ordinal + 1) * HITS) { val t = hits[i]; if (t in (at + 1)..heardMs) at = t }
+        return at
+    }
 
     /** Every step of [v] in the playing pattern goes silent. */
     fun clearVoice(v: DrumVoice) { synchronized(lock) { for (s in 0 until DrumPattern.STEPS) pattern[v, s] = DrumPattern.OFF } }
@@ -661,6 +671,7 @@ class DrumEngine(private val port: SynthPort, private val clock: VmsClock) : Vms
     fun moment(): DrumMoment = DrumMoment(if (current == null) -1.0 else ((lastEnd - analyser.start) * 1000.0 / rate).coerceAtLeast(0.0), voice)
 
     companion object {
+        private const val HITS = 16
         const val TAP = 8192
         val VOICES = DrumVoice.values()
         /** Patterns a machine keeps. */

@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /**
  * The mixer in the hand: a desk with a strip for every machine and one for the room, each moved by its own finger. From
- * the top: the name, two sockets kept for effects, where the machine sounds in the room, a long fader with its meter,
+ * the top: the name, two sockets for effects (the sampler has its Space in one, the rest are kept free), where the machine sounds in the room, a long fader with its meter,
  * and the keys Solo and Mute. Upright the strips are tall; sideways the sockets and the panner stand beside the fader.
  *
  * The fader is the volume knob's whole way: up to the mark ([MARK]) the machine's own volume, at the mark all is full,
@@ -77,6 +77,15 @@ class DeskPicture(private val c: VmsCanvas) {
             }
             for (k in 0..1) {
                 val sy = sockY + k * (sockH + 6f * u)
+                if (k == 0 && mc == VmsMachine.SAMPLER) {
+                    // the first effect there is: the room and the echo behind the pads. As full as it is much; drawn sideways
+                    val much = vms.space.toFloat(); val inner = sockW - 6f * u
+                    c.rects.box(sockX, sy, sockW, sockH, 6f * u, if (much > 0f) col else RoomKit.BODY, 2f * u)
+                    if (much > 0.02f) c.rects.box(sockX - inner * (1f - much) / 2, sy, inner * much, sockH - 6f * u, 4f * u, Design.mix(col, Design.BLACK, 0.55f))
+                    c.label(SPACE, sockX, sy + m.text * 0.32f, Design.TEXT, VmsLabel.CENTRE, m.text * 0.85f)
+                    c.pressArea(SPACE_ID, sockX, sy, sockW / 2 + 4f * u, sockH / 2 + 6f * u)
+                    continue
+                }
                 c.rects.box(sockX, sy, sockW, sockH, 6f * u, Design.FAINT, 1.8f * u)
                 if (k == 0) c.label(EFFECTS, sockX, sy + m.text * 0.32f, Design.DIM, VmsLabel.CENTRE, m.text * 0.85f)
             }
@@ -265,7 +274,9 @@ class DeskPicture(private val c: VmsCanvas) {
         const val PAN_ID = 570
         const val MUTE_ID = 580
         const val SOLO_ID = 590
+        const val SPACE_ID = 600
         const val MASTER = "Room"
         const val EFFECTS = "Effects"
+        const val SPACE = "Space"
     }
 }

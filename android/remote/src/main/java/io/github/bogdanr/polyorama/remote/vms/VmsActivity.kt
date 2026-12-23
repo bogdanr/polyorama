@@ -159,7 +159,7 @@ class VmsActivity : Activity() {
         // (VMS-1 plays on the walls already: this is its control surface. It is never started there without being asked)
         else engine.seek { runOnUiThread { if (!decided && !engine.room && !isFinishing) room(true) } }
         engine.onShelf = { runOnUiThread { if (::songs.isInitialized) songs.tick() } }
-        words = mapOf("Room" to R.string.vms_room, "Phone" to R.string.vms_on_phone, "Effects" to R.string.vms_effects, "Mute" to R.string.vms_mute, "Bass" to R.string.vms_bass, "Source" to R.string.vms_source, "Filter" to R.string.vms_filter,
+        words = mapOf("Room" to R.string.vms_room, "Phone" to R.string.vms_on_phone, "Effects" to R.string.vms_effects, "Space" to R.string.vms_space, "Mute" to R.string.vms_mute, "Bass" to R.string.vms_bass, "Source" to R.string.vms_source, "Filter" to R.string.vms_filter,
             "Saw" to R.string.vms_saw, "Square" to R.string.vms_square, "Sub" to R.string.vms_sub, "Before" to R.string.vms_before,
             "After" to R.string.vms_after, "Key held" to R.string.vms_key_held, "Wave" to R.string.vms_wave, "Octave" to R.string.vms_octave,
             "Glide" to R.string.vms_glide, "Attack" to R.string.vms_attack, "Decay" to R.string.vms_decay, "Sustain" to R.string.vms_sustain,
@@ -700,6 +700,7 @@ class VmsActivity : Activity() {
             val machines = VmsMachine.values(); val all = machines.size
             area(x, y, DeskPicture.MUTE_ID..DeskPicture.MUTE_ID + all)?.let { t -> val i = t.id - DeskPicture.MUTE_ID; return PressGrip(x, y) { if (i < all) vms.muteMachine(machines[i]) else muteMaster() } }
             area(x, y, DeskPicture.SOLO_ID until DeskPicture.SOLO_ID + all)?.let { t -> return PressGrip(x, y) { solo(machines[t.id - DeskPicture.SOLO_ID]) } }
+            area(x, y, DeskPicture.SPACE_ID..DeskPicture.SPACE_ID)?.let { return SpaceGrip(x, y) }
             area(x, y, DeskPicture.PAN_ID until DeskPicture.PAN_ID + all)?.let { t -> return PanGrip(machines[t.id - DeskPicture.PAN_ID], t.id, x, y) }
             return area(x, y, DeskPicture.FADER_ID..DeskPicture.FADER_ID + all)?.let { t -> FaderGrip(machines.getOrNull(t.id - DeskPicture.FADER_ID), t.id, x, y) }
         }
@@ -718,6 +719,15 @@ class VmsActivity : Activity() {
             // (the room's is never thrown to full by a touch)
             override fun end(ok: Boolean) { if (ok && !dragged && twice(id) && f != null) vms.set(f, 0.5) }
         }
+
+        /** How much room and echo is behind the pads: drawn sideways it goes with the finger. Touched twice it is off, and twice again it is back. */
+        private inner class SpaceGrip(x: Float, y: Float) : Grip(x, y) {
+            private val start = vms.norm(VmsFocus.Space); private var from = x
+            override fun begin(x: Float, y: Float) { from = x }
+            override fun move(x: Float, y: Float) { vms.set(VmsFocus.Space, (start + (x - from) / 180f).coerceIn(0.0, 1.0)) }
+            override fun end(ok: Boolean) { if (ok && !dragged && twice(DeskPicture.SPACE_ID)) { if (start > 0) { spaceWas = start; vms.set(VmsFocus.Space, 0.0) } else vms.set(VmsFocus.Space, spaceWas) } }
+        }
+        private var spaceWas = 0.4
 
         /** Where a machine sounds: to the sides turns it round the listener, up and down makes it narrower or wider. Touched twice it is in front. */
         private inner class PanGrip(m: VmsMachine, private val id: Int, x: Float, y: Float) : Grip(x, y) {

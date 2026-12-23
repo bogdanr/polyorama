@@ -6,7 +6,7 @@ import java.io.DataOutputStream
 
 /**
  * A VMS-1 session as a file (SMC-PAD plan PD3: `files/vms/session.json` on a wall, the same on a phone): tempo,
- * swing, how the rest breathes with the kick ("pump", percents), both machines' sounds and all their slots, which slot each plays, and each machine's place in the mix (its
+ * swing, how the rest breathes with the kick ("pump", percents), the room behind the sampler ("space", percents), both machines' sounds and all their slots, which slot each plays, and each machine's place in the mix (its
  * volume, where in the room it sounds and how wide: [VmsInstrument.volume], [VmsInstrument.where],
  * [VmsInstrument.width]). Readable by a person:
  *
@@ -70,7 +70,7 @@ object VmsSession {
         }
         val id = v.songId
         return MiniJson.write(linkedMapOf<String, Any?>(
-            "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(), "pump" to Math.round(v.clock.pump * 100).toInt(),
+            "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(), "pump" to Math.round(v.clock.pump * 100).toInt(), "space" to Math.round(v.space * 100).toInt(),
             "drums" to linkedMapOf("slot" to d.slot, "voices" to voices, "slots" to drumSlots),
             "bass" to linkedMapOf("slot" to b.slot, "sound" to BassParam.values().associate { key(it.name) to sig(b.settings[it]) }, "slots" to bassSlots),
             "sampler" to linkedMapOf("slot" to v.beat.slot, "kit" to v.sampler.kit, "slots" to v.beat.slots.map { p ->
@@ -96,7 +96,7 @@ object VmsSession {
     fun patterns(snapshot: ByteArray): ByteArray {
         val drums = 4 + DrumEngine.VOICES.size * DrumSettings.PARAMS.size * 4
         val bass = drums + DrumEngine.SLOTS * DrumPattern.BYTES
-        return snapshot.copyOfRange(drums, bass) + snapshot.copyOfRange(bass + BassParam.values().size * 4, snapshot.size - VmsMachine.values().size * 12)
+        return snapshot.copyOfRange(drums, bass) + snapshot.copyOfRange(bass + BassParam.values().size * 4, snapshot.size - VmsMachine.values().size * 12 - 1)
     }
 
     /** What a session file holds, ready for [VmsInstrument.unsnapshot], and the slot each machine plays. */
@@ -111,6 +111,7 @@ object VmsSession {
         val tempo = num(o["tempo"]) ?: 120.0
         val swing = num(o["swing"]) ?: 50.0
         val pump = num(o["pump"]) ?: 0.0
+        val space = num(o["space"]) ?: 0.0
         val dm = o["drums"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val bm = o["bass"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val ds = DrumSettings()
@@ -158,7 +159,7 @@ object VmsSession {
             (raw as? Map<*, *>)?.forEach { (pad, line) -> val n = (pad as? String)?.toIntOrNull(); if (n != null && n in 0 until SamplePattern.PADS && line is String) sSlots[k].line(n, line) }
         }
         val mm = o["mix"] as? Map<*, *> ?: emptyMap<String, Any?>()
-        // the layout of VmsInstrument.snapshot: tempo, swing, pump, the drums' settings and slots, the bass's, the sampler's slots, the mix
+        // the layout of VmsInstrument.snapshot: tempo, swing, pump, the drums' settings and slots, the bass's, the sampler's slots, the mix, the space
         val bytes = ByteArrayOutputStream(4096)
         val out = DataOutputStream(bytes)
         out.writeShort(Math.rint(tempo).coerceIn(VmsClock.MIN_BPM, VmsClock.MAX_BPM).toInt())
@@ -175,6 +176,7 @@ object VmsSession {
             out.writeFloat((num(m?.get("where")) ?: VmsInstrument.WHERE_FRONT).coerceIn(0.0, 1.0).toFloat())
             out.writeFloat((num(m?.get("width")) ?: VmsInstrument.WIDTH_START).coerceIn(0.0, 1.0).toFloat())
         }
+        out.writeByte(Math.rint(space).coerceIn(0.0, 100.0).toInt())
         out.flush()
         fun slot(v: Any?) = (num(v)?.toInt() ?: 0).coerceIn(0, DrumEngine.SLOTS - 1)
         Loaded(bytes.toByteArray(), slot(dm["slot"]), slot(bm["slot"]), slot(sm["slot"]), sm["kit"] as? String)

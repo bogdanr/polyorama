@@ -1102,6 +1102,7 @@
     <string name="vms_hint_record_stopped">Play: the beat starts with your first note</string>
     <string name="vms_swing">Swing</string>
     <string name="vms_pump">Pump</string>
+    <string name="vms_space">Space</string>
     <string name="vms_hint_slot_playing">OK plays this pattern from the next bar. Hold OK to empty it</string>
     <string name="vms_hint_slot_stopped">OK plays this pattern. Hold OK to empty it</string>
     <string name="vms_hint_slot_empty">OK copies the pattern playing here, and plays it</string>

@@ -1090,6 +1090,7 @@
     <string name="vms_hint_record_stopped">Cântă: ritmul pornește cu prima notă</string>
     <string name="vms_swing">Swing</string>
     <string name="vms_pump">Pompă</string>
+    <string name="vms_space">Spațiu</string>
     <string name="vms_hint_slot_playing">OK cântă acest ritm de la măsura următoare. Ține OK ca să-l golești</string>
     <string name="vms_hint_slot_stopped">OK cântă acest ritm. Ține OK ca să-l golești</string>
     <string name="vms_hint_slot_empty">OK copiază aici ritmul care se aude și îl cântă</string>

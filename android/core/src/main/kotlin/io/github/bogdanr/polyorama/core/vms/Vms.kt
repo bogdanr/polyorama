@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.vms
 
+import io.github.bogdanr.polyorama.core.sampler.SamplerVoice
 import io.github.bogdanr.polyorama.core.remote.Key
 
 enum class VmsMachine(val label: String) { DRUMS("Drums"), BASS("Bass"), SAMPLER("Sampler") }
@@ -90,6 +91,8 @@ sealed class VmsFocus {
     object Swing : VmsFocus()
     /** How much the bass and the sampler breathe with the kick ([VmsClock.pump]): a pad's knob, no picture's handle. */
     object Pump : VmsFocus()
+    /** How much room and echo is behind the sampler ([VmsInstrument.space]): a pad's knob, no picture's handle. */
+    object Space : VmsFocus()
     class Bass internal constructor(val param: BassParam) : VmsFocus()
     /** The bass pattern's steps: the cursor's column is [VmsInstrument.lineStep], its pitch [VmsInstrument.lineNote]. */
     object Line : VmsFocus()
@@ -118,7 +121,7 @@ sealed class VmsFocus {
          * link ([VmsOp.SET]), so new ones go at the end. (Made on first use: the objects in it are not ready while this
          * class loads.)
          */
-        val WALK: List<VmsFocus> by lazy { listOf(Slot, Transport, Record, Voice) + drums + listOf(Grid, Tempo, Swing) + basses + listOf(Line, Lane) + mixes + listOf(Pads, Clips, Pump) }
+        val WALK: List<VmsFocus> by lazy { listOf(Slot, Transport, Record, Voice) + drums + listOf(Grid, Tempo, Swing) + basses + listOf(Line, Lane) + mixes + listOf(Pads, Clips, Pump, Space) }
     }
 }
 
@@ -267,7 +270,13 @@ class VmsInstrument(private val port: SynthPort) {
     /** Choosing another kit for the sampler. */
     val shelf = io.github.bogdanr.polyorama.core.sampler.KitShelf(sampler, port)
     private fun turnKit(atMs: Long) { beat.handOver(if (atMs < 0) port.nowMs() else atMs); sampler.turn(atMs) }
-    init { sampler.wanted = { songs?.let { s -> s.listing().mapNotNull { x -> s.text(x.place)?.let { KIT_IN_SONG.find(it)?.groupValues?.get(1) } }.toSet() } ?: emptySet() } }
+    private fun kitsOf(s: VmsSongs): Set<String> = s.texts().mapNotNull { KIT_IN_SONG.find(it)?.groupValues?.get(1) }.toSet()
+    init { sampler.wanted = { songs?.let { kitsOf(it) } ?: emptySet() } }
+    /** Forgets the kits and takes no song plays ([io.github.bogdanr.polyorama.core.sampler.SamplerStore.tidy]); without songs to ask, none. Files: not for the thread that plays. */
+    fun tidy(every: Boolean = false, keep: Set<String> = emptySet()): List<String> {
+        val st = sampler.store ?: return emptyList(); val s = songs ?: return emptyList()
+        return st.tidy(kitsOf(s) + keep + sampler.kit, every).also { if (it.isNotEmpty()) sampler.relist() }
+    }
     init { beat.atBar = { at -> if (sampler.recPad < 0) shelf.bar(at, ::turnKit) } }
     /** Machine [m]'s eight patterns. */
     fun slotsOf(m: VmsMachine): VmsSlots = when (m) { VmsMachine.DRUMS -> drums; VmsMachine.BASS -> bass; VmsMachine.SAMPLER -> beat }
@@ -431,7 +440,7 @@ class VmsInstrument(private val port: SynthPort) {
 
     /** Sets everything up on a freshly started engine. */
     fun init() {
-        bass.init(); drums.init(); sampler.init(); mixOut(always = true); deskPump = -1.0; deskOut(); watch()
+        bass.init(); drums.init(); sampler.init(); mixOut(always = true); deskPump = -1.0; deskOut(); spaceSent = ""; port.send(SamplerVoice.space(0.001f, clock.stepMs)); spaceOut(); watch()
         // A fresh engine's taps hold nothing from another bus. (And its clock may stand still for its first moments:
         // a hit struck then has the very time the taps were chosen at, and must not count as older than them.)
         watchFrom = 0
@@ -439,7 +448,7 @@ class VmsInstrument(private val port: SynthPort) {
 
     /** Everything a person made on [o] (settings, patterns, tempo, what is on show), for an instrument that takes its place. */
     fun adopt(o: VmsInstrument) {
-        bass.adopt(o.bass); drums.adopt(o.drums); clock.tempo(o.clock.bpm); clock.swing(o.clock.swing); clock.pump(o.clock.pump); clock.recording = o.clock.recording
+        bass.adopt(o.bass); drums.adopt(o.drums); clock.tempo(o.clock.bpm); clock.swing(o.clock.swing); clock.pump(o.clock.pump); space = o.space; clock.recording = o.clock.recording
         view = o.view; focus = o.focus; gridStep = o.gridStep; gridAccent = o.gridAccent; lineStep = o.lineStep; lineNote = o.lineNote; laneTarget = o.laneTarget
         slotCell = o.slotCell; padCell = o.padCell; only = o.only; pinned = o.pinned; wholeView = o.wholeView; wholeFocus = o.wholeFocus; sampler.adopt(o.sampler); beat.adopt(o.beat); clipStep = o.clipStep
         System.arraycopy(o.recent, 0, recent, 0, recent.size); placeIndex = o.placeIndex; placeCount = o.placeCount; role = o.role; roleBorn = o.roleBorn; sink = o.sink
@@ -453,7 +462,7 @@ class VmsInstrument(private val port: SynthPort) {
         // (a picture that is no machine's leaves the taps on the machine they watched)
         val m = shown.own ?: watched ?: VmsMachine.DRUMS
         watched = m
-        port.tapsSelect(when (m) { VmsMachine.DRUMS -> DrumVoice.FOCUS_BUS; VmsMachine.BASS -> BassVoice.BUS; VmsMachine.SAMPLER -> io.github.bogdanr.polyorama.core.sampler.SamplerVoice.BUS })
+        port.tapsSelect(when (m) { VmsMachine.DRUMS -> DrumVoice.FOCUS_BUS; VmsMachine.BASS -> BassVoice.BUS; VmsMachine.SAMPLER -> SamplerVoice.BUS })
         watchFrom = port.nowMs() * rate / 1000 + 2 * 128        // from the block after the next one on, to be sure
     }
 
@@ -886,8 +895,9 @@ class VmsInstrument(private val port: SynthPort) {
     /** The bar being heard now, counted since Play; -1 while stopped. */
     fun heardBar(): Long { val pos = clock.position(port.heardMs()); return if (pos < 0) -1 else pos.toLong() / DrumPattern.STEPS }
 
-    /** How long ago drum voice [v] was last heard struck, ms (negative: it is still on its way; huge: never). */
-    fun hitAgo(v: DrumVoice): Long = port.heardMs() - drums.lastHitAt(v)
+    /** When drum voice [v] was last heard struck (engine ms; far in the past: never), and how long ago that is. What is still on its way does not count. */
+    fun hitAt(v: DrumVoice): Long = drums.heardHitAt(v, port.heardMs())
+    fun hitAgo(v: DrumVoice): Long { val now = port.heardMs(); return now - drums.heardHitAt(v, now) }
 
     // ---- slots, swing, undo (SMC-PAD plan PD3) -----------------------------------------------------
 
@@ -995,6 +1005,7 @@ class VmsInstrument(private val port: SynthPort) {
         o.writeShort(clock.bpm.toInt()); o.writeByte(Math.round(clock.swing * 100).toInt()); o.writeByte(Math.round(clock.pump * 100).toInt())
         drums.snapshot(o); bass.snapshot(o); beat.snapshot(o)
         for (m in volumes.indices) { o.writeFloat(volumes[m].toFloat()); o.writeFloat(wheres[m].toFloat()); o.writeFloat(widths[m].toFloat()) }
+        o.writeByte(Math.round(space * 100).toInt())
         o.flush()
         return bytes.toByteArray()
     }
@@ -1014,6 +1025,7 @@ class VmsInstrument(private val port: SynthPort) {
             // (the volume knob stands in one place: a machine that is turned down again is not pushed)
             if (volumes[m] < 1.0) pushes[m] = 0.0
         }
+        space(i.readUnsignedByte() / 100.0)
         mixOut(atMs = atMs)
         settleLane()
     }
@@ -1057,6 +1069,7 @@ class VmsInstrument(private val port: SynthPort) {
         VmsFocus.Transport, VmsFocus.Record, VmsFocus.Slot -> null
         VmsFocus.Voice, is VmsFocus.Drum -> VmsView.VOICE
         VmsFocus.Grid, VmsFocus.Tempo, VmsFocus.Swing, VmsFocus.Pump -> VmsView.PATTERN
+        VmsFocus.Space -> VmsView.CLIPS
         is VmsFocus.Bass -> VmsView.values()[VmsView.SOURCE.ordinal + f.param.ordinal / 4]
         VmsFocus.Line, VmsFocus.Lane -> VmsView.LINE
         is VmsFocus.Mix -> VmsView.MIX
@@ -1076,6 +1089,7 @@ class VmsInstrument(private val port: SynthPort) {
         VmsFocus.Tempo, VmsFocus.Transport, VmsFocus.Record -> clock.tempoNorm
         VmsFocus.Swing -> clock.swingNorm
         VmsFocus.Pump -> clock.pump
+        VmsFocus.Space -> space
         VmsFocus.Slot -> slotCell / (SLOT_CELLS - 1.0)
         VmsFocus.Voice -> drums.voice.ordinal / (DrumEngine.VOICES.size - 1.0)
         VmsFocus.Grid -> gridStep.coerceAtLeast(0) / (DrumPattern.STEPS - 1.0)
@@ -1103,6 +1117,7 @@ class VmsInstrument(private val port: SynthPort) {
             VmsFocus.Tempo, VmsFocus.Transport, VmsFocus.Record -> clock.tempo(clock.tempoOf(norm))
             VmsFocus.Swing -> clock.swing(clock.swingOf(norm))
             VmsFocus.Pump -> clock.pump(norm)
+            VmsFocus.Space -> space(norm)
             VmsFocus.Slot -> slotCell = Math.round(norm.coerceIn(0.0, 1.0) * (SLOT_CELLS - 1)).toInt()
             VmsFocus.Voice -> doVoice(DrumEngine.VOICES[Math.round(norm.coerceIn(0.0, 1.0) * (DrumEngine.VOICES.size - 1)).toInt()], false)
             VmsFocus.Grid -> gridStep = Math.round(norm.coerceIn(-1.0 / (DrumPattern.STEPS - 1), 1.0) * (DrumPattern.STEPS - 1)).toInt()
@@ -1155,6 +1170,7 @@ class VmsInstrument(private val port: SynthPort) {
         VmsFocus.Tempo, VmsFocus.Transport, VmsFocus.Record -> "${clock.bpm.toInt()}"
         VmsFocus.Swing -> clock.swingText
         VmsFocus.Pump -> clock.pumpText
+        VmsFocus.Space -> "${Math.round(space * 100)} %"
         VmsFocus.Slot -> "${slotCell % DrumEngine.SLOTS + 1}"
         VmsFocus.Pads -> sampler.pads[padCell].name.ifEmpty { "${padCell + 1}" }
         VmsFocus.Clips -> "${clipStep + 1}"
@@ -1248,6 +1264,13 @@ class VmsInstrument(private val port: SynthPort) {
         deskPump = p; deskBpm = bpm
         port.send(String.format(java.util.Locale.ROOT, "#desk %.2f %d %.2f", p, Math.round(minOf(3.6 * clock.stepMs, 460.0)), GLUE))
     }
+
+    /** How much of the sampler goes into a room and an echo in the beat's time, 0 = none of it, in whole percents. The sounds themselves are dry. */
+    @Volatile var space = 0.0
+        private set
+    private var spaceSent = ""
+    private fun space(value: Double) { space = Math.rint(value.coerceIn(0.0, 1.0) * 100) / 100 }
+    private fun spaceOut() { val w = SamplerVoice.space(space.toFloat(), clock.stepMs); if (w != spaceSent) { spaceSent = w; port.send(w) } }
 
     // ---- songs (pad layout plan VP3) ---------------------------------------------------------------
 
@@ -1786,7 +1809,7 @@ class VmsInstrument(private val port: SynthPort) {
         settling?.let { settling = null; songSettle(it) }
         bass.pump()
         beat.pump()
-        deskOut()
+        deskOut(); spaceOut()
         // what a device that was heard before this one left queued: this one gets it ready, or lets it be
         val queued = songQueued
         if (queued >= 0 && turning == null && songs != null && heard()) { doSongLoad(queued, 0); if (turning == null && songQueued == queued) songUnqueue() }
@@ -1808,11 +1831,11 @@ class VmsInstrument(private val port: SynthPort) {
     }
 
     /** The instrument leaves the engine, which may go on for something else: its buses are the engine's own again. */
-    fun leave() { silence(); busesSent = ""; deskPump = -1.0; port.send("#desk 0 300 0"); port.send(busVolumes(1.0, 1.0, 1.0)) }
+    fun leave() { silence(); busesSent = ""; deskPump = -1.0; spaceSent = ""; port.send("#desk 0 300 0"); port.send(SamplerVoice.space(0f, clock.stepMs)); port.send(busVolumes(1.0, 1.0, 1.0)) }
 
     /** The message that sets the volumes of the instrument's buses: the drums' two (the kit's, and the looked-at voice's) at [drums], the bass's at [bass], the sampler's at [sampler]. */
     private fun busVolumes(drums: Double, bass: Double, sampler: Double) =
-        "y${DrumVoice.BUS}V${volumeText(drums)}Zy${BassVoice.BUS}V${volumeText(bass)}Zy${DrumVoice.FOCUS_BUS}V${volumeText(drums)}Zy${io.github.bogdanr.polyorama.core.sampler.SamplerVoice.BUS}V${volumeText(sampler)}Z"
+        "y${DrumVoice.BUS}V${volumeText(drums)}Zy${BassVoice.BUS}V${volumeText(bass)}Zy${DrumVoice.FOCUS_BUS}V${volumeText(drums)}Zy${SamplerVoice.BUS}V${volumeText(sampler)}Z"
 
     /** Everything stops sounding; the beat stops. */
     fun silence() { clock.stop(); bass.silence(); drums.silence(); beat.silence(); sampler.silence(); synchronized(held) { held.clear() }; auditionUntil = 0 }
@@ -1846,7 +1869,7 @@ class VmsInstrument(private val port: SynthPort) {
                 var i = VmsFocus.WALK.indexOf(f) + d
                 val targets = laneTargets()
                 if (i in VmsFocus.WALK.indices && VmsFocus.WALK[i] == VmsFocus.Lane && targets.isEmpty()) i += d      // no movement, nothing to clear: no such place
-                if (i !in VmsFocus.WALK.indices || VmsFocus.WALK[i] == VmsFocus.Pump) return          // (the pump is a pad's knob: no picture has it)
+                if (i !in VmsFocus.WALK.indices || VmsFocus.WALK[i] == VmsFocus.Pump) return          // (the pump and what comes after it are a pad's knobs: no picture has them)
                 val to = VmsFocus.WALK[i]
                 if (!inside(viewOf(to))) return
                 if (to == VmsFocus.Clips) clipStep = if (d > 0) 0 else DrumPattern.STEPS - 1
@@ -1867,6 +1890,7 @@ class VmsInstrument(private val port: SynthPort) {
                     VmsFocus.Transport, VmsFocus.Record, VmsFocus.Tempo, VmsFocus.Slot -> clock.tempo(clock.bpm + up * if (repeat > 6) 5 else 1)
                     VmsFocus.Swing -> clock.swing(clock.swing + up * if (repeat > 6) 0.02 else 0.01)
                     VmsFocus.Pump -> clock.pump(clock.pump + up * if (repeat > 6) 0.05 else 0.01)
+                    VmsFocus.Space -> space(space + up * if (repeat > 6) 0.05 else 0.01)
                     VmsFocus.Voice, VmsFocus.Grid -> {
                         // voices are listed downwards, as the grid's rows are; under the last one, in the grid, the accents
                         val last = DrumEngine.VOICES.size - 1
@@ -1907,7 +1931,7 @@ class VmsInstrument(private val port: SynthPort) {
                 }
             }
             Key.OK -> when (f) {
-                VmsFocus.Transport, VmsFocus.Tempo, VmsFocus.Swing, VmsFocus.Pump -> if (repeat == 0) doPlay(!clock.playing)
+                VmsFocus.Transport, VmsFocus.Tempo, VmsFocus.Swing, VmsFocus.Pump, VmsFocus.Space -> if (repeat == 0) doPlay(!clock.playing)
                 // a slot: picked (an empty one carries on from the pattern playing); held, it is emptied instead
                 VmsFocus.Slot -> {
                     val m = VmsMachine.values()[slotCell / DrumEngine.SLOTS]
@@ -2026,6 +2050,8 @@ class VmsInstrument(private val port: SynthPort) {
         if (spare >= 0) { o.writeByte(SHAPES_A_STATE); repeat(SHAPES_A_STATE) { val k = Math.floorMod(shapeTurn++, SAMPLER_PADS); o.writeByte(k); sampler.saveShape(o, k) }; sampler.saveDeck(o); shelf.saveNames(o) } else { o.writeByte(0); o.writeByte(0); o.writeShort(0); o.writeByte(0) }
         // The slots that do not play travel one at a time ([spare]), so a device that joins late, or missed a copy, has them all within a few states.
         if (spare in 0 until DrumEngine.SLOTS) { o.writeByte(spare + 1); o.write(drums.slots[spare].bytes()); bass.slots[spare].save(o); beat.slots[spare].save(o) } else o.writeByte(0)
+        // (last, and missing from a device of an older build: that one is followed all the same)
+        o.writeByte(Math.round(space * 100).toInt())
     }
 
     /**
@@ -2075,6 +2101,7 @@ class VmsInstrument(private val port: SynthPort) {
             if (spare != bass.slot) bass.slots[spare].restore(i) else BassPattern().restore(i)
             (if (spare != beat.slot) beat.slots[spare] else SamplePattern()).restore(i)
         }
+        if (i.available() > 0) space(i.readUnsignedByte() / 100.0)
         // (whatever this device had waiting for its own bar line while it was the one heard is the other device's business now)
         turning = null; drums.atBar = null
         if (another) {

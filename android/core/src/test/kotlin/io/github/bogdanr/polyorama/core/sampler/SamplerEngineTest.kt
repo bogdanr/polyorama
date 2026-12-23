@@ -178,6 +178,19 @@ class SamplerEngineTest {
         s.dropKit("home"); assertTrue("home" in s.kits())
     }
 
+    /** Copies of a locked kit that no song plays go, and the takes no kit has any more, a day later; nothing a hand made does. */
+    @Test fun whatNobodyPlaysGoes() {
+        val s = SamplerStore(dir()); val e = SamplerEngine(Port()); e.open(s); e.init()
+        val kick = s.put(kick(), 1, rate); val beep = s.put(tone(0.2, 900.0), 1, rate); val lost = s.put(tone(0.1, 500.0), 1, rate)
+        for (k in listOf("electro-a", "electro-a-2", "electro-a-3", "mine-2")) { e.openKit(k); e.put(0, if (k == "electro-a-2") beep else kick, k); assertTrue(e.settle()) }
+        s.lock("electro-a", true); e.openKit("electro-a"); assertTrue(e.settle())
+        val later = System.currentTimeMillis() + 2 * 86_400_000L
+        assertEquals(listOf("electro-a-2"), s.tidy(setOf("electro-a-3")))
+        assertNotNull(s.file(beep), "not a day old: it may be on its way to a pad"); s.tidy(setOf("electro-a-3"), now = later)
+        assertNotNull(s.file(kick)); assertNull(s.file(beep)); assertNull(s.file(lost))
+        assertEquals(listOf("electro-a-3", "mine-2"), s.tidy(emptySet(), every = true)); assertEquals(listOf("home", "electro-a"), s.kits())
+    }
+
     @Test fun aCreatureWakesSingsAndNodsOff() {
         val port = Port(); val e = SamplerEngine(port); val s = SamplerStore(dir())
         e.open(s); e.init(); e.put(0, s.put(tone(1.0, 300.0), 1, rate)); assertTrue(e.settle())

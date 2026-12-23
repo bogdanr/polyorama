@@ -198,10 +198,10 @@ class VmsMixTest {
         val handles = VmsView.MIX.handles
         assertEquals(listOf("Drums volume", "Drums where", "Drums how wide", "Bass volume", "Bass where", "Bass how wide", "Sampler volume", "Sampler where", "Sampler how wide"), handles.map { it.second })
         // (after them, since the sampler: its pads and its pattern)
-        assertEquals(VmsFocus.WALK.dropLast(3).takeLast(9), handles.map { it.first })
-        assertEquals(listOf(VmsFocus.Pads, VmsFocus.Clips, VmsFocus.Pump), VmsFocus.WALK.takeLast(3))
+        assertEquals(VmsFocus.WALK.dropLast(4).takeLast(9), handles.map { it.first })
+        assertEquals(listOf(VmsFocus.Pads, VmsFocus.Clips, VmsFocus.Pump, VmsFocus.Space), VmsFocus.WALK.takeLast(4))
         assertSame(VmsFocus.mix(bass, MixParam.WHERE), handles[4].first, "one object per handle")
-        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 13], "after everything that was there")
+        assertEquals(VmsFocus.Lane, VmsFocus.WALK[VmsFocus.WALK.size - 14], "after everything that was there")
         assertTrue(VmsView.SONGS.handles.isEmpty())
 
         val port = Fake()

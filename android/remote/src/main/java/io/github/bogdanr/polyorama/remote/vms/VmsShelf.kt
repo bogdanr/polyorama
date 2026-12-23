@@ -142,9 +142,9 @@ class VmsShelf(ctx: Context) {
     /**
      * Copies from the walls what the phone does not have or has older, on a thread of its own; [playing]: the phone's
      * own song that is open, which is not changed under the hand; when the walls binned it for one of the same name, that one's
-     * place is told to [instead]. [changed] is told after each song or kit that came.
+     * place is told to [instead]. [tidy] forgets the kits no song here plays, and says which. [changed] is told after each song or kit that came.
      */
-    fun pull(at: String?, playing: () -> Int, instead: (Int) -> Unit, changed: () -> Unit) {
+    fun pull(at: String?, playing: () -> Int, instead: (Int) -> Unit, tidy: () -> List<String>, changed: () -> Unit) {
         val s = songs ?: return
         if (!pulling.compareAndSet(false, true)) return
         Thread({
@@ -191,6 +191,8 @@ class VmsShelf(ctx: Context) {
                     if (s.take(VmsSongs.Song(id, place, e.optString("name"), e.optInt("colour"), e.optBoolean("locked"), modified, e.optInt("tempo", 120)), own(text))) changed()
                 }
                 gone(true)
+                // (a kit came with a song: when the last song that plays it has gone, so does the kit)
+                if (lists.isNotEmpty() && tidy().isNotEmpty()) changed()
             } catch (e: Exception) { android.util.Log.w("vms", "from the walls: ${e.message}") } finally { pulling.set(false) }
         }, "vms-pull").apply { isDaemon = true; start() }
     }
@@ -216,5 +218,5 @@ class VmsShelf(ctx: Context) {
         return true
     }
 
-    private companion object { const val WALLS = "walls" }
+    companion object { const val WALLS = "walls" }
 }

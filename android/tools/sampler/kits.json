@@ -19,103 +19,8 @@
    "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
    "base": "https://freesound.org/s/",
    "sounds": {
-    "155861": [
-     "Alright 1",
-     "unfa",
-     "flac"
-    ],
-    "155864": [
-     "Ah Yeah 1",
-     "unfa",
-     "flac"
-    ],
-    "155883": [
-     "Hah 1",
-     "unfa",
-     "flac"
-    ],
-    "155887": [
-     "Yeah 1",
-     "unfa",
-     "flac"
-    ],
-    "155888": [
-     "Okay 2",
-     "unfa",
-     "flac"
-    ],
-    "155889": [
-     "Okay 1",
-     "unfa",
-     "flac"
-    ],
-    "155890": [
-     "Oh Yeah 1",
-     "unfa",
-     "flac"
-    ],
-    "155891": [
-     "Yeah 3",
-     "unfa",
-     "flac"
-    ],
-    "155892": [
-     "Yeah 2",
-     "unfa",
-     "flac"
-    ],
-    "155894": [
-     "Yeah 4",
-     "unfa",
-     "flac"
-    ],
-    "188488": [
-     "Scream: let's go!",
-     "unfa",
-     "flac"
-    ],
-    "188489": [
-     "Scream: come on!",
-     "unfa",
-     "flac"
-    ],
-    "188490": [
-     "Scream: allright!",
-     "unfa",
-     "flac"
-    ],
-    "213232": [
-     "Huh-haaa! (dry)",
-     "unfa",
-     "flac"
-    ],
-    "572602": [
-     "VOXBrt01.wav",
-     "melisandepope",
-     "wav"
-    ],
     "572603": [
      "VOXWoo01.wav",
-     "melisandepope",
-     "wav"
-    ],
-    "572604": [
-     "VOXWhat02.wav",
-     "melisandepope",
-     "wav"
-    ],
-    "572605": [
-     "VOXWah01.wav",
-     "melisandepope",
-     "wav"
-    ],
-    "572606": [
-     "Haha01.wav",
-     "melisandepope",
-     "wav"
-    ],
-    "572607": [
-     "VOXYeah01.wav",
      "melisandepope",
      "wav"
     ],
@@ -124,28 +29,8 @@
      "melisandepope",
      "wav"
     ],
-    "580321": [
-     "WHAT?!",
-     "unfa",
-     "flac"
-    ],
     "639864": [
      "Female Voc txt_ Hey 2.wav",
-     "owstu",
-     "wav"
-    ],
-    "534719": [
-     "my life.wav",
-     "owstu",
-     "wav"
-    ],
-    "639860": [
-     "Female Voc txt _Oh No.wav",
-     "owstu",
-     "wav"
-    ],
-    "508325": [
-     "Female Vocal SIngle Note A (x).wav",
      "owstu",
      "wav"
     ],
@@ -164,49 +49,19 @@
      "f-r-a-g-i-l-e",
      "mp3"
     ],
-    "476663": [
-     "Vocal Chops, Female, with Harmony",
-     "f-r-a-g-i-l-e",
-     "m4a"
-    ],
-    "369929": [
-     "JD Trance Request",
-     "honest_cactus",
-     "wav"
-    ],
     "444077": [
      "Female Edited Vocal Chops.m4a",
      "f-r-a-g-i-l-e",
      "m4a"
-    ],
-    "684829": [
-     "Take Me Away_Vocal_1",
-     "vocalwarehouse",
-     "wav"
-    ],
-    "685129": [
-     "Take Me Away_Vocal_3",
-     "vocalwarehouse",
-     "wav"
     ],
     "816250": [
      "Soulful Woman Vocal Melody",
      "CVLTIV8R",
      "wav"
     ],
-    "505438": [
-     "feminine voice singing random melody",
-     "buggly",
-     "m4a"
-    ],
     "698351": [
      "COME ON EVERYBODY.wav",
      "vocalwarehouse",
-     "wav"
-    ],
-    "448705": [
-     "hey hey hey yeah.wav",
-     "ellenmentor",
      "wav"
     ],
     "332129": [
@@ -219,11 +74,6 @@
      "pyro13djt",
      "wav"
     ],
-    "687233": [
-     "feminine voice saying \"it's like an addiction\" various ways",
-     "buggly",
-     "m4a"
-    ],
     "557483": [
      "relax2.wav",
      "monosfera",
@@ -233,93 +83,51 @@
      "RelaxbabyDEEPSLEEP Request",
      "honest_cactus",
      "wav"
+    ],
+    "132685": [
+     "lets go.wav",
+     "ashjenx",
+     "wav"
+    ],
+    "241581": [
+     "let's go!.wav",
+     "Reitanna",
+     "wav"
+    ],
+    "242640": [
+     "yesss!.wav",
+     "Reitanna",
+     "wav"
+    ],
+    "419161": [
+     "ooh-aha.wav",
+     "ellenmentor",
+     "wav"
+    ],
+    "537090": [
+     "love vocal.wav",
+     "oceaans",
+     "wav"
+    ],
+    "645479": [
+     "Metaphor female vocal",
+     "deleted_user_12449013",
+     "wav"
+    ],
+    "687234": [
+     "saying \"i love you\" diff ways",
+     "buggly",
+     "m4a"
+    ],
+    "696770": [
+     "Yes I've Been Bad Will You Please Forgive Me.mp3",
+     "beautifuldaymonster1968",
+     "mp3"
     ]
    }
   }
  },
  "kits": {
-  "real-a": [
-   [
-    "vcsl",
-    "Cajon_hit1_fff_rr1",
-    "cajon low"
-   ],
-   [
-    "vcsl",
-    "HDrumL_Hit_v3_rr1_Sum",
-    "frame drum"
-   ],
-   [
-    "vcsl",
-    "Conga_HitN_v3_rr1_Sum",
-    "conga"
-   ],
-   [
-    "vcsl",
-    "Quinto_HitFM1_v2_rr1_Sum",
-    "quinto"
-   ],
-   [
-    "vcsl",
-    "Darbuka_1_hit_vl2_rr1",
-    "darbuka dum"
-   ],
-   [
-    "vcsl",
-    "Darbuka_3_hit_vl2_rr1",
-    "darbuka tek"
-   ],
-   [
-    "vcsl",
-    "BongoH_Hit1_v3_rr1_Mid",
-    "bongo"
-   ],
-   [
-    "vcsl",
-    "/Claps/Clap_rr1",
-    "claps"
-   ],
-   [
-    "vcsl",
-    "Mid_ShakerDouble_Down_rr1",
-    "shaker down"
-   ],
-   [
-    "vcsl",
-    "Mid_ShakerDouble_Up_rr1",
-    "shaker up"
-   ],
-   [
-    "vcsl",
-    "Tamb1_Hit_v2_rr1_Mid",
-    "tambourine"
-   ],
-   [
-    "vcsl",
-    "Claves1_Hit_v3_rr1_Mid",
-    "claves"
-   ],
-   [
-    "vcsl",
-    "MBira3_pluck_Main_A#3_",
-    "kalimba A#3"
-   ],
-   [
-    "vcsl",
-    "MBira3_pluck_Main_C#4_",
-    "kalimba C#4"
-   ],
-   [
-    "vcsl",
-    "MBira3_pluck_Main_D#4_k20",
-    "kalimba D#4"
-   ],
-   [
-    "vcsl",
-    "MBira3_pluck_Main_C#5_",
-    "kalimba C#5"
-   ]
-  ],
   "electro-a": [
    [
     "sonicpi",
@@ -400,170 +208,6 @@
     "sonicpi",
     "perc_impact1",
     "impact"
-   ]
-  ],
-  "electro-b": [
-   [
-    "sonicpi",
-    "bd_fat",
-    "kick fat"
-   ],
-   [
-    "sonicpi",
-    "bd_klub",
-    "kick klub"
-   ],
-   [
-    "sonicpi",
-    "bd_zum",
-    "kick zum"
-   ],
-   [
-    "sonicpi",
-    "bass_thick_c",
-    "bass thick C"
-   ],
-   [
-    "sonicpi",
-    "sn_zome",
-    "snare zome"
-   ],
-   [
-    "sonicpi",
-    "elec_snare",
-    "snare elec"
-   ],
-   [
-    "sonicpi",
-    "perc_snap2",
-    "snap 2"
-   ],
-   [
-    "sonicpi",
-    "elec_bell",
-    "bell"
-   ],
-   [
-    "sonicpi",
-    "hat_cab",
-    "hat cab"
-   ],
-   [
-    "sonicpi",
-    "drum_cymbal_pedal",
-    "hat pedal"
-   ],
-   [
-    "sonicpi",
-    "hat_raw",
-    "hat raw"
-   ],
-   [
-    "sonicpi",
-    "hat_snap",
-    "hat snap"
-   ],
-   [
-    "sonicpi",
-    "bass_trance_c",
-    "bass trance C"
-   ],
-   [
-    "sonicpi",
-    "bass_woodsy_c",
-    "bass woodsy C"
-   ],
-   [
-    "sonicpi",
-    "elec_twang",
-    "twang"
-   ],
-   [
-    "sonicpi",
-    "vinyl_scratch",
-    "scratch"
-   ]
-  ],
-  "voices-a": [
-   [
-    "freesound",
-    "155887",
-    "yeah"
-   ],
-   [
-    "freesound",
-    "155892",
-    "yeah 2"
-   ],
-   [
-    "freesound",
-    "155883",
-    "hah"
-   ],
-   [
-    "freesound",
-    "580321",
-    "what"
-   ],
-   [
-    "freesound",
-    "155889",
-    "okay"
-   ],
-   [
-    "freesound",
-    "155861",
-    "alright"
-   ],
-   [
-    "freesound",
-    "155890",
-    "oh yeah"
-   ],
-   [
-    "freesound",
-    "155864",
-    "ah yeah"
-   ],
-   [
-    "freesound",
-    "639864",
-    "hey (sung)"
-   ],
-   [
-    "freesound",
-    "534719",
-    "my life (sung)"
-   ],
-   [
-    "freesound",
-    "639860",
-    "oh no (sung)"
-   ],
-   [
-    "freesound",
-    "508325",
-    "ah, note A (sung)"
-   ],
-   [
-    "freesound",
-    "188488",
-    "let's go"
-   ],
-   [
-    "freesound",
-    "188489",
-    "come on"
-   ],
-   [
-    "freesound",
-    "572603",
-    "woo"
-   ],
-   [
-    "freesound",
-    "572606",
-    "haha"
    ]
   ]
  }

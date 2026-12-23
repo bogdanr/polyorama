@@ -29,6 +29,7 @@ object SamplerVoice {
     const val TUNE = "i%dv0f%.2f,0Z"
     const val PAN = "i%dv0Q%.2fZ"
     const val BUS_LEVEL = "y%dV%.3fZ"
+    const val SPACE = "y%dM%.3f,%.1f,1000,%.2f,0.55Zy%dh%.3f,0.80,0.45,3000Z"
 
     // The engine's parser stops at an exponent and knows only a point: never the phone's own number format.
     private fun f(format: String, vararg a: Any) = String.format(Locale.ROOT, format, *a)
@@ -46,5 +47,7 @@ object SamplerVoice {
     fun tune(pad: Int, semitones: Float) = f(TUNE, PAD0 + pad, 440.0 * 2.0.pow(semitones.coerceIn(-36f, 36f) / 12.0))
     /** 0 left .. 1 right. */
     fun pan(pad: Int, pan: Float) = f(PAN, PAD0 + pad, pan.coerceIn(0f, 1f))
+    /** The room and the echo behind the pads, [much] 0 (none) .. 1, heard from its first quarter on; the echo comes back after three of the beat's steps, [stepMs] each. */
+    fun space(much: Float, stepMs: Double): String { val m = Math.pow(much.coerceIn(0f, 1f).toDouble(), 0.6).toFloat(); return f(SPACE, BUS, m * 0.55f, minOf(3 * stepMs, 990.0), 0.25f + 0.3f * m, BUS, m * 0.6f) }
     fun busLevel(level: Float) = f(BUS_LEVEL, BUS, level.coerceIn(0f, 16f))
 }

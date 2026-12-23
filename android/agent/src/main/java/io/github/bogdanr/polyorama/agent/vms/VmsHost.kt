@@ -271,6 +271,7 @@ object VmsHost : VmsFeed {
     /** True while this wall draws the instrument's picture (a frame in the last second and a half): its pad HUD is on show. */
     val drawing: Boolean get() = running && SystemClock.elapsedRealtime() - lastFrame < 1500
 
+    private var tidied = false
     private fun start() = synchronized(lock) {
         if (running) return@synchronized
         Synth.acquire(Synth.Config(defaultSynths = false))
@@ -279,6 +280,7 @@ object VmsHost : VmsFeed {
         vms = VmsInstrument(port).also { it.adopt(old); it.init(); if (!loaded) { loaded = true; openSongs(it) } }
         // (the sampler's kit: read once, then carried from instrument to instrument; a fresh engine gets its samples in init)
         ctx?.let { c -> try { val s = SamplerHost.open(c); if (vms.sampler.store == null) vms.sampler.open(s) } catch (t: Throwable) { android.util.Log.e("vms", "sampler", t) } }
+        if (!tidied) { tidied = true; val v = vms; Thread({ try { val gone = v.tidy(); if (gone.isNotEmpty()) io.github.bogdanr.polyorama.agent.AgentLog.add("vms: kits no song plays went: ${gone.joinToString(", ")}") } catch (t: Throwable) { android.util.Log.e("vms", "tidy", t) } }, "vms-tidy").apply { isDaemon = true; start() } }
         connect()
         VmsSongsHost.started()
         running = true

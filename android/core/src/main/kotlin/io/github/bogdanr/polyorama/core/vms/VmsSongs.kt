@@ -164,6 +164,8 @@ class VmsSongs(
     // ---- songs -----------------------------------------------------------------------------------------
 
     /** The file of the song at [place] as it is: the session, and the song's own keys. Null when there is none. */
+    /** Every song's file, those in the bin too. */
+    @Synchronized fun texts(): List<String> = (listing().map { it.id } + bin.map { it.id }).mapNotNull { store.read(file(it)) }
     @Synchronized fun text(place: Int): String? = at(place)?.let { store.read(file(it.id)) }
 
     /** A song as a file to take away (a backup, a friend's): the same text. [import] takes it back. */
