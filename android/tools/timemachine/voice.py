@@ -2,7 +2,7 @@
 """The time machine's narrator, recorded on the host with Google's Gemini TTS (plan time-machine v2, V1).
 
     python3 -I voice.py design NAME GENDER "DESCRIPTION"      a new voice; prints its id, keeps its sample
-    python3 -I voice.py say VOICE LINES.json OUT_DIR [--only ID ...] [--takes N] [--jobs N] [--new]
+    python3 -I voice.py say VOICE LINES.json OUT_DIR [--only ID ...] [--takes N]
     python3 -I voice.py check LINES.json OUT_DIR              a model writes down what it hears, next to the text
     python3 -I voice.py delete VOICE_ID
 
@@ -11,12 +11,10 @@ The key is the snow globe's (GEMINI_API_KEY in the owner's Fono secrets), sent o
 """
 import argparse
 import base64
-import concurrent.futures
 import importlib.util
 import json
 import os
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("imagegen", os.path.join(HERE, "..", "snowglobe", "imagegen.py"))
@@ -50,7 +48,6 @@ def main():
     d = sub.add_parser("design"); d.add_argument("name"); d.add_argument("gender"); d.add_argument("about"); d.add_argument("--sample")
     s = sub.add_parser("say"); s.add_argument("voice"); s.add_argument("lines"); s.add_argument("out")
     s.add_argument("--only", nargs="*"); s.add_argument("--takes", type=int, default=1)
-    s.add_argument("--jobs", type=int, default=1); s.add_argument("--new", action="store_true", help="only what is not there yet")
     c = sub.add_parser("check"); c.add_argument("lines"); c.add_argument("out")
     x = sub.add_parser("delete"); x.add_argument("voice")
     a = ap.parse_args()
@@ -63,26 +60,13 @@ def main():
         print(r.get("id") or r.get("name") or json.dumps({k: v for k, v in r.items() if k != "sample_audio"})[:400])
     elif a.cmd == "say":
         os.makedirs(a.out, exist_ok=True)
-        todo = [(l, os.path.join(a.out, l["id"] + (f".take{t + 1}" if a.takes > 1 else "") + ".wav"))
-                for l in json.load(open(a.lines)) if not a.only or l["id"] in a.only for t in range(a.takes)]
-
-        def one(job):
-            l, f = job
-            if a.new and os.path.exists(f):
-                return
-            for left in (4, 3, 2, 1, 0):
-                try:
-                    b = say(a.voice, l["text"], l.get("style", ""))
-                    break
-                except (SystemExit, OSError) as e:      # busy, or a reply without sound: again, a little later
-                    if not left:
-                        print("FAILED", f, str(e)[:200], flush=True)
-                        return
-                    time.sleep(8 * (5 - left))
-            open(f, "wb").write(b)
-            print(f, flush=True)
-        with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-            list(ex.map(one, todo))
+        for l in json.load(open(a.lines)):
+            if a.only and l["id"] not in a.only:
+                continue
+            for t in range(a.takes):
+                f = os.path.join(a.out, l["id"] + (f".take{t + 1}" if a.takes > 1 else "") + ".wav")
+                open(f, "wb").write(say(a.voice, l["text"], l.get("style", "")))
+                print(f)
     elif a.cmd == "check":
         for l in json.load(open(a.lines)):
             for f in sorted(n for n in os.listdir(a.out) if n.startswith(l["id"] + ".") and n.endswith(".wav")):

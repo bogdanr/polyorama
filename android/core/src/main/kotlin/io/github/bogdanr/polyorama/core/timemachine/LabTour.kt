@@ -213,7 +213,7 @@ object LabTour {
             for (step in 0 until STEPS) {
                 val at = t0 + INTRO_S + step * STEP_S
                 if (at > toS || at + SHOWN_S <= fromS) continue
-                out += TimeMachineFacts.Shown(lesson(station, step), at, SHOWN_S, k, station * STEPS + step, station, id = TimeMachineFacts.POOL.getValue(TimeMachine.Era.LAB)[station * STEPS + step].first)
+                out += TimeMachineFacts.Shown(lesson(station, step), at, SHOWN_S, k, station * STEPS + step, station)
             }
             k++
         }

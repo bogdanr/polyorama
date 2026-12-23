@@ -8,14 +8,13 @@ import kotlin.math.floor
  * învețe ceva ... minim 10 chestii [pe eră], dar nu ca un puhoi de informație: relaxat și aleator
  * ... potrivit pentru copiii de 10-11 ani, ca să nu se sperie și să vrea să învețe").
  *
- * Some twenty true things per world, short enough to read from across the room in two or three lines, said by the narrator
- * and shown on the wall ahead, and among them a few questions to dream about, only said ([WONDERS]). One comes about every
- * minute (a slot of [SLOT_S], somewhere in its first part), what was told longest ago last ([Told]). Never while the world's
- * own mystery goes on. Recorded as `<era>NN` in their order here (`tools/timemachine/lines/lessons-*.json`): new ones go last.
+ * Twelve true things per world, short enough to read from across the room in two or three lines,
+ * said by the narrator and shown on the wall ahead. One comes about every minute (a slot of
+ * [SLOT_S], somewhere in its first part), in an order shuffled anew for every round, so a visit is
+ * never the same twice; all f(seed, trip, time) like the rest of the scene.
  */
 object TimeMachineFacts {
-    /** [card] = its words are shown too. */
-    class Fact(val ro: String, val en: String, val card: Boolean = true) {
+    class Fact(val ro: String, val en: String) {
         fun text(lang: String) = if (lang == "ro") ro else en
     }
 
@@ -47,22 +46,6 @@ object TimeMachineFacts {
                 "In the time of the dinosaurs the Earth was warmer than today, with no ice at the poles."),
             f("Dinozaurii au trăit pe Pământ peste 160 de milioane de ani. Oamenii sunt aici abia de 300.000 de ani.",
                 "Dinosaurs lived on Earth for over 160 million years. People have been here for only 300,000."),
-            f("Între stegozaur și tiranozaur au trecut mai mulți ani decât între tiranozaur și noi.",
-                "More years passed between the Stegosaurus and the T. rex than between the T. rex and us."),
-            f("Nimeni nu știe cum suna un dinozaur. Poate că nu răgea, ci scotea un huruit adânc, pe care îl simțeai în piept.",
-                "No one knows what a dinosaur sounded like. Perhaps it did not roar, but made a deep rumble you could feel in your chest."),
-            f("Velociraptorul adevărat era cât un curcan și avea pene.",
-                "The real Velociraptor was the size of a turkey, and it had feathers."),
-            f("Unii dinozauri își cloceau ouăle, ca păsările. S-au găsit fosile chiar pe cuib.",
-                "Some dinosaurs sat on their eggs, like birds. Fossils have been found still on the nest."),
-            f("Un asteroid lat de zece kilometri a pus capăt lumii lor. Urma lui se află și azi în Mexic.",
-                "An asteroid ten kilometres wide ended their world. The mark it left is still there, in Mexico."),
-            f("Pe vremea lor ziua era mai scurtă: avea cam 23 de ore și jumătate.",
-                "In their time the day was shorter: about twenty-three and a half hours."),
-            f("Tiranozaurul avea brațe de numai un metru, dar cu ele putea ridica mai mult decât orice om.",
-                "A T. rex had arms only one metre long, but they were stronger than any person's."),
-            f("Primele flori din lume au înflorit pe vremea dinozaurilor.",
-                "The first flowers in the world bloomed in the time of the dinosaurs."),
         ),
         TimeMachine.Era.ICE to listOf(
             f("Mamutul lânos avea blană groasă și urechi mici, ca să nu-i fie frig.",
@@ -89,22 +72,6 @@ object TimeMachineFacts {
                 "The last mammoths lived on an island until 4,000 years ago, when the pyramids of Egypt were already built."),
             f("Aurora boreală strălucește când particule venite de la Soare ating aerul de foarte sus.",
                 "The northern lights glow when tiny particles from the Sun hit the air high above us."),
-            f("Gheața plutește fiindcă e mai ușoară decât apa. De aceea, sub lacul înghețat, peștii trăiesc liniștiți.",
-                "Ice floats because it is lighter than water. That is why fish live on quietly under a frozen lake."),
-            f("Unii oameni își făceau case din oase de mamut, acoperite cu piei.",
-                "Some people built houses out of mammoth bones, covered with hides."),
-            f("Zăpada scârțâie sub pași pentru că se rup mii de cristale mici de gheață.",
-                "Snow creaks under your feet because thousands of tiny ice crystals are breaking."),
-            f("Leii de peșteră trăiau și pe la noi. Erau mai mari decât leii de azi.",
-                "Cave lions lived in our part of the world too. They were bigger than the lions of today."),
-            f("Ursul de peșteră dormea toată iarna. În Peștera Urșilor, din Apuseni, i se văd și azi oasele.",
-                "The cave bear slept all winter. In the Bears' Cave in Romania you can still see its bones."),
-            f("În pământul înghețat din Siberia s-au găsit pui de mamut aproape întregi, după zeci de mii de ani.",
-                "In the frozen ground of Siberia, baby mammoths have been found almost whole, after tens of thousands of years."),
-            f("Gheața adâncă din Antarctica păstrează bule de aer vechi de sute de mii de ani. Din ele aflăm cum era vremea.",
-                "Deep ice in Antarctica keeps bubbles of air hundreds of thousands of years old. They tell us what the climate was like."),
-            f("Urletul unui lup se aude, pe câmp deschis, de la aproape zece kilometri.",
-                "On open ground, a wolf's howl can be heard almost ten kilometres away."),
         ),
         // the stone age (owner 2026-11-28: "situri arheologice faimoase și lecții pe care copiii pot să le învețe")
         TimeMachine.Era.STONE to listOf(
@@ -138,16 +105,6 @@ object TimeMachineFacts {
                 "Stonehenge in England was raised 5,000 years ago. Some of its stones came from 200 kilometres away, without wheels!"),
             f("Arheologii sapă cu grijă, strat cu strat. De obicei, cu cât un lucru e mai adânc, cu atât e mai vechi.",
                 "Archaeologists dig carefully, layer by layer. Usually, the deeper something lies, the older it is."),
-            f("Pe pereții unor peșteri au rămas palme de copii: vopseaua era suflată în jurul mâinii.",
-                "On the walls of some caves there are children's hands: the paint was blown around them."),
-            f("Când tremura flacăra, animalele pictate păreau că aleargă. Poate că acelea au fost primele desene animate.",
-                "When the flame flickered, the painted animals seemed to run. Perhaps those were the first cartoons."),
-            f("Liliecii văd cu urechile: strigă atât de subțire, încât noi nu-i auzim, și ascultă ecoul.",
-                "Bats see with their ears: they call so high that we cannot hear them, and listen to the echo."),
-            f("Stalactitele cresc foarte încet: cam un centimetru într-o sută de ani.",
-                "Stalactites grow very slowly: about one centimetre in a hundred years."),
-            f("Ecoul e chiar vocea ta, care se lovește de perete și se întoarce la tine.",
-                "An echo is your own voice, bouncing off the wall and coming back to you."),
         ),
         TimeMachine.Era.EGYPT to listOf(
             f("Marea Piramidă a fost cea mai înaltă construcție din lume timp de aproape 4000 de ani.",
@@ -174,22 +131,6 @@ object TimeMachineFacts {
                 "The Sphinx has a lion's body and a human head, and it keeps watch by the pyramids at Giza."),
             f("Copiii din Egipt se jucau cu mingi, păpuși și un joc de masă numit Senet.",
                 "Children in Egypt played with balls, dolls and a board game called Senet."),
-            f("Ca să facă o mumie, egiptenilor le trebuiau șaptezeci de zile.",
-                "It took the Egyptians seventy days to make a mummy."),
-            f("Tutankhamon a ajuns faraon pe la nouă ani.",
-                "Tutankhamun became pharaoh when he was about nine."),
-            f("Mormântul lui Tutankhamon a fost găsit în 1922, aproape neatins, cu peste cinci mii de obiecte.",
-                "Tutankhamun's tomb was found in 1922, almost untouched, with more than five thousand objects inside."),
-            f("Cleopatra a trăit mai aproape de vremea noastră decât de vremea în care s-a ridicat Marea Piramidă.",
-                "Cleopatra lived closer to our time than to the time the Great Pyramid was built."),
-            f("Aproape 1400 de ani, nimeni nu a mai știut să citească hieroglifele. O piatră, Piatra din Rosetta, le-a dezlegat taina.",
-                "For almost 1,400 years no one could read hieroglyphs. One stone, the Rosetta Stone, gave their secret away."),
-            f("Blocurile de piatră erau trase pe sănii, iar cineva uda nisipul în față, ca să alunece mai ușor.",
-                "The stone blocks were pulled on sledges, and someone wet the sand in front to help them slide."),
-            f("Cocoașa cămilei nu e plină cu apă, ci cu grăsime: mâncarea ei de drum.",
-                "A camel's hump is not full of water but of fat: its food for the road."),
-            f("Egiptenii mumificau și animale: pisici, păsări, ba chiar crocodili.",
-                "The Egyptians made mummies of animals too: cats, birds, even crocodiles."),
         ),
         TimeMachine.Era.CASTLE to listOf(
             f("Zidurile unui castel puteau fi groase de trei metri.",
@@ -216,22 +157,6 @@ object TimeMachineFacts {
                 "Nobles hunted with trained falcons, which flew back to their hand."),
             f("Morile de apă și de vânt măcinau grâul pentru pâine.",
                 "Watermills and windmills ground the wheat for bread."),
-            f("Unele catapulte uriașe aruncau pietre de o sută de kilograme la peste două sute de metri.",
-                "Some giant catapults threw stones of a hundred kilograms more than two hundred metres."),
-            f("Povești cu dragoni există în toată lumea. Poate că unele au pornit de la oase uriașe găsite în pământ.",
-                "There are dragon stories all over the world. Perhaps some began with giant bones found in the ground."),
-            f("Bufnița zboară aproape fără zgomot: penele ei au margini moi, ca un pieptene.",
-                "An owl flies almost without a sound: its feathers have soft edges, like a comb."),
-            f("Tapiseriile de pe pereți nu erau doar frumoase: țineau și de cald, căci în castel era frig.",
-                "The tapestries on the walls were not only beautiful: they kept the cold out, for castles were chilly."),
-            f("Învățații din Evul Mediu știau deja că Pământul e rotund.",
-                "Scholars in the Middle Ages already knew that the Earth is round."),
-            f("Castelul Bran a fost ridicat de brașoveni, după 1377, ca să păzească drumul prin munți.",
-                "Bran Castle was built by the people of Brașov, after 1377, to guard the road through the mountains."),
-            f("Copiii din castel se jucau cu mingi, titirezi și cai de lemn.",
-                "Children in the castle played with balls, spinning tops and wooden horses."),
-            f("Sigiliul de ceară arăta dacă o scrisoare fusese deschisă de altcineva.",
-                "A wax seal showed whether someone else had opened a letter."),
         ),
         TimeMachine.Era.INTERWAR to listOf(
             f("Bucureștiului i se spunea „Micul Paris”, pentru bulevardele și clădirile lui elegante.",
@@ -258,22 +183,6 @@ object TimeMachineFacts {
                 "The first regular television broadcasts began in 1936, in London."),
             f("Planeta pitică Pluto a fost descoperită în 1930.",
                 "The dwarf planet Pluto was discovered in 1930."),
-            f("Bucureștiul a fost primul oraș din lume luminat cu petrol lampant, în 1857.",
-                "Bucharest was the first city in the world lit by kerosene lamps, in 1857."),
-            f("În 1906, Traian Vuia s-a ridicat de la pământ cu un avion care pornea singur, pe roțile lui.",
-                "In 1906 the Romanian Traian Vuia left the ground in an aeroplane that took off by itself, on its own wheels."),
-            f("Primul stilou brevetat a fost inventat de un român, Petrache Poenaru, în 1827. Avea vreo 28 de ani.",
-                "A fountain pen was patented in 1827 by a Romanian, Petrache Poenaru. He was about twenty-eight."),
-            f("Radiourile aveau lămpi care trebuiau să se încălzească. Întâi se lumina scala, apoi venea muzica.",
-                "Radios had valves that needed to warm up. First the dial lit up, and then came the music."),
-            f("Filmele abia învățaseră să vorbească. Înainte, la cinema cânta un pianist.",
-                "Films had only just learned to talk. Before that, a pianist played in the cinema."),
-            f("În București, primul tramvai electric a pornit în 1894. Până atunci îl trăgeau caii.",
-                "The first electric tram in Bucharest started in 1894. Before that, horses pulled it."),
-            f("La multe telefoane nu formai niciun număr: ridicai receptorul și cereai unei voci să te lege.",
-                "On many telephones you dialled no number: you picked up and asked a voice to connect you."),
-            f("Oamenii primeau vești urgente prin telegramă și plăteau pentru fiecare cuvânt. De aceea erau foarte scurte.",
-                "Urgent news came by telegram, and people paid for each word. That is why they were so short."),
         ),
         TimeMachine.Era.HOME to listOf(
             f("În București trăiesc aproape două milioane de oameni.",
@@ -300,22 +209,6 @@ object TimeMachineFacts {
                 "Your heart beats about 100,000 times every day."),
             f("Stația Spațială Internațională dă ocolul Pământului de 16 ori pe zi. Uneori o vezi ca pe o stea care se mișcă.",
                 "The International Space Station goes round the Earth 16 times a day. Sometimes you can see it as a moving star."),
-            f("Când te uiți la stele, privești în trecut: lumina lor a plecat spre noi cu ani în urmă.",
-                "When you look at the stars you look into the past: their light set off towards us years ago."),
-            f("Fierul din sângele tău și calciul din oasele tale s-au format în stele.",
-                "The iron in your blood and the calcium in your bones were made in stars."),
-            f("Astronauții chiar călătoresc puțin în timp: după șase luni pe orbită sunt mai tineri cu câteva miimi de secundă.",
-                "Astronauts really do travel a little in time: after six months in orbit they are a few thousandths of a second younger."),
-            f("Fulgerul e de vreo cinci ori mai fierbinte decât suprafața Soarelui.",
-                "Lightning is about five times hotter than the surface of the Sun."),
-            f("Ciorile recunosc fețele oamenilor și le țin minte ani întregi.",
-                "Crows recognise people's faces and remember them for years."),
-            f("În creierul tău sunt cam 86 de miliarde de celule nervoase.",
-                "There are about 86 billion nerve cells in your brain."),
-            f("Un melc are mii de dinți, atât de mici că nu-i poți vedea.",
-                "A snail has thousands of teeth, too small for you to see."),
-            f("O pisică doarme cam două treimi din viață.",
-                "A cat sleeps for about two thirds of its life."),
         ),
         TimeMachine.Era.FUTURE to listOf(
             f("Nimeni nu știe sigur cum va arăta viitorul. Îl construim chiar noi, cu ideile noastre.",
@@ -342,121 +235,16 @@ object TimeMachineFacts {
                 "Today's telescopes see galaxies so far away that their light set off before the Earth existed."),
             f("Orașele viitorului ar putea avea copaci pe clădiri, ca să răcorească aerul.",
                 "Future cities might have trees growing on their buildings, to keep the air cool."),
-            f("Călătoria în viitor chiar e posibilă: cu cât mergi mai repede, cu atât timpul tău trece mai încet.",
-                "Travelling into the future really is possible: the faster you go, the slower your time passes."),
-            f("Poate că primul om care va păși pe Marte s-a născut deja.",
-                "Perhaps the first person who will walk on Mars has already been born."),
-            f("Sonda Voyager 1 zboară din 1977 și duce cu ea un disc de aur, cu sunete de pe Pământ.",
-                "The Voyager 1 probe has been flying since 1977, carrying a golden record with sounds from Earth."),
-            f("Pe Marte, ziua durează aproape cât a noastră, dar anul e aproape de două ori mai lung.",
-                "On Mars a day lasts almost as long as ours, but a year is almost twice as long."),
-            f("Cunoaștem mai bine suprafața Lunii decât fundul oceanelor.",
-                "We know the surface of the Moon better than the bottom of the oceans."),
-            f("Un telefon de azi e de mii de ori mai puternic decât calculatorul care i-a dus pe oameni pe Lună.",
-                "A phone today is thousands of times more powerful than the computer that took people to the Moon."),
-            f("Urmele primilor astronauți sunt încă pe Lună: acolo nu e vânt care să le șteargă.",
-                "The first astronauts' footprints are still on the Moon: there is no wind to wipe them away."),
-            f("Limba unei balene albastre cântărește cam cât un elefant.",
-                "A blue whale's tongue weighs about as much as an elephant."),
         ),
         // the laboratory teaches by its tour ([LabTour]): a lesson of three steps at each mechanism
         TimeMachine.Era.LAB to LabTour.LESSONS,
     )
 
-    /** Questions and thoughts to leave open: they make the children look round, and are only said. */
-    val WONDERS: Map<TimeMachine.Era, List<Fact>> = mapOf(
-        TimeMachine.Era.DINOSAURS to listOf(
-            Fact("Noi suntem singurii oameni... de pe toată planeta.",
-                "We are the only people... on the whole planet.", card = false),
-            Fact("Credeți că ouăle acelea sunt părăsite... sau mama lor e pe aproape?",
-                "Do you think those eggs were left behind... or is their mother near?", card = false),
-            Fact("Dacă ar trebui să vă ascundeți aici... unde v-ați ascunde?",
-                "If you had to hide here... where would you hide?", card = false),
-            Fact("Închideți ochii o clipă. Ce se aude mai aproape: apa sau frunzele?",
-                "Close your eyes for a moment. What sounds nearer: the water or the leaves?", card = false),
-        ),
-        TimeMachine.Era.ICE to listOf(
-            Fact("Priviți cerul. Niciun avion, nicio lumină de oraș. Doar noi și stelele.",
-                "Look at the sky. No aeroplanes, no city lights. Only us and the stars.", card = false),
-            Fact("Dacă ați avea un mamut... ce nume i-ați da?",
-                "If you had a mammoth... what would you call it?", card = false),
-            Fact("Ascultați cum ninge. Nu se aude nimic. Asta e frumusețea.",
-                "Listen to the snow falling. There is no sound at all. That is the beauty of it.", card = false),
-            Fact("Cu ce v-ați încălzi, dacă ar trebui să rămâneți aici peste noapte?",
-                "How would you keep warm, if you had to stay here for the night?", card = false),
-        ),
-        TimeMachine.Era.STONE to listOf(
-            Fact("Dacă ați lăsa un desen pe peretele ăsta... ce ați desena?",
-                "If you left a drawing on this wall... what would you draw?", card = false),
-            Fact("Umbrele acelea mari de pe perete... sunt ale noastre?",
-                "Those big shadows on the wall... are they ours?", card = false),
-            Fact("Întindeți mâinile spre foc. Parcă se simte căldura.",
-                "Hold out your hands to the fire. You can almost feel the warmth.", card = false),
-            Fact("Peste zece mii de ani, cineva o să găsească urmele noastre. Ce o să creadă?",
-                "In ten thousand years someone will find our footprints. What will they think?", card = false),
-        ),
-        TimeMachine.Era.EGYPT to listOf(
-            Fact("Cine credeți că a aprins torțele?",
-                "Who do you think lit the torches?", card = false),
-            Fact("Dacă ați fi faraoni pentru o zi... ce lege ați da?",
-                "If you were pharaoh for a day... what law would you make?", card = false),
-            Fact("Pisica aceea... parcă ne urmărește de când am venit.",
-                "That cat... I think it has been following us since we came.", card = false),
-            Fact("Nu atingeți nimic. Se spune că pereții ăștia țin minte.",
-                "Touch nothing. They say these walls remember.", card = false),
-        ),
-        TimeMachine.Era.CASTLE to listOf(
-            Fact("Numărați ferestrele luminate. Erau tot atâtea și adineauri?",
-                "Count the lit windows. Were there as many a moment ago?", card = false),
-            Fact("Dacă ați fi cavaleri... ce ați avea desenat pe scut?",
-                "If you were knights... what would be painted on your shield?", card = false),
-            Fact("Ce parolă ați alege pentru poarta castelului?",
-                "What password would you choose for the castle gate?", card = false),
-            Fact("Vântul ăsta... seamănă cu un cântec.",
-                "This wind... it sounds like a song.", card = false),
-        ),
-        TimeMachine.Era.INTERWAR to listOf(
-            Fact("Poate că pe strada asta trece chiar acum străbunica voastră... copil fiind.",
-                "Perhaps your great-grandmother is walking down this street right now... as a child.", card = false),
-            Fact("Ascultați ploaia pe acoperișuri. Suna la fel și atunci.",
-                "Listen to the rain on the roofs. It sounded just the same back then.", card = false),
-            Fact("Dacă ați trimite de aici o scrisoare acasă, în viitor... ce ați scrie?",
-                "If you could send a letter home from here, into the future... what would you write?", card = false),
-            Fact("Oamenii de aici se grăbesc undeva. Oare unde?",
-                "The people here are in a hurry. I wonder where they are going.", card = false),
-        ),
-        TimeMachine.Era.HOME to listOf(
-            Fact("Care lume v-a plăcut cel mai mult?",
-                "Which world did you like best?", card = false),
-            Fact("În spatele fiecărei ferestre luminate... e o poveste.",
-                "Behind every lit window... there is a story.", card = false),
-            Fact("Într-o zi, cineva o să călătorească în vremea noastră. Ce o să i se pară ciudat?",
-                "One day someone will travel to our time. What will they find strange?", card = false),
-        ),
-        TimeMachine.Era.FUTURE to listOf(
-            Fact("Dacă ați lăsa un mesaj pentru oamenii de aici... ce le-ați spune?",
-                "If you left a message for the people here... what would you tell them?", card = false),
-            Fact("Cum credeți că se joacă, aici, copiii?",
-                "How do you think children play here?", card = false),
-            Fact("Ce ați inventa voi... dacă ați putea inventa orice?",
-                "What would you invent... if you could invent anything?", card = false),
-            Fact("Poate că cineva de aici... vă poartă numele.",
-                "Perhaps someone here... has your name.", card = false),
-        ),
-    )
-
-    /** What is told in each world, and the names of its recordings. */
-    val POOL: Map<TimeMachine.Era, List<Pair<String, Fact>>> = BY_ERA.mapValues { (e, l) ->
-        l.mapIndexed { i, f -> e.key + (if (i < 10) "0" else "") + i to f } + WONDERS[e].orEmpty().mapIndexed { i, f -> "${e.key}w$i" to f } }
-
     /**
      * A fact on the wall: which, from when (seconds into the trip) and for how long. [station] = the
      * laboratory's mechanism it is about ([LabTour]: its words go on that station's wall), -1 = the wall ahead.
      */
-    class Shown(val fact: Fact, val atS: Double, val lenS: Double, val round: Long, val index: Int, val station: Int = -1, val id: String = "") {
-        /** About how long the narrator takes: he is in no hurry. */
-        val saidS: Double get() = 1.0 + fact.ro.length / 12.0
-    }
+    class Shown(val fact: Fact, val atS: Double, val lenS: Double, val round: Long, val index: Int, val station: Int = -1)
 
     /** One fact a slot, this long; the first starts this long after the arrival (the title and the narrator's welcome first). */
     const val SLOT_S = 58.0
@@ -465,44 +253,46 @@ object TimeMachineFacts {
     /** How long [text] stays up: time to read it slowly, twice. */
     fun lenS(text: String): Double = (text.length / 11.0 + 3.0).coerceIn(9.0, 17.0)
 
+    /** The [k]-th fact of [era]'s rounds: each round of all of them in its own shuffled order (seeded). */
+    private fun nth(era: TimeMachine.Era, seed: Long, k: Long): Pair<Int, Long> {
+        val n = BY_ERA.getValue(era).size
+        val round = Math.floorDiv(k, n.toLong())
+        val order = (0 until n).sortedBy { Rnd.unit(seed, 900L + round, it.toLong()) }.toMutableList()
+        // a round never opens with the fact the last one ended on
+        if (round > 0) {
+            val prev = (0 until n).sortedBy { Rnd.unit(seed, 900L + round - 1, it.toLong()) }.last()
+            if (order[0] == prev) { order[0] = order[1]; order[1] = prev }
+        }
+        return order[Math.floorMod(k, n.toLong()).toInt()] to round
+    }
+
     /** The facts shown between [fromS] and [toS] seconds into [trip] (in its world, after the arrival); [seed] = the scene's. */
     fun between(trip: TimeMachine.Trip, seed: Long, lang: String, fromS: Double, toS: Double): List<Shown> {
         val era = TimeMachine.ERAS[trip.to]
         if (era == TimeMachine.Era.LAB) return LabTour.between(trip, fromS, toS)
+        if (era in TimeMachineScript.MYSTERIES) return emptyList()
         val start = trip.arriveS + FIRST_S
         if (toS < start) return emptyList()
         val mix = seed xor trip.startMs
         val out = ArrayList<Shown>()
-        val pool = POOL.getValue(era)
-        val order = Told.order("${trip.startMs}/${era.key}", pool.map { it.first }, mix)
-        var k = 0L; var told = 0
+        var k = maxOf(0L, floor((fromS - start) / SLOT_S).toLong() - 1)
         while (true) {
             // somewhere in the first part of its slot: the gaps between facts are never the same
             val at = start + k * SLOT_S + (if (k == 0L) 0.0 else 22.0 * Rnd.unit(mix, 901L, k))
             if (at > toS) break
-            val i = order[told % pool.size]
-            val (id, fact) = pool[i]
+            val (i, round) = nth(era, mix, k)
+            val fact = BY_ERA.getValue(era)[i]
             val len = lenS(fact.text(lang))
-            if (!busy(era, at - trip.arriveS, len)) {
-                if (at + len > fromS) out += Shown(fact, at, len, (told / pool.size).toLong(), i, id = id)
-                told++
-            }
+            if (at + len > fromS) out += Shown(fact, at, len, round, i)
             k++
         }
         return out
     }
 
-    /** A fact [sinceS] after the arrival, [len] long, would come into the world's own mystery ([Prowl], `film/Mystery`): not then. */
-    private fun busy(era: TimeMachine.Era, sinceS: Double, len: Double): Boolean {
-        if (era == TimeMachine.Era.HOME) return sinceS < 12
-        val (first, every, lasts) = if (era == TimeMachine.Era.DINOSAURS) Triple(Prowl.AFTER_S, Prowl.EVERY_S, 86.0)
-            else Triple(io.github.bogdanr.polyorama.core.timemachine.film.Mystery.AFTER_S, io.github.bogdanr.polyorama.core.timemachine.film.Mystery.EVERY_S, 66.0)
-        val a = sinceS - first
-        val k = maxOf(0.0, floor((a + len + 6) / every))
-        return a < k * every + lasts && a + len > k * every - 6
-    }
-
     /** The fact up at [s] seconds into [trip], or null. */
     fun at(trip: TimeMachine.Trip, seed: Long, lang: String, s: Double): Shown? =
         between(trip, seed, lang, s, s).firstOrNull { s >= it.atS && s < it.atS + it.lenS }
+
+    /** Every fact's words in [lang] (the narrator records them ahead). */
+    fun all(lang: String): List<String> = BY_ERA.filterKeys { it !in TimeMachineScript.MYSTERIES }.values.flatten().map { it.text(lang) }
 }

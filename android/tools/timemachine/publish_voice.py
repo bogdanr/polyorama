@@ -29,11 +29,11 @@ def main():
     total = 0
     with tempfile.TemporaryDirectory() as tmp:
         for lang, d in dirs:
-            for w in sorted(n for n in os.listdir(d) if re.fullmatch(r"[a-z0-9]+\.wav", n)):
+            for w in sorted(n for n in os.listdir(d) if re.fullmatch(r"[a-z]+\.wav", n)):
                 i, src, out = w[:-4], os.path.join(d, w), os.path.join(tmp, w[:-4] + ".ogg")
-                g = LUFS.get(i.rstrip("23"), -20) - loudness(src)
+                g = LUFS.get(i, -20) - loudness(src)
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-af", f"highpass=f=90,volume={g:.1f}dB,alimiter=limit=0.7:level=false:attack=2:release=60",
-                                "-ac", "1", "-c:a", "libopus", "-b:a", "32k", out], check=True)
+                                "-ac", "1", "-c:a", "libopus", "-b:a", "48k", out], check=True)
                 data, key = open(out, "rb").read(), f"timemachine/voice/{name}/{lang}/{i}.ogg"
                 total += len(data)
                 if r2.public_exists(key, len(data)):
