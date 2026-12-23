@@ -17,6 +17,11 @@ import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.mood.MoodEngine
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
+import io.github.bogdanr.polyorama.core.timemachine.Prowl
+import io.github.bogdanr.polyorama.core.timemachine.film.Mystery
+import io.github.bogdanr.polyorama.core.timemachine.film.PackCatalog
+import io.github.bogdanr.polyorama.core.timemachine.film.Spot
+import io.github.bogdanr.polyorama.core.timemachine.film.Staging
 import io.github.bogdanr.polyorama.core.timemachine.LabTour
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineFacts
 import io.github.bogdanr.polyorama.core.timemachine.TimeWords
@@ -138,6 +143,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
     private val air = MoteBatch()
     private val motes = io.github.bogdanr.polyorama.core.timemachine.art.Motes()
     private val tunnel = TimeTunnel()
+    /** The worlds as they are filmed (plan v3); the painted ones below stand in while this wall has not fetched its views. */
+    private val film = TimeMachineFilm(ctx)
     private var vao = 0
     private var noise = 0
     private val locs = HashMap<String, Int>()
@@ -227,6 +234,9 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         puppets.created(::program)
         air.created(::program)
         tunnel.created(::program)
+        val top = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+        val filmText = asset("film.glsl")
+        film.created({ parts -> "$top$parts$common\n$filmText" }, top + common.replace("out vec4 o_frag;", "layout(location = 0) out vec4 o_frag;\nlayout(location = 1) out vec4 o_two;") + "\n" + asset("filmair.glsl"), VS, ::program)
     }
 
     private fun asset(name: String): String = try {
@@ -242,6 +252,7 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         val live = EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
         for (s in sets.values) release(s, live)
         sets.clear()
+        film.stopped(live)
     }
 
     private fun release(s: LayerSet, gl: Boolean = true) {
@@ -283,15 +294,17 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         val bright = 1f                                          // always full (2026-12-19: no `brightness` setting)
         val dt = if (lastT.isNaN()) 0.0 else (tS - lastT).coerceIn(0.0, 0.5)
         lastT = tS
-        if (cabin(s).pitch != 0) return overhead(s, tS, f, trip, bright, w, h)
+        val shots = Reel(s, trip, f)
+        if (cabin(s).pitch != 0) return overhead(s, tS, f, trip, bright, w, h, shots, dt)
 
         // Which worlds this moment needs: where the machine is going (painted during the flight)
         // and, until the launch has melted it away, where it stands.
         val keep = HashSet<Int>()
-        val to = want(trip.to, s, w, h).also { keep += trip.to }
-        val from = if (!trip.still && !trip.flying && f.fromWorld > 0.0) want(trip.from, s, w, h).also { keep += trip.from } else null
+        val to = if (shots.to != null) null else want(trip.to, s, w, h).also { keep += trip.to }
+        val leaving = !trip.still && !trip.flying && f.fromWorld > 0.0
+        val from = if (leaving && shots.from == null) want(trip.from, s, w, h).also { keep += trip.from } else null
         sets.entries.removeAll { (era, set) -> if (era in keep) false else { release(set); true } }
-        upload(to, s, w, h); from?.let { upload(it, s, w, h) }
+        to?.let { upload(it, s, w, h) }; from?.let { upload(it, s, w, h) }
         for (set in sets.values) if (set.ready) set.shown = min(1.0, set.shown + dt / FADE_IN_S)
 
         glDisable(GL_DEPTH_TEST)
@@ -299,11 +312,13 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         glBindVertexArray(vao)
         var drawn = 0
         val fromA = if (from != null && from.ready) f.fromWorld * from.shown else 0.0
-        val toA = if (to.ready) f.toWorld * to.shown else 0.0
+        val toA = if (to != null && to.ready) f.toWorld * to.shown else 0.0
         // The laboratory's machines: winding up before a launch from it; on its tour once the machine has arrived in it.
-        val cue = LabTour.cue(def.normalize(s.params)[def.index(LabTour.MECHANISM)], f.sinceArrival - LabTour.FIRST_S)
-        if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake, f.charge, -1.0); drawn++ }
-        else if (toA > 0.003) { world(to, s, tS, toA.toFloat(), bright, f.settle, f.shake, 0.0, cue); drawn++ }
+        val cue = f.sinceArrival - LabTour.FIRST_S
+        if (leaving && shots.from != null) { if (f.fromWorld > 0.003 && film(shots.from, trip.from, s, trip, f, tS, dt, f.fromWorld, 1.0, f.charge, w, h)) drawn++ }
+        else if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake, f.charge, -1.0); drawn++ }
+        else if (shots.to != null) { if (f.toWorld > 0.003 && film(shots.to, trip.to, s, trip, f, tS, dt, f.toWorld, f.settle, 0.0, w, h)) drawn++ }
+        else if (toA > 0.003) { world(to!!, s, tS, toA.toFloat(), bright, f.settle, f.shake, 0.0, cue); drawn++ }
         if (f.tunnel > 0.003) {
             if (drawn > 0) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE) }
             tunnel(s, tS, f, trip, bright, w, h)
@@ -316,7 +331,69 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         return drawn
     }
 
-    // ---- the worlds -------------------------------------------------------------------------------
+    // ---- the filmed worlds (plan v3) ---------------------------------------------------------------
+
+    private var reelKey = ""
+    private var reelWant: Pair<List<String>, List<String>> = emptyList<String>() to emptyList()
+
+    /** This wall's views of where the machine is going and where it stands: null = not fetched yet (or, before the launch, not needed). */
+    private inner class Reel(s: SceneSnap, trip: TimeMachine.Trip, f: TimeMachine.Frame) {
+        val to: Spot?
+        val from: Spot?
+        init {
+            val key = "${trip.from}/${trip.to}/${s.x0}/${s.span}/${s.total}/${s.hero}/${cabin(s).yaw}/${cabin(s).pitch}"
+            fun spot(era: Int) = Spot.of(TimeMachine.ERAS[era], s.x0, s.span, s.total, hero(s), cabin(s))
+            if (cabin(s).pitch < 0) { to = null; from = null }
+            else {
+                fun packs(era: Int) = spot(era).let { sp -> listOf(sp.pack(TimeMachine.ERAS[era])) + Staging.creatures(TimeMachine.ERAS[era], sp.view).map(PackCatalog::creature) }
+                if (key != reelKey) {
+                    reelKey = key
+                    val now = (packs(trip.to) + packs(trip.from)).distinct()
+                    reelWant = now to (TimeMachine.ERAS.indices.flatMap(::packs).distinct() - now.toSet())
+                }
+                film.want(reelWant.first, reelWant.second)
+                fun here(era: Int) = spot(era).takeIf { film.has(it.pack(TimeMachine.ERAS[era])) }
+                to = here(trip.to)
+                from = if (f.fromWorld > 0.0) here(trip.from) else null
+                if (from != null) ready(from, trip.from)
+                // where it is going is made ready in the flight, once what it leaves is out of sight
+                if (to != null && (f.fromWorld <= 0.0 || from == null)) ready(to, trip.to)
+                film.sweep()
+            }
+        }
+        private fun ready(sp: Spot, era: Int) = film.prepare(sp.pack(TimeMachine.ERAS[era]), Staging.creatures(TimeMachine.ERAS[era], sp.view))
+    }
+
+    private fun film(sp: Spot, eraAt: Int, s: SceneSnap, trip: TimeMachine.Trip, f: TimeMachine.Frame, tS: Double, dt: Double, alpha: Double, settle: Double, charge: Double, w: Int, h: Int): Boolean {
+        val era = TimeMachine.ERAS[eraAt]
+        val did = TimeMachine.did(s.pace)
+        val here = eraAt == trip.to && f.fromWorld <= 0.003
+        val since = if (here) f.sinceArrival else 1e5 + f.s
+        val shot = Staging.shot(Staging.Now(era, sp, s.seed xor trip.startMs, since, tS,
+            if (here) Prowl.at(trip, s.seed, did, f.s) else null, if (here) Mystery.at(trip, did, f.s)?.let { it.first to it.second } else null,
+            if (era == TimeMachine.Era.LAB && here) since - LabTour.FIRST_S else Double.NaN, charge))
+        if (!film.draw(sp.pack(era), sp, shot, alpha, settle, dt, tS, w, h, if (era == TimeMachine.Era.DINOSAURS) 0xFF9FD8FF.toInt() else 0xFFFFB066.toInt()) { p -> common(p, s, tS) }) return false
+        // what is in the air: fireflies, snow, sparks
+        if (sp.view != "U" && Staging.outdoors(era, sp.view)) {
+            val wd = skies.getOrPut(eraAt) { World.of(era) }
+            if (wd.air.isNotEmpty()) {
+                val hpw = w.toDouble() / h / s.span
+                val sl = airs.getOrPut(eraAt) { Slice(s.x0 * hpw, s.span * hpw, s.total * hpw, 16, 16, 7L + eraAt * 1000L) }.let {
+                    if (it.x0 == s.x0 * hpw && it.w == s.span * hpw) it else Slice(s.x0 * hpw, s.span * hpw, s.total * hpw, 16, 16, 7L + eraAt * 1000L).also { n -> airs[eraAt] = n } }
+                for (front in listOf(false, true)) {
+                    if (wd.air.none { it.front == front }) continue
+                    motes.clear()
+                    io.github.bogdanr.polyorama.core.timemachine.art.Air.motes(wd, s.seed, tS, sl, front, motes)
+                    if (motes.n > 0) air.draw(motes, s, w, h, wd.sky.horizon, 0.0, 1.0, alpha.toFloat() * (if (era == TimeMachine.Era.ICE) shot.mood.dim.toFloat() else 1f))
+                }
+                glBindVertexArray(vao)
+            }
+        }
+        return true
+    }
+    private val airs = HashMap<Int, Slice>()
+
+    // ---- the painted worlds -----------------------------------------------------------------------
 
     /** The layer set of [era] for this wall, asked of the painter if it is not there (or the wall changed). */
     private fun want(era: Int, s: SceneSnap, w: Int, h: Int): LayerSet {
@@ -873,7 +950,7 @@ void main() {
      */
     private val skies = HashMap<Int, World>()
 
-    private fun overhead(s: SceneSnap, tS: Double, f: TimeMachine.Frame, trip: TimeMachine.Trip, bright: Float, w: Int, h: Int): Int {
+    private fun overhead(s: SceneSnap, tS: Double, f: TimeMachine.Frame, trip: TimeMachine.Trip, bright: Float, w: Int, h: Int, shots: Reel, dt: Double): Int {
         if (sky == 0 || ground == 0) return 0
         val up = cabin(s).pitch > 0
         for (set in sets.values) release(set)
@@ -883,7 +960,11 @@ void main() {
         glBindVertexArray(vao)
         var drawn = 0
         val (era, a) = if (f.fromWorld > 0.003) trip.from to f.fromWorld else trip.to to f.toWorld
-        if (a > 0.003) {
+        val sp = if (f.fromWorld > 0.003) shots.from else shots.to
+        if (a > 0.003 && up && sp != null) {
+            if (film(sp, era, s, trip, f, tS, dt, a, if (f.fromWorld > 0.003) 1.0 else f.settle, f.charge, w, h)) drawn++
+            glBindVertexArray(vao)
+        } else if (a > 0.003) {
             val sk = skies.getOrPut(era) { World.of(TimeMachine.ERAS[era]) }.sky
             val p = if (up) sky else ground
             glUseProgram(p)
@@ -1035,7 +1116,9 @@ void main() {
         if (f.toWorld < 0.99 || f.title > 0.01) return 0
         val prm = def.normalize(s.params)
         val lang = lang(prm)
-        val shown = TimeMachineFacts.at(trip, s.seed, lang, f.s, prm[def.index(LabTour.MECHANISM)]) ?: return 0
+        val shown = TimeMachineFacts.at(trip, s.seed, lang, f.s) ?: return 0
+        // among the dinosaurs nothing is written over the forest: there the narrator only says it
+        if (!shown.fact.card || TimeMachine.ERAS[trip.to] == TimeMachine.Era.DINOSAURS) return 0
         if (shown.station >= 0) {
             // a step of the laboratory's tour: on the picture its bench stands in (once in the room, so one picture has it)
             if (!holds(s, LabTour.place(shown.station, s.total))) return 0

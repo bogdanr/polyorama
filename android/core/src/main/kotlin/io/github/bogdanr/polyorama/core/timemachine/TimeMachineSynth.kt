@@ -3,6 +3,9 @@ package io.github.bogdanr.polyorama.core.timemachine
 import io.github.bogdanr.polyorama.core.scene.Events
 import io.github.bogdanr.polyorama.core.timemachine.art.StoneAge
 import io.github.bogdanr.polyorama.core.timemachine.art.World
+import io.github.bogdanr.polyorama.core.timemachine.film.Mystery
+import io.github.bogdanr.polyorama.core.timemachine.film.Noise
+import io.github.bogdanr.polyorama.core.timemachine.film.Noise.Kind
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -29,13 +32,12 @@ import kotlin.math.sqrt
  * **Each world its own** (all in a small reverb of its place), with its sounds placed around the
  * room (louder on the walls near where they happen, so they move about):
  * - dinosaurs: a humid dusk, cicadas in the ferns, frogs, water lapping, long-necks moaning across
- *   the lake, a flyer's screech; and what walks round the box ([Prowl]), when all of them fall silent;
+ *   the lake, a flyer's screech; and what walks round the box ([Prowl]), when all of them fall silent (the other worlds'
+ *   mysteries: `film/Mystery.kt`);
  * - ice age: the wind howling and whistling, the ice groaning and cracking, mammoths trumpeting,
  *   wolves far off, a bone flute;
- * - Egypt: a dry breeze, the Nile bubbling, ibises and swallows, donkeys braying, chisels on stone
- *   far off, a ney flute in a hijaz mode;
- * - the castle: songbirds, a breeze in the trees, the church bell, the smith's anvil, hooves, a
- *   horse, sheep, a lute;
+ * - Egypt: a dry breeze, the Nile bubbling, an ibis, a ney flute in a hijaz mode;
+ * - the castle: a breeze in the trees, the church bell, hooves, a horse, a lute;
  * - home: crickets, the town far off, a car passing, a dog, wind chimes;
  * - the future: the city's hum, a slow pad, craft passing overhead, soft chirps and an arpeggio.
  *
@@ -428,6 +430,79 @@ class TimeMachineSynth(val rate: Int = RATE) {
             beasts += Lung(0.35, 3.6, true)
         } }
     }
+    /** One sound of a [Mystery]: the great ones go where the prowler's go (the room's own speakers, the subwoofer), the small ones come from the walls near them. */
+    private fun sound(e: Noise, wallAz: Double, small: Boolean) {
+        val here = (if (e.az.isNaN()) 1.0 else Prowl.share(e.az, wallAz)) * e.gain
+        val g = e.gain
+        fun big(v: Voice, waitS: Double = 0.0) { v.wait = (waitS * inner).toInt(); beastAz = if (e.az.isNaN()) 0.0 else e.az; if (beasts.size < 14) beasts += v }
+        fun near(v: Voice, waitS: Double = 0.0, wet: Double = 0.4) { if (here > 0.06) add(v, waitS, wet) }
+        when (e.kind) {
+            // the ice bends under something: a long low moan that slides, and splinters
+            Kind.GROAN -> {
+                big(Call(0.62 * g, e.lenS, doubleArrayOf(0.0, 47.0, 0.4, 63.0, 0.7, 52.0, 1.0, 38.0), vibHz = 1.7, vibDepth = 0.05, drive = 1.4, breath = 0.10,
+                    f1 = 150.0, f1b = 230.0, f2 = 520.0, q = 0.35, tremHz = 7.0, tremDepth = 0.35, attack = 0.35, release = 0.45, sub = if (small) 0.0 else 0.4))
+                near(Call(0.10 * here, e.lenS * 0.8, doubleArrayOf(0.0, 420.0, 0.5, 260.0, 1.0, 310.0), vibHz = 0.9, vibDepth = 0.12, breath = 0.2, f1 = 700.0, q = 0.3, attack = 0.4, release = 0.5), 0.5, 0.85)
+            }
+            // laser-like: a crack in lake ice sings as it runs (its high notes arrive first)
+            Kind.CRACK -> {
+                near(Breath(0.55 * here, 0.10, 4200.0, 900.0, 0.5, 0.02), wet = 0.5)
+                near(Call(0.30 * here, 0.55, doubleArrayOf(0.0, 3600.0, 0.12, 1300.0, 0.4, 420.0, 1.0, 170.0), attack = 0.01, release = 0.7), wet = 0.9)
+                near(Call(0.16 * here, 0.7, doubleArrayOf(0.0, 2900.0, 0.12, 1000.0, 0.4, 330.0, 1.0, 140.0), attack = 0.01, release = 0.7), 0.16, wet = 0.95)
+                big(Footfall(0.35 * g, small))
+            }
+            Kind.HOWL -> near(Call(0.22 * here, e.lenS, doubleArrayOf(0.0, 330.0, 0.22, 590.0, 0.75, 560.0, 1.0, 360.0), vibHz = 5.0, vibDepth = 0.014,
+                breath = 0.07, f1 = 700.0, q = 0.6, attack = 0.2, release = 0.4), wet = 0.92)
+            Kind.GROWL -> near(Call(0.42 * here, e.lenS, doubleArrayOf(0.0, 78.0, 0.4, 95.0, 1.0, 70.0), drive = 1.5, breath = 0.35, f1 = 380.0, f1b = 560.0, f2 = 1150.0,
+                q = 0.35, tremHz = 27.0, tremDepth = 0.6, attack = 0.25, release = 0.4), wet = 0.3)
+            // water on embers, or a torch pinched out; a fire taking hold again
+            Kind.HISS -> near(Breath(0.30 * here, e.lenS, 5200.0, 1500.0, 0.8, 0.06), wet = 0.45)
+            // a fist on a stone as big as a house, from the other side
+            Kind.KNOCK -> {
+                big(Footfall((0.55 * g).coerceAtMost(1.0), small))
+                near(Breath(0.55 * here, 0.16, 420.0, 130.0, 0.4, 0.03, 120.0, 74.0, 0.1), wet = 0.9)
+            }
+            Kind.STONE -> {
+                big(Breath(0.70 * g, e.lenS, 95.0, 150.0, 0.35, 0.3, 44.0, 38.0, 0.9))
+                near(Breath(0.30 * here, e.lenS, 700.0, 420.0, 0.5, 0.35), wet = 0.7)
+            }
+            Kind.BREATH -> big(Lung(0.75 * g, abs(e.lenS), e.lenS > 0))
+            Kind.ROAR -> {
+                big(Call(0.85 * g, e.lenS, doubleArrayOf(0.0, 62.0, 0.15, 128.0, 0.5, 104.0, 1.0, 46.0), vibHz = 9.0, vibDepth = 0.05, drive = 1.5, breath = 0.42, f1 = 420.0, f1b = 760.0, f2 = 1500.0, q = 0.3,
+                    tremHz = 24.0, tremDepth = 0.45, attack = 0.10, release = 0.55, sub = if (small) 0.0 else 0.5))
+                near(Call(0.20 * here, e.lenS * 0.8, doubleArrayOf(0.0, 380.0, 0.2, 760.0, 1.0, 240.0), vibHz = 23.0, vibDepth = 0.09, drive = 1.3, breath = 0.45, f1 = 1300.0, f2 = 2700.0, q = 0.4, attack = 0.08, release = 0.6), 0.05, 0.8)
+                big(Lung(0.6 * g, e.lenS + 0.8, true), 0.1)
+            }
+            // leather wings the width of a street
+            Kind.WINGS -> { big(Breath(0.85 * g, 0.62, 130.0, 60.0, 0.4, 0.28, 52.0, 34.0, 0.4)); near(Breath(0.34 * here, 0.55, 900.0, 320.0, 0.55, 0.3), wet = 0.3) }
+            // a knife switch, and the street's hum falling away under it
+            Kind.SWITCH -> {
+                near(Breath(0.45 * here, 0.05, 1800.0, 500.0, 0.5, 0.05, 150.0, 80.0, 0.1), wet = 0.6)
+                near(Call(0.16 * here, 1.3, doubleArrayOf(0.0, 100.0, 1.0, 34.0), drive = 1.3, f1 = 300.0, q = 0.5, attack = 0.02, release = 0.8), 0.02, 0.4)
+            }
+            Kind.RADIO -> radio(here, e.lenS.toInt())
+            Kind.STEP -> big(Footfall(g.coerceIn(0.0, 1.0), small))
+            // the city's own voice: glass, three notes, answered an octave up
+            Kind.TONE -> {
+                val hz = doubleArrayOf(329.6, 440.0, 659.3, 880.0)[e.lenS.toInt().coerceIn(0, 3)]
+                near(Bell(hz, 0.26 * here, 1.5, 0.35), wet = 0.8); near(Bell(hz * 2, 0.08 * here, 1.1, 0.2), 0.03, 0.9)
+                big(Call(0.30 * g, 0.7, doubleArrayOf(0.0, hz / 6, 1.0, hz / 6), attack = 0.12, release = 0.6))
+            }
+        }
+    }
+
+    /** An old set finding a station by itself: whistles and static ([bar] < 0), then a waltz, bar by bar, small and far away. */
+    private fun radio(g: Double, bar: Int) {
+        if (g < 0.08) return
+        if (bar < 0) {
+            add(Breath(0.16 * g, 5.0, 2600.0, 1500.0, 0.8, 0.2), 0.0, 0.1)
+            for (k in 0 until 3) add(Call(0.07 * g, 1.1, doubleArrayOf(0.0, 2400.0 - 500 * k, 0.6, 700.0 + 130 * k, 1.0, 1100.0), attack = 0.2, release = 0.3), 0.6 + 1.25 * k, 0.1)
+            return
+        }
+        val bass = WALTZ_BASS[bar % WALTZ_BASS.size]; val hz = WALTZ[bar % WALTZ.size]
+        add(Pluck(bass, 0.12 * g, 0.8, 0.25), 0.0, 0.15)
+        for (q in 1..2) add(Pluck(bass * (if (q == 1) 2.0 else 2.4), 0.05 * g, 0.4, 0.3), 0.45 * q, 0.15)
+        add(Call(0.14 * g, 1.25, doubleArrayOf(0.0, hz, 1.0, hz), vibHz = 5.8, vibDepth = 0.012, drive = 1.2, breath = 0.04, f1 = 1250.0, q = 0.7, attack = 0.12, release = 0.3), 0.0, 0.15)
+    }
     private val chirpOsc = Osc(4400.0)
     private var lastYear = Double.NaN
     private var tock = false
@@ -491,6 +566,12 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 if (steady && playing) prowl(p, t - (a1 - a0), t, small = !sub || beast == null)
             }
         }
+        // ---- the other worlds' mysteries
+        var hushed = 1.0
+        Mystery.at(trip, did, sec1)?.let { (m, t, _) ->
+            if (steady && playing) for (e in m.noises) if (e.atS >= t - (sec1 - sec) && e.atS < t) sound(e, wallAz, small = !sub || beast == null)
+            if (t > 5 && t < m.quietS) hushed = 0.22
+        }
         val share = Prowl.share(beastAz, wallAz)
 
         // ---- sample by sample, at half the output rate (what changes slowly is worked out here, once for the block)
@@ -520,7 +601,7 @@ class TimeMachineSynth(val rate: Int = RATE) {
         if (clips.any { pos >= it.start + 2L * it.data.size + rate }) synchronized(this) { clips = clips.filter { pos < it.start + 2L * it.data.size + rate } }
         val talking = talk.let { tw -> var hit = false; var j = 0; while (j + 1 < tw.size) { if (tS >= tw[j] - 0.15 && tS < tw[j + 1]) hit = true; j += 2 }; hit }
         // cicadas and frogs fall silent as it comes: the first sign that something is wrong
-        val holdTo = prowling?.let { if (prowlS < it.leaveS + 6) 0.12 else 1.0 } ?: 1.0
+        val holdTo = prowling?.let { if (prowlS < it.leaveS + 6) 0.12 else 1.0 } ?: hushed
         val restTo = if (sub) REST else 1.0; val speechTo = if (sub) SPEECH_SUB else 1.0
         val duckTo = if (speaking.isNotEmpty()) 0.36 else if (talking) 0.32 else 1.0
         reverb.feedback = bed.room; reverb.dampK = bed.damp
@@ -575,7 +656,7 @@ class TimeMachineSynth(val rate: Int = RATE) {
             // the prowler: no reverb of its own when it has the room's speakers (the room is its reverb), never under the narrator
             var by = 0.0
             j = 0
-            while (j < beasts.size) { val vo = beasts[j]; by += vo.gain * vo.next(); j++ }
+            while (j < beasts.size) { val vo = beasts[j]; if (vo.wait > 0) vo.wait-- else by += vo.gain * vo.next(); j++ }
             rest += (restTo - rest) * 0.0004; speechG += (speechTo - speechG) * 0.0004
             by = beastShelf.step(by, minOf(1.0, rest * BEAST_OVER))
             if (beast != null) {
@@ -895,32 +976,15 @@ class TimeMachineSynth(val rate: Int = RATE) {
             TimeMachine.Era.EGYPT -> {
                 // the Nile: bubbles rising and bursting in the current
                 each(90, 0.35) { _, r, g -> val hz = 400.0 + 900 * r; add(Call(0.05 * g, 0.05 + 0.04 * r, doubleArrayOf(0.0, hz, 1.0, hz * 1.9), attack = 0.1, release = 0.6), wet = 0.2) }
-                // an ibis croaks, swallows twitter
+                // an ibis croaks in its sleep
                 each(91, 16.0) { _, r, g -> for (k in 0 until 2 + (r * 2).toInt()) add(Call(0.09 * g, 0.22, doubleArrayOf(0.0, 330.0, 1.0, 280.0), drive = 1.5,
                     f1 = 1100.0, f2 = 2300.0, q = 0.4, attack = 0.05, release = 0.4), 0.35 * k, wet = 0.4) }
-                each(92, 9.0) { _, r, g -> song(0.04 * g, 3800.0 + 800 * r, 5 + (r * 4).toInt(), r) }
-                // a donkey brays: hee-haw, three or four times, breathing in high and out low
-                each(93, 23.0) { _, r, g ->
-                    val n = 3 + (r * 2).toInt()
-                    for (k in 0 until n) {
-                        add(Call(0.10 * g, 0.30, doubleArrayOf(0.0, 820.0 + 80 * r, 0.6, 1050.0, 1.0, 900.0), drive = 1.3, breath = 0.45,
-                            f1 = 1400.0, f2 = 2600.0, q = 0.4, attack = 0.2, release = 0.3), k * 0.78, wet = 0.3)
-                        add(Call(0.16 * g, 0.42, doubleArrayOf(0.0, 330.0 + 30 * r, 0.5, 380.0, 1.0, 300.0), drive = 1.6, breath = 0.15,
-                            f1 = 700.0, f2 = 1500.0, q = 0.35, tremHz = 18.0, tremDepth = 0.3, attack = 0.1, release = 0.3), k * 0.78 + 0.33, wet = 0.3)
-                    }
-                }
-                // chisels on stone, far off: a few strokes from one place
-                each(94, 7.0) { _, r, g -> for (k in 0 until 3 + (r * 4).toInt()) add(Bell(2300.0 + 400 * r, 0.05 * g, 0.12, 1.0, ANVIL), 0.55 * k + 0.1 * r, wet = 0.75) }
                 // a ney flute in a hijaz mode
                 everywhere(95, 44.0) { r, _ -> flute(0.065, doubleArrayOf(293.7, 311.1, 370.0, 392.0, 440.0, 466.2, 523.3, 587.3), r, 7) }
             }
             TimeMachine.Era.CASTLE -> {
-                // songbirds in the trees
-                each(100, 4.5) { _, r, g -> song(0.06 * g, 2000.0 + 1500 * r, 4 + (r * 6).toInt(), r) }
                 // the church bell, three tolls, over the whole valley
                 everywhere(101, 61.0) { _, _ -> for (k in 0 until 3) add(Bell(196.0, 0.11, 4.5, 0.8, CHURCH), 2.4 * k, wet = 0.8) }
-                // the smith's anvil
-                each(102, 12.0) { _, r, g -> for (k in 0 until 3 + (r * 3).toInt()) add(Bell(1650.0 + 150 * r, 0.09 * g, 0.45, 1.0, ANVIL), 0.42 * k, wet = 0.5) }
                 // hooves on the road, then a horse
                 each(103, 23.0) { _, r, g ->
                     for (k in 0 until 10) {
@@ -930,9 +994,6 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 }
                 each(104, 41.0) { _, r, g -> add(Call(0.12 * g, 1.4, doubleArrayOf(0.0, 650.0, 0.15, 1150.0 + 150 * r, 0.7, 800.0, 1.0, 480.0), vibHz = 11.0, vibDepth = 0.07,
                     drive = 1.2, breath = 0.2, f1 = 1300.0, f2 = 2600.0, q = 0.4, attack = 0.06, release = 0.5), wet = 0.45) }
-                // a sheep
-                each(105, 27.0) { _, r, g -> add(Call(0.11 * g, 0.8 + 0.3 * r, doubleArrayOf(0.0, 260.0 + 40 * r, 1.0, 230.0), drive = 1.3, breath = 0.1,
-                    f1 = 750.0, f2 = 1250.0, q = 0.35, tremHz = 7.5, tremDepth = 0.45, attack = 0.08, release = 0.4), wet = 0.35) }
                 // a lute, a minstrel's phrase in D dorian
                 everywhere(106, 38.0) { r, _ ->
                     val scale = doubleArrayOf(146.8, 164.8, 174.6, 196.0, 220.0, 246.9, 261.6, 293.7, 329.6, 349.2)
@@ -1040,6 +1101,9 @@ class TimeMachineSynth(val rate: Int = RATE) {
         const val BEAST_OVER = 1.6
         /** Five notes to the octave, two octaves: the dials' bells walk along it. */
         val SCALE = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98, 1760.0)
+        /** The waltz an old radio finds by itself. */
+        private val WALTZ = doubleArrayOf(659.3, 587.3, 523.3, 493.9, 523.3, 587.3, 659.3, 784.0, 659.3, 587.3, 523.3, 440.0, 493.9, 523.3, 440.0)
+        private val WALTZ_BASS = doubleArrayOf(220.0, 164.8, 174.6, 196.0, 220.0)
         /** The arrival's chord: a wide, open major ninth. */
         val CHORD = doubleArrayOf(130.81, 196.0, 293.66, 329.63)
         /** The ride's level: full, always (2026-12-19: no `sound` setting; how loud it is in the room is the room's volume). */

@@ -25,6 +25,14 @@ the same text. Fixes nobody would notice don't need a line.
   ro: VMS-1: nisipul din spate răspunde acum chiar în clipa loviturii: fiecare sunet trimite un val peste perete, în culoarea mașinii lui, iar boabele zboară, cad și se adună la loc. Mixerul te arată de sus, între boxe, cu un subwoofer care se mișcă la sunetele cele mai joase. La magnetofon, < sau > te duce înapoi la sunete sau la pași
 - en: VMS-1 on the phone: the sampler is there too, its pads, its pattern and its tape, which you cut with a finger
   ro: VMS-1 pe telefon: apare și samplerul, cu padurile, ritmul și banda lui, pe care o tai cu degetul
+- en: Time machine: every place is now a film set, a photographed picture on each wall with real depth, mist, water and fire, and real animals walking through it: a T. rex behind the trees, mammoths, wolves, a dragon, a tram in the rain
+  ro: Mașina timpului: fiecare loc e acum un decor de film, câte o imagine reală pe fiecare perete, cu adâncime, ceață, apă și foc, și animale adevărate care trec prin ea: un tiranozaur printre copaci, mamuți, lupi, un dragon, un tramvai în ploaie
+- en: Time machine: each world has its own mystery. Something swims under the ice, eyes light up when the fire dies, someone knocks behind a sealed door, a tower breathes, the whole city goes dark. In Egypt and in the future, answer: the Kinect hears you
+  ro: Mașina timpului: fiecare lume are misterul ei. Ceva înoată sub gheață, când se stinge focul se aprind ochi, cineva bate din spatele unei uși sigilate, un turn respiră, tot orașul rămâne în beznă. În Egipt și în viitor răspundeți: Kinectul vă aude
+- en: Time machine: one storyteller for all of it, with about two hundred true things and questions to dream about. He remembers what he already said and tells you something else each time
+  ro: Mașina timpului: un singur povestitor pentru toate, cu vreo două sute de lucruri adevărate și întrebări de visat. Ține minte ce a spus deja și vă spune de fiecare dată altceva
+- en: Time machine: the Mechanism and Subwoofer settings are gone; the laboratory always gives its whole tour, and a subwoofer is found by itself
+  ro: Mașina timpului: setările Mecanism și Subwoofer au dispărut; laboratorul face mereu turul întreg, iar subwooferul e găsit singur
 
 ## 2026-12-22
 - en: Your phone's whole screen on any projector with Smart View (or any other wireless-display menu). The projectors show up in the phone's list only while someone looks for one, and nothing needs pressing on the wall. A Samsung phone's volume buttons turn the room's volume
@@ -35,8 +43,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Obiectele de arheologie ocupă pe proiector două treimi din cât ocupau, cu aceeași imagine, iar vocile înregistrate cam o șeptime
 - en: Time machine: people and animals stop now and then, look around, graze, and set off again; nobody glides by at one speed any more
   ro: Mașina timpului: oamenii și animalele se mai opresc, se uită în jur, pasc și pornesc iar; nimeni nu mai alunecă la viteză constantă
-- en: Time machine: among the dinosaurs nobody explains anything any more: something huge walks round the room, a whisper asks for silence, and with a Kinect it hears whoever speaks. New setting Subwoofer: the bass at full strength, the rest softer to match
-  ro: Mașina timpului: la dinozauri nu mai explică nimeni nimic: ceva uriaș ocolește camera, o șoaptă cere liniște, iar cu un Kinect îl aude pe cel care vorbește. Setare nouă, Subwoofer: basul la toată puterea, restul mai încet pe măsura lui
+- en: Time machine: among the dinosaurs nobody explains anything any more: something huge walks round the room, a whisper asks for silence, and with a Kinect it hears whoever speaks.
+  ro: Mașina timpului: la dinozauri nu mai explică nimeni nimic: ceva uriaș ocolește camera, o șoaptă cere liniște, iar cu un Kinect îl aude pe cel care vorbește.
 - en: Sport: a new card under Play, on the wall with the Kinect. A stick man shows the exercise and moves with you; the wall counts, sees from your speed how many you have left, and plans the next session, with your own dumbbells, barbell, vest and bands (write them on the web page). Each adult and child has their own history
   ro: Sport: un card nou la Joacă, pe peretele cu Kinect. Un omuleț îți arată exercițiul și se mișcă odată cu tine; peretele numără, vede după viteză câte mai poți și plănuiește ședința următoare, cu ganterele, haltera, vesta și elasticele tale (le scrii în pagina web). Fiecare adult și copil are istoricul lui
 - en: Children: you can type a child's height on their profile, and a wall no longer saves somebody else's height as theirs

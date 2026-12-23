@@ -166,18 +166,14 @@ object SceneAudio {
     private var subAt = 0L
     private var subHas = false
 
-    /** The room is turned up for a subwoofer: as the scene's setting says, or as the room's speakers are set up (looked at every 2 s). */
-    private fun subwoofer(s: SceneSnap): Boolean = when (s.def?.option(s.params, io.github.bogdanr.polyorama.core.timemachine.TimeMachine.SUBWOOFER)) {
-        "with" -> true
-        "without" -> false
-        else -> {
-            val now = System.nanoTime()
-            if (subAt == 0L || now - subAt > 2_000_000_000L) {
-                subAt = now
-                subHas = runCatching { AgentService.instance?.roomAudio?.setup()?.on(io.github.bogdanr.polyorama.core.audio.Ch.LFE) }.getOrNull() == true
-            }
-            subHas
+    /** The room is turned up for a subwoofer: its speakers have one (looked at every 2 s; a 5.1 card brings it by itself). */
+    private fun subwoofer(): Boolean {
+        val now = System.nanoTime()
+        if (subAt == 0L || now - subAt > 2_000_000_000L) {
+            subAt = now
+            subHas = runCatching { AgentService.instance?.roomAudio?.setup()?.on(io.github.bogdanr.polyorama.core.audio.Ch.LFE) }.getOrNull() == true
         }
+        return subHas
     }
 
     /** Where this wall is, seen from the listening spot (degrees, 0 = the front wall): its sound comes from there. */
@@ -313,7 +309,7 @@ object SceneAudio {
                         // how much this wall faces the way ahead: what flies through the room passes the front walls first
                         cur.cabin?.takeIf { it.pitch == 0 }?.let { kotlin.math.cos(it.yaw) } ?: 0.0,
                         lineAz(cur), if (beast != null) beastBuf else null,
-                        io.github.bogdanr.polyorama.core.timemachine.TimeMachine.did(cur.pace), sub = subwoofer(cur))
+                        io.github.bogdanr.polyorama.core.timemachine.TimeMachine.did(cur.pace), sub = subwoofer())
                     beast?.let { b -> b.az = tm.beastAz; if (!b.write(beastBuf, BLOCK)) beastOff() }
                     voices = tm.voiceCount
                     rms = tm.rms(buf, BLOCK)

@@ -390,7 +390,6 @@ object TimeMachine {
 
     const val DESTINATION = "destination"
     const val JOURNEY = "journey"
-    const val SUBWOOFER = "subwoofer"
     /** [PaceAnchor.fromPermille] of a trip that began in the tunnel. */
     const val FLYING = 1
 }

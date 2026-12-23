@@ -3181,19 +3181,8 @@
     <string name="opt_tm_home">Acasă</string>
     <string name="opt_tm_future">Viitorul</string>
     <string name="opt_tm_lab">Laborator</string>
-    <string name="set_timemachine_mechanism">Mecanism</string>
-    <string name="opt_tm_tour">Tur ghidat</string>
-    <string name="opt_tm_clock">Ceasornic</string>
-    <string name="opt_tm_power">Generator</string>
-    <string name="opt_tm_atomic">Ceas atomic</string>
-    <string name="opt_tm_dating">Vârsta lucrurilor</string>
-    <string name="opt_tm_gyro">Giroscop</string>
     <string name="opt_tm_short">Scurt</string>
     <string name="opt_tm_long">Lung</string>
-    <string name="set_timemachine_subwoofer">Subwoofer</string>
-    <string name="opt_tm_detect">Ca boxele camerei</string>
-    <string name="opt_tm_with">Da</string>
-    <string name="opt_tm_without">Nu</string>
     <!-- Pad Live (SMC-PAD plan PD1) -->
     <string name="midilive_title">Dispozitiv MIDI</string>
     <string name="midilive_link_test">Intrare de test</string>

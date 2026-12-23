@@ -539,12 +539,10 @@ object Scenes {
         // the room volume for that"): the ride is drawn at full light and sounds at the room's volume.
         // The narrator's language and the words on the walls: the launcher's, or one of its own (as the gallery).
         Setting("lang", listOf("auto", "en", "ro"), default = 0),
-        // In the laboratory: the tour of all the mechanisms, or one of them (LabTour).
-        Setting(io.github.bogdanr.polyorama.core.timemachine.LabTour.MECHANISM, io.github.bogdanr.polyorama.core.timemachine.LabTour.KEYS, default = 0),
-        // Whether the room has a subwoofer (owner 2026-12-22): then the room is turned up for it, and everything that is not
-        // bass is played softer to match. `detect` = as the room's speakers are set up.
-        Setting(io.github.bogdanr.polyorama.core.timemachine.TimeMachine.SUBWOOFER, listOf("detect", "with", "without"), default = 0),
-    ), retired = linkedMapOf("sound" to 2, "brightness" to 2), appended = 1, renamed = mapOf("sound" to null, "brightness" to null),
+        // No `mechanism` and no `subwoofer` (owner 2026-12-22): the laboratory always gives its whole tour, and whether there is
+        // a subwoofer is read off the room's own speakers.
+    ), retired = linkedMapOf("sound" to 2, "brightness" to 2, "mechanism" to 3, "subwoofer" to 3),
+        renamed = mapOf("sound" to null, "brightness" to null, "mechanism" to null, "subwoofer" to null),
         trip = io.github.bogdanr.polyorama.core.timemachine.TimeMachine.DESTINATION)
 
     /**

@@ -29,7 +29,10 @@ class TimeMachineTest {
         assertEquals(times.sortedBy { if (it == TimeMachine.Era.HOME) 2026 else it.year }, times)
         assertEquals(TimeMachine.Era.LAB, tm.ERAS.last())
         assertEquals(listOf("dinosaurs", "ice", "stone", "egypt", "castle", "interwar", "home", "future"), tm.KEYS.take(8))
-        assertEquals(LabTour.KEYS, def.settings[def.index(LabTour.MECHANISM)].options)
+        // the laboratory always tours and the subwoofer is the room's own business: a state that still has both loses only them
+        assertEquals(listOf("destination", "journey", "lang"), def.settings.map { it.key })
+        assertEquals(listOf(3, 1, 2), def.normalize(listOf(3, 1, 2, 4, 1)))
+        assertTrue(def.dropped("mechanism") && def.dropped("subwoofer"))
     }
 
     @Test fun `starting the scene is a trip from the laboratory, and starting it in the laboratory is no trip`() {
@@ -76,11 +79,11 @@ class TimeMachineTest {
             x += 1.0 / 30
         }
         assertEquals(1.0, prev.toWorld, 1e-9)
-        // the narrator only says where we are
-        assertEquals(1, TimeMachineScript.lines(t, "ro").size)
+        // nobody announces it: what the narrator says there comes with what happens there
+        assertEquals(0, TimeMachineScript.lines(t, "ro").size)
     }
 
-    @Test fun `the laboratory's tour goes round its mechanisms, three steps each, and can be kept at one`() {
+    @Test fun `the laboratory's tour goes round its mechanisms, three steps each`() {
         assertEquals(LabTour.STATIONS.size * LabTour.STEPS, LabTour.LESSONS.size)
         // every bench has its own place round the room, and none stands where the machine does
         val places = LabTour.STATIONS.map { it.at } + LabTour.MACHINE_AT
@@ -94,20 +97,15 @@ class TimeMachineTest {
         for ((a, b) in shown.zipWithNext()) assertTrue(a.atS + a.lenS < b.atS)
         // a step's sentence can be said in the time it is up
         for (f in LabTour.LESSONS) for (lang in listOf("ro", "en")) assertTrue(TimeMachineScript.duration(f.text(lang)) + 1.2 < LabTour.SHOWN_S, f.text(lang))
-        // kept at one mechanism: only its three steps, round and round
-        val power = 1 + LabTour.Station.POWER.ordinal
-        val one = TimeMachineFacts.between(trip, 7L, "ro", 0.0, trip.arriveS + 400, power)
-        assertTrue(one.size >= 9 && one.all { it.station == LabTour.Station.POWER.ordinal })
         // the mechanisms' cue: before the tour none is lit; in a station's turn its lamp is up and the steps follow each other
-        assertEquals(0.0, LabTour.lit(LabTour.cue(0, -5.0), 0), 1e-9)
-        val mid = LabTour.cue(0, LabTour.STATION_S + LabTour.INTRO_S + LabTour.STEP_S + 4.0)
+        assertEquals(0.0, LabTour.lit(-5.0, 0), 1e-9)
+        val mid = LabTour.STATION_S + LabTour.INTRO_S + LabTour.STEP_S + 4.0
         assertEquals(1, LabTour.at(mid)!!.station)
         assertEquals(1, LabTour.at(mid)!!.step)
         assertEquals(4.0, LabTour.step(mid, 1, 1), 1e-9)
         assertEquals(-1.0, LabTour.step(mid, 0, 1), 1e-9)
         assertEquals(1.0, LabTour.lit(mid, 1), 1e-9)
         assertEquals(0.0, LabTour.lit(mid, 2), 1e-9)
-        assertEquals(power - 1, LabTour.at(LabTour.cue(power, 1000.0))!!.station)
         // a lamp never comes on or goes off at once
         var prev = 0.0
         var c = 0.0
@@ -168,12 +166,12 @@ class TimeMachineTest {
         for (b in benches) {
             val a = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose(); val z = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose()
             var t = 100.0
-            b.pose(0.0, t, LabTour.cue(0, t - 110.0), a)
+            b.pose(0.0, t, t - 110.0, a)
             while (t < 100.0 + 10 + 5 * LabTour.STATION_S + 5) {
                 t += 1.0 / 30
                 // the tour begins at 110 s; a launch winds up over the last seconds
                 val charge = ((t - (100.0 + 5 * LabTour.STATION_S + 8)) / 7.0).coerceIn(0.0, 1.0)
-                b.pose(charge, t, LabTour.cue(0, t - 110.0), z)
+                b.pose(charge, t, t - 110.0, z)
                 // (a light that is counted or a ring lit comes and goes as a part: compare the parts both moments have)
                 if (a.n == z.n && (0 until a.n).all { a.part[it] == z.part[it] }) for (i in 0 until a.n) {
                     val o = i * 6
@@ -382,32 +380,41 @@ class TimeMachineTest {
         for (l in lines + future) assertTrue(l.text in TimeMachineScript.all("ro") + TimeMachineScript.all("en"))
     }
 
-    @Test fun `every world teaches at least ten things, one at a time, in a different order each round`() {
+    @Test fun `every world teaches at least ten things, one at a time, and none again before all the others`() {
         for ((era, facts) in TimeMachineFacts.BY_ERA) {
             assertTrue(facts.size >= 10, era.key)
             for (f in facts) for (lang in listOf("ro", "en")) assertTrue(f.text(lang).length in 20..125, "${era.key}: ${f.text(lang)}")
             assertEquals(facts.size, facts.map { it.ro }.toSet().size)
         }
         val trip = tm.trip(def, params(TimeMachine.Era.EGYPT), 0L, PaceAnchor())
+        Told.load("")
         val shown = TimeMachineFacts.between(trip, 7L, "ro", 0.0, 3600.0)
-        // none before the world has arrived and been named; then relaxed: 30 s to 80 s apart, never two at once
+        // relaxed: at least half a minute apart, never two at once, and none while the world's own mystery goes on
         assertTrue(shown.first().atS >= trip.arriveS + 20)
-        for ((a, b) in shown.zipWithNext()) {
-            val gap = b.atS - a.atS
-            assertTrue(gap in 30.0..81.0 && a.atS + a.lenS < b.atS, "gap $gap")
-        }
-        // every fact once in a round; the next round in another order
-        val n = TimeMachineFacts.BY_ERA.getValue(TimeMachine.Era.EGYPT).size
-        assertEquals((0 until n).toSet(), shown.take(n).map { it.index }.toSet())
-        assertTrue(shown.take(n).map { it.index } != shown.drop(n).take(n).map { it.index })
-        assertTrue(shown.zipWithNext().none { (a, b) -> a.index == b.index })
-        // another visit, another order; the same on every wall
-        val again = TimeMachineFacts.between(tm.trip(def, params(TimeMachine.Era.EGYPT), 0L, PaceAnchor(5_000L, 4L, 0)), 7L, "ro", 0.0, 900.0)
-        assertTrue(again.map { it.index } != shown.take(again.size).map { it.index })
-        assertEquals(shown.take(5).map { it.atS }, TimeMachineFacts.between(trip, 7L, "ro", 0.0, 3600.0).take(5).map { it.atS })
+        for ((a, b) in shown.zipWithNext()) { val gap = b.atS - a.atS; assertTrue(gap in 30.0..200.0 && a.atS + a.lenS < b.atS, "gap $gap") }
+        for (x in shown) { val a = x.atS - trip.arriveS - 5.0; assertTrue(a % 230.0 > 62 && a % 230.0 + x.saidS < 230, "in a mystery at $a") }
+        // every one of them before any comes back, the questions too
+        val pool = TimeMachineFacts.POOL.getValue(TimeMachine.Era.EGYPT)
+        assertEquals(pool.indices.toSet(), shown.take(pool.size).map { it.index }.toSet())
+        assertTrue(pool.any { !it.second.card })
         // what is up at a moment is what the list says
         val third = shown[2]
         assertEquals(third.index, TimeMachineFacts.at(trip, 7L, "ro", third.atS + 1)!!.index)
+        // the next visits begin with what was not told yet, and remember it over a restart
+        for (x in shown.take(9)) Told.said(x.id, 1_000_000L + (x.atS * 1000).toLong())
+        assertEquals(shown.take(5).map { it.id }, TimeMachineFacts.between(trip, 7L, "ro", 0.0, 3600.0).take(5).map { it.id })
+        Told.load(Told.text())
+        val again = TimeMachineFacts.between(tm.trip(def, params(TimeMachine.Era.EGYPT), 0L, PaceAnchor(5_000L, 4L, 0)), 7L, "ro", 0.0, 900.0)
+        assertTrue(again.size >= 8 && again.map { it.id }.none { id -> id in shown.take(9).map { it.id } })
+        Told.load("")
+    }
+
+    @Test fun `a line of a mystery is said another way each time`() {
+        Told.load("")
+        val said = (0 until 3).map { k -> Told.variant("v$k", "iceb").also { assertEquals(it, Told.variant("v$k", "iceb")); Told.said(it, 100_000L * (k + 1)) } }
+        assertEquals(3, said.toSet().size)
+        assertEquals(said[0], Told.variant(null, "iceb"))
+        Told.load("")
     }
 
     @Test fun `the words say how far a time is, in Romanian and in English`() {
@@ -445,9 +452,9 @@ class TimeMachineSynthTest {
                 val p = def.defaults().toMutableList().also { it[0] = era.ordinal }
                 val trip = TimeMachine.trip(def, p, 0L, PaceAnchor())
                 val lines = TimeMachineScript.lines(trip, lang)
-                assertTrue(lines.isNotEmpty() && lines.all { it.text in TimeMachineScript.all(lang) })
+                assertTrue((lines.isNotEmpty() || trip.walk) && lines.all { it.clip.isNotEmpty() || it.text in TimeMachineScript.all(lang) })
                 // about 15 characters a second: a line is over before the next begins
-                for ((a, b) in lines.zipWithNext()) assertTrue(a.atS + a.text.length / 17.0 <= b.atS + 0.6, "$lang ${era.key}: \"${a.text}\" runs into \"${b.text}\"")
+                for ((a, b) in lines.zipWithNext()) assertTrue(a.atS + (if (a.clip.isEmpty()) a.text.length / 17.0 else a.lenS) <= b.atS + 0.6, "$lang ${era.key}: \"${a.text}\" runs into \"${b.text}\"")
             }
         }
     }

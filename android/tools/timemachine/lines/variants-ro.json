@@ -1,0 +1,392 @@
+[
+ {
+  "id": "hush2",
+  "text": "Stați! <short pause> Nicio vorbă.",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "hush3",
+  "text": "Liniște... <short pause> liniște.",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "notalone2",
+  "text": "E ceva aici.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "notalone3",
+  "text": "S-a mișcat pădurea.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "listen2",
+  "text": "Simțiți podeaua? <short pause> Vine.",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "listen3",
+  "text": "Numărați pașii. <short pause> Se apropie.",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "silence2",
+  "text": "Țineți-vă respirația. <short pause> Acum.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "silence3",
+  "text": "Nu vă mișcați. <short pause> Nicio șoaptă.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "heard2",
+  "text": "V-a auzit... <short pause> Stați pe loc.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "heard3",
+  "text": "Se uită la noi. <short pause> Nu clipiți.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "gone2",
+  "text": "<exhales> S-a dus. <long pause> Mi-am ținut și eu respirația.",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "gone3",
+  "text": "A plecat... <long pause> dar acum știe drumul.",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "truth2",
+  "text": "Un secret... <short pause> Cel mai mare tiranozaur găsit vreodată are și un nume. Îl cheamă Scotty.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "truth3",
+  "text": "Un secret... <short pause> Și dinozaurii priveau Luna. Aceeași Lună ca a voastră.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "icea2",
+  "text": "Lacul doarme. <short pause> Vorbiți încet.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "icea3",
+  "text": "Simțiți? <short pause> Aerul s-a oprit.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "iceb2",
+  "text": "Stați... <short pause> S-a mișcat ceva dedesubt.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "iceb3",
+  "text": "Gheața geme. <short pause> Ca o ușă veche.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "icec2",
+  "text": "Nu știu ce a fost. <short pause> Dar a trecut chiar pe sub noi.",
+  "style": "hushed, awed, slow"
+ },
+ {
+  "id": "icec3",
+  "text": "S-a dus în adânc. <short pause> Oare știa că suntem aici?",
+  "style": "hushed, awed, slow"
+ },
+ {
+  "id": "icetruth2",
+  "text": "Un secret... <short pause> Mamuții erau stângaci sau dreptaci: își toceau un colț mai mult decât pe celălalt.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "icetruth3",
+  "text": "Un secret... <short pause> Unele balene cântă atât de jos, încât nu le auzim. Doar le simțim.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "stonea2",
+  "text": "Vatra e caldă. <short pause> Cine a plecat așa de grăbit?",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "stonea3",
+  "text": "O peșteră... <short pause> Vorbiți încet. Răspunde.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "stoneb2",
+  "text": "Flacăra... <short pause> tremură.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stoneb3",
+  "text": "Cineva a suflat în foc. <short pause> Eu n-am fost.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stonec2",
+  "text": "Vedeți luminițele acelea? <short pause> Nu sunt stele.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stonec3",
+  "text": "Se uită la noi din întuneric. <short pause> Mai mulți decât credeam.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stoned2",
+  "text": "Priviți. <short pause> Vine la foc... ca un prieten.",
+  "style": "warm, hushed, relieved, slow"
+ },
+ {
+  "id": "stoned3",
+  "text": "Nu mai mârâie. <short pause> Și lui îi e frig.",
+  "style": "warm, hushed, relieved, slow"
+ },
+ {
+  "id": "stonetruth2",
+  "text": "Un secret... <short pause> Într-o peșteră din Franța se văd și azi urmele unui copil, lângă urmele unui lup.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "stonetruth3",
+  "text": "Un secret... <short pause> Cele mai vechi desene ale oamenilor sunt mai bătrâne decât toate orașele din lume.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "egypta2",
+  "text": "Vorbiți în șoaptă. <short pause> Cineva doarme aici de foarte mult timp.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "egypta3",
+  "text": "Pașii noștri... <short pause> sunt primii după o mie de ani.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "egyptb2",
+  "text": "Trei bătăi. <short pause> De unde vin?",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "egyptb3",
+  "text": "Ușa aceea n-a fost deschisă niciodată. <short pause> Și totuși... bate cineva.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "egyptc2",
+  "text": "Răspundeți-i. <short pause> Loviți de trei ori.",
+  "style": "hushed low speaking voice with some tone, daring, very close, slow, clearly articulated"
+ },
+ {
+  "id": "egyptc3",
+  "text": "Vrea să știe dacă e cineva. <short pause> Bateți din palme, de trei ori.",
+  "style": "hushed low speaking voice with some tone, daring, very close, slow, clearly articulated"
+ },
+ {
+  "id": "egyptd2",
+  "text": "S-a făcut liniște. <short pause> Mai bine... o lăsăm închisă.",
+  "style": "hushed, relieved, then doubting"
+ },
+ {
+  "id": "egyptd3",
+  "text": "Unele uși... <short pause> sunt închise cu un motiv.",
+  "style": "hushed, relieved, then doubting"
+ },
+ {
+  "id": "egypttruth2",
+  "text": "Un secret... <short pause> Mierea nu se strică aproape niciodată. S-a găsit miere veche de mii de ani.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "egypttruth3",
+  "text": "Un secret... <short pause> Egiptenii credeau că inima unui om bun e mai ușoară decât o pană.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "castlea2",
+  "text": "Ferestrele sunt luminate. <short pause> Dar nu se vede nimeni.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "castlea3",
+  "text": "E noapte adâncă. <short pause> Până și străjerii vorbesc în șoaptă.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "castleb2",
+  "text": "Auziți cum răsuflă? <short pause> Nu e vântul.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "castleb3",
+  "text": "În turn doarme ceva. <short pause> Ceva cu foc în piept.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "castlec2",
+  "text": "S-a oprit. <short pause> De ce s-a oprit?",
+  "style": "barely audible whisper, frightened"
+ },
+ {
+  "id": "castlec3",
+  "text": "Nu mai respiră. <short pause> Ne ascultă.",
+  "style": "barely audible whisper, frightened"
+ },
+ {
+  "id": "castled2",
+  "text": "A zburat. <short pause> Rămâne secretul nostru.",
+  "style": "hushed, amazed, smiling, slow"
+ },
+ {
+  "id": "castled3",
+  "text": "Acum știți... <short pause> de ce turnul nu are ușă.",
+  "style": "hushed, amazed, smiling, slow"
+ },
+ {
+  "id": "castletruth2",
+  "text": "Un secret... <short pause> Dragoni adevărați există și azi, pe o insulă. Se numesc dragonii de Komodo.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "castletruth3",
+  "text": "Un secret... <short pause> Pe atunci unii măsurau orele cu o lumânare: fiecare semn topit era o oră.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "wara2",
+  "text": "Miroase a ploaie... <short pause> și a castane coapte.",
+  "style": "warm, nostalgic, quiet, slow"
+ },
+ {
+  "id": "wara3",
+  "text": "Orașul... <short pause> în care au crescut străbunicii voștri.",
+  "style": "warm, nostalgic, quiet, slow"
+ },
+ {
+  "id": "warb2",
+  "text": "S-au stins toate ferestrele. <short pause> Una câte una.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "warb3",
+  "text": "Întuneric. <short pause> Un oraș întreg își ține răsuflarea.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "warc2",
+  "text": "Auziți muzica? <short pause> Radioul acela... nu e în priză.",
+  "style": "whispered, uneasy, wondering, slow"
+ },
+ {
+  "id": "warc3",
+  "text": "Cineva dansează în întuneric. <short pause> Sau doar radioul își amintește.",
+  "style": "whispered, uneasy, wondering, slow"
+ },
+ {
+  "id": "ward2",
+  "text": "S-a aprins lumina. <short pause> Și muzica... a tăcut.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "ward3",
+  "text": "Lumină. <short pause> Dar eu tot la radioul acela mă gândesc.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "wartruth2",
+  "text": "Un secret... <short pause> Muzica primelor emisiuni de radio zboară și acum, printre stele.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "wartruth3",
+  "text": "Un secret... <short pause> Pe un disc vechi, un cântec e doar o zgârietură lungă. Acul o face muzică.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "homea2",
+  "text": "Am ajuns. <short pause> Totul e la locul lui.",
+  "style": "warm, relieved, quiet"
+ },
+ {
+  "id": "homea3",
+  "text": "Suntem acasă. <short pause> Sau... aproape.",
+  "style": "warm, relieved, quiet"
+ },
+ {
+  "id": "homeb2",
+  "text": "Auziți pașii? <short pause> Eu i-am mai auzit undeva.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "homeb3",
+  "text": "Cred că... <short pause> n-am închis bine ușa timpului.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "homec2",
+  "text": "Să nu spuneți nimănui. <short pause> O să creadă că e metroul.",
+  "style": "hushed, worried and amused, slow"
+ },
+ {
+  "id": "homec3",
+  "text": "A trecut. <short pause> Mâine o să găsească cineva niște urme... foarte mari.",
+  "style": "hushed, worried and amused, slow"
+ },
+ {
+  "id": "hometruth2",
+  "text": "Un secret... <short pause> Toți călătorim în timp. Câte o secundă... în fiecare secundă.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "hometruth3",
+  "text": "Un secret... <short pause> Casa voastră se rotește acum, odată cu Pământul, cu peste o mie de kilometri pe oră.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "futurea2",
+  "text": "Ce oraș... <short pause> Parcă ne aștepta.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "futurea3",
+  "text": "Ascultați. <short pause> Niciun motor. Niciun claxon.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "futureb2",
+  "text": "Luminile clipesc. <short pause> E o întrebare. Răspundeți.",
+  "style": "whispered, excited, very close, slow"
+ },
+ {
+  "id": "futureb3",
+  "text": "Ne-a văzut. <short pause> Spuneți-i ceva.",
+  "style": "whispered, excited, very close, slow"
+ },
+ {
+  "id": "futurec2",
+  "text": "A înțeles. <short pause> Priviți luminile!",
+  "style": "quiet speaking voice with full tone, not a whisper, delighted, amazed, clearly articulated"
+ },
+ {
+  "id": "futurec3",
+  "text": "Tot orașul... <short pause> v-a răspuns.",
+  "style": "quiet speaking voice with full tone, not a whisper, delighted, amazed, clearly articulated"
+ },
+ {
+  "id": "futuretruth2",
+  "text": "Un secret... <short pause> Delfinii au nume. Fiecare are fluieratul lui.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "futuretruth3",
+  "text": "Un secret... <short pause> Pentru oamenii din trecut, voi sunteți oamenii viitorului.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ }
+]

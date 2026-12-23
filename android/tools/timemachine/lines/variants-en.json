@@ -1,0 +1,392 @@
+[
+ {
+  "id": "hush2",
+  "text": "Stop! <short pause> Not a word.",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "hush3",
+  "text": "Quiet... <short pause> quiet.",
+  "style": "whispered, very close, a warning"
+ },
+ {
+  "id": "notalone2",
+  "text": "Something is here.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "notalone3",
+  "text": "The forest moved.",
+  "style": "whispered, tense, slow"
+ },
+ {
+  "id": "listen2",
+  "text": "Do you feel the floor? <short pause> It is coming.",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "listen3",
+  "text": "Count the steps. <short pause> They are coming closer.",
+  "style": "hushed low voice, tense, slow"
+ },
+ {
+  "id": "silence2",
+  "text": "Hold your breath. <short pause> Now.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "silence3",
+  "text": "Do not move. <short pause> Not a whisper.",
+  "style": "barely audible whisper, holding the breath"
+ },
+ {
+  "id": "heard2",
+  "text": "It heard you... <short pause> Stay where you are.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "heard3",
+  "text": "It is looking at us. <short pause> Do not blink.",
+  "style": "low, urgent, hushed, frightened, clearly articulated"
+ },
+ {
+  "id": "gone2",
+  "text": "<exhales> It is gone. <long pause> I was holding my breath too.",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "gone3",
+  "text": "It left... <long pause> but now it knows the way.",
+  "style": "hushed, relieved, then wondering"
+ },
+ {
+  "id": "truth2",
+  "text": "A secret... <short pause> The biggest T. rex ever found has a name. It is called Scotty.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "truth3",
+  "text": "A secret... <short pause> The dinosaurs looked at the Moon too. The same Moon as yours.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "icea2",
+  "text": "The lake is asleep. <short pause> Speak softly.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "icea3",
+  "text": "Do you feel it? <short pause> The air has stopped.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "iceb2",
+  "text": "Wait... <short pause> Something moved below.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "iceb3",
+  "text": "The ice is groaning. <short pause> Like an old door.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "icec2",
+  "text": "I do not know what it was. <short pause> But it passed right beneath us.",
+  "style": "hushed, awed, slow"
+ },
+ {
+  "id": "icec3",
+  "text": "It went down into the deep. <short pause> Did it know we were here?",
+  "style": "hushed, awed, slow"
+ },
+ {
+  "id": "icetruth2",
+  "text": "A secret... <short pause> Mammoths were left-handed or right-handed: they wore down one tusk more than the other.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "icetruth3",
+  "text": "A secret... <short pause> Some whales sing so low that we cannot hear them. We only feel them.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "stonea2",
+  "text": "The hearth is warm. <short pause> Who left in such a hurry?",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "stonea3",
+  "text": "A cave... <short pause> Speak softly. It answers.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "stoneb2",
+  "text": "The flame... <short pause> is shaking.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stoneb3",
+  "text": "Someone blew on the fire. <short pause> It was not me.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stonec2",
+  "text": "Do you see those little lights? <short pause> They are not stars.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stonec3",
+  "text": "They are watching us from the dark. <short pause> More of them than I thought.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stoned2",
+  "text": "Look. <short pause> It comes to the fire... like a friend.",
+  "style": "warm, hushed, relieved, slow"
+ },
+ {
+  "id": "stoned3",
+  "text": "It has stopped growling. <short pause> It is cold too.",
+  "style": "warm, hushed, relieved, slow"
+ },
+ {
+  "id": "stonetruth2",
+  "text": "A secret... <short pause> In a cave in France you can still see a child's footprints, next to those of a wolf.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "stonetruth3",
+  "text": "A secret... <short pause> The oldest drawings people made are older than every city in the world.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "egypta2",
+  "text": "Whisper. <short pause> Someone has been asleep here for a very long time.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "egypta3",
+  "text": "Our footsteps... <short pause> are the first in a thousand years.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "egyptb2",
+  "text": "Three knocks. <short pause> Where do they come from?",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "egyptb3",
+  "text": "That door has never been opened. <short pause> And yet... someone is knocking.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "egyptc2",
+  "text": "Answer it. <short pause> Knock three times.",
+  "style": "hushed low speaking voice with some tone, daring, very close, slow, clearly articulated"
+ },
+ {
+  "id": "egyptc3",
+  "text": "It wants to know if anyone is here. <short pause> Clap three times.",
+  "style": "hushed low speaking voice with some tone, daring, very close, slow, clearly articulated"
+ },
+ {
+  "id": "egyptd2",
+  "text": "It has gone quiet. <short pause> Better... leave it closed.",
+  "style": "hushed, relieved, then doubting"
+ },
+ {
+  "id": "egyptd3",
+  "text": "Some doors... <short pause> are closed for a reason.",
+  "style": "hushed, relieved, then doubting"
+ },
+ {
+  "id": "egypttruth2",
+  "text": "A secret... <short pause> Honey almost never goes bad. Some has been found that is thousands of years old.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "egypttruth3",
+  "text": "A secret... <short pause> The Egyptians believed that a good person's heart is lighter than a feather.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "castlea2",
+  "text": "The windows are lit. <short pause> But there is no one to be seen.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "castlea3",
+  "text": "It is the dead of night. <short pause> Even the guards are whispering.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "castleb2",
+  "text": "Do you hear it breathing? <short pause> That is not the wind.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "castleb3",
+  "text": "Something sleeps in the tower. <short pause> Something with fire in its chest.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "castlec2",
+  "text": "It stopped. <short pause> Why did it stop?",
+  "style": "barely audible whisper, frightened"
+ },
+ {
+  "id": "castlec3",
+  "text": "It is not breathing any more. <short pause> It is listening to us.",
+  "style": "barely audible whisper, frightened"
+ },
+ {
+  "id": "castled2",
+  "text": "It flew away. <short pause> This stays our secret.",
+  "style": "hushed, amazed, smiling, slow"
+ },
+ {
+  "id": "castled3",
+  "text": "Now you know... <short pause> why the tower has no door.",
+  "style": "hushed, amazed, smiling, slow"
+ },
+ {
+  "id": "castletruth2",
+  "text": "A secret... <short pause> There are real dragons even today, on an island. They are called Komodo dragons.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "castletruth3",
+  "text": "A secret... <short pause> Back then some people told the time with a candle: every mark it melted was an hour.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "wara2",
+  "text": "It smells of rain... <short pause> and roasted chestnuts.",
+  "style": "warm, nostalgic, quiet, slow"
+ },
+ {
+  "id": "wara3",
+  "text": "The city... <short pause> where your great-grandparents grew up.",
+  "style": "warm, nostalgic, quiet, slow"
+ },
+ {
+  "id": "warb2",
+  "text": "All the windows went dark. <short pause> One by one.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "warb3",
+  "text": "Darkness. <short pause> A whole city is holding its breath.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "warc2",
+  "text": "Do you hear the music? <short pause> That radio... is not plugged in.",
+  "style": "whispered, uneasy, wondering, slow"
+ },
+ {
+  "id": "warc3",
+  "text": "Someone is dancing in the dark. <short pause> Or perhaps the radio is remembering.",
+  "style": "whispered, uneasy, wondering, slow"
+ },
+ {
+  "id": "ward2",
+  "text": "The lights are on. <short pause> And the music... has stopped.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "ward3",
+  "text": "Light. <short pause> But I am still thinking about that radio.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "wartruth2",
+  "text": "A secret... <short pause> The music of the first radio broadcasts is still flying, out among the stars.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "wartruth3",
+  "text": "A secret... <short pause> On an old record a song is just one long scratch. The needle turns it into music.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "homea2",
+  "text": "We made it. <short pause> Everything is where it was.",
+  "style": "warm, relieved, quiet"
+ },
+ {
+  "id": "homea3",
+  "text": "We are home. <short pause> Or... almost.",
+  "style": "warm, relieved, quiet"
+ },
+ {
+  "id": "homeb2",
+  "text": "Do you hear the steps? <short pause> I have heard them somewhere before.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "homeb3",
+  "text": "I think... <short pause> we did not close the door of time.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "homec2",
+  "text": "Do not tell anyone. <short pause> They will think it was the metro.",
+  "style": "hushed, worried and amused, slow"
+ },
+ {
+  "id": "homec3",
+  "text": "It has gone by. <short pause> Tomorrow someone will find some... very big footprints.",
+  "style": "hushed, worried and amused, slow"
+ },
+ {
+  "id": "hometruth2",
+  "text": "A secret... <short pause> We are all travelling in time. One second... every second.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "hometruth3",
+  "text": "A secret... <short pause> Your house is turning with the Earth right now, at more than a thousand kilometres an hour.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "futurea2",
+  "text": "What a city... <short pause> As if it were waiting for us.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "futurea3",
+  "text": "Listen. <short pause> No engines. No horns.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "futureb2",
+  "text": "The lights are blinking. <short pause> It is a question. Answer.",
+  "style": "whispered, excited, very close, slow"
+ },
+ {
+  "id": "futureb3",
+  "text": "It has seen us. <short pause> Say something to it.",
+  "style": "whispered, excited, very close, slow"
+ },
+ {
+  "id": "futurec2",
+  "text": "It understood. <short pause> Look at the lights!",
+  "style": "quiet speaking voice with full tone, not a whisper, delighted, amazed, clearly articulated"
+ },
+ {
+  "id": "futurec3",
+  "text": "The whole city... <short pause> answered you.",
+  "style": "quiet speaking voice with full tone, not a whisper, delighted, amazed, clearly articulated"
+ },
+ {
+  "id": "futuretruth2",
+  "text": "A secret... <short pause> Dolphins have names. Each has a whistle of its own.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "futuretruth3",
+  "text": "A secret... <short pause> To the people of the past, you are the people of the future.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ }
+]

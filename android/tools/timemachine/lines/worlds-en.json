@@ -1,0 +1,162 @@
+[
+ {
+  "id": "icea",
+  "text": "How quiet it is... <short pause> Not even the wind.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "iceb",
+  "text": "Do you hear? <short pause> The ice... is talking.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "icec",
+  "text": "There was something under us. <long pause> Something... very big.",
+  "style": "hushed, awed, slow"
+ },
+ {
+  "id": "icetruth",
+  "text": "Let me tell you something... <short pause> Ice really does sing, when it cracks.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "stonea",
+  "text": "Someone was here. <short pause> The fire is still burning.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "stoneb",
+  "text": "The fire... <short pause> is dying.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stonec",
+  "text": "We are not alone in this cave. <short pause> Count the eyes.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "stoned",
+  "text": "One of them... <short pause> stayed.",
+  "style": "warm, hushed, relieved, slow"
+ },
+ {
+  "id": "stonetruth",
+  "text": "Let me tell you something... <short pause> Every dog in the world comes from wolves.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "egypta",
+  "text": "No one... <short pause> is allowed in here any more.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "egyptb",
+  "text": "Did you hear that? <short pause> It comes from... behind the door.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "egyptc",
+  "text": "Knock back. <short pause> Three times.",
+  "style": "hushed low speaking voice with some tone, daring, very close, slow, clearly articulated"
+ },
+ {
+  "id": "egyptd",
+  "text": "Maybe... <short pause> it was only the wind.",
+  "style": "hushed, relieved, then doubting"
+ },
+ {
+  "id": "egypttruth",
+  "text": "Let me tell you something... <short pause> Inside the Great Pyramid there is a huge empty space no one has ever entered.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "castlea",
+  "text": "This castle... <short pause> is not asleep.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "castleb",
+  "text": "Do you see the light in the tower? <short pause> It breathes.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "castlec",
+  "text": "Shhh... <short pause> It woke up.",
+  "style": "barely audible whisper, frightened"
+ },
+ {
+  "id": "castled",
+  "text": "No one will ever believe us.",
+  "style": "hushed, amazed, smiling, slow"
+ },
+ {
+  "id": "castletruth",
+  "text": "Let me tell you something... <short pause> On old maps, people drew monsters in the places no one had been to.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "wara",
+  "text": "Bucharest. <short pause> Nineteen thirty.",
+  "style": "warm, nostalgic, quiet, slow"
+ },
+ {
+  "id": "warb",
+  "text": "The power is out... <short pause> in the whole city.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "warc",
+  "text": "Then... <short pause> that radio... how is it playing?",
+  "style": "whispered, uneasy, wondering, slow"
+ },
+ {
+  "id": "ward",
+  "text": "There. <short pause> As if nothing had happened.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "wartruth",
+  "text": "Let me tell you something... <short pause> Back then, in the evening, the whole family gathered round the radio.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "homea",
+  "text": "<exhales> Home.",
+  "style": "warm, relieved, quiet"
+ },
+ {
+  "id": "homeb",
+  "text": "Wait a moment... <short pause> Something followed us.",
+  "style": "whispered, very close, tense, slow"
+ },
+ {
+  "id": "homec",
+  "text": "Do you think... <short pause> it knows the way back?",
+  "style": "hushed, worried and amused, slow"
+ },
+ {
+  "id": "hometruth",
+  "text": "Let me tell you something... <short pause> Dinosaurs still live among us. We call them birds.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ },
+ {
+  "id": "futurea",
+  "text": "There is no one here. <short pause> And yet... the lights are on.",
+  "style": "hushed low voice, wondering, slow"
+ },
+ {
+  "id": "futureb",
+  "text": "I think the city is talking to us. <short pause> Answer it.",
+  "style": "whispered, excited, very close, slow"
+ },
+ {
+  "id": "futurec",
+  "text": "The city... <short pause> heard you.",
+  "style": "quiet speaking voice with full tone, not a whisper, delighted, amazed, clearly articulated"
+ },
+ {
+  "id": "futuretruth",
+  "text": "Let me tell you something... <short pause> This city has not been built yet. <short pause> Maybe you will build it.",
+  "style": "quiet normal speaking voice with full tone, not a whisper, amused and mysterious, clearly articulated"
+ }
+]

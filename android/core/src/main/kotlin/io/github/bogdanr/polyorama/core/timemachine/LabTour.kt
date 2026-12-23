@@ -13,7 +13,7 @@ import kotlin.math.floor
  * Five stations round the room, each with a lesson in three steps. A step is one sentence, said by
  * the narrator and shown on the station's own wall, while the mechanism **does** what the sentence
  * says (the pendulum is shortened and beats faster) and a lamp picks the station out. The stations
- * take turns; the scene's `mechanism` setting keeps the tour at one of them.
+ * take turns.
  *
  * The tour's clock (the **cue**) is seconds since the tour began, the same on every wall: a pure
  * function of the trip, so the walls, the mechanisms and the narrator agree without messages.
@@ -31,9 +31,6 @@ object LabTour {
     }
 
     val STATIONS = Station.values().toList()
-    /** The `mechanism` setting's options: the tour, or one station. */
-    val KEYS = listOf("auto") + STATIONS.map { it.key }
-    const val MECHANISM = "mechanism"
     /** Where the machine itself stands: ahead. */
     const val MACHINE_AT = 0.5
     /** [place]'s name for the machine (the stations are 0 until [STATIONS].size). */
@@ -100,11 +97,10 @@ object LabTour {
         // of the benches that share this place, the one whose turn is now or next
         fun holder(now: Int): Int = STATIONS.indices.filter { RIGHTWARDS.indexOf(it) % m == slot }.minByOrNull { Math.floorMod(it - now, STATIONS.size) }!!
         // before the tour: the bench that will be first is already there
-        val s = at(cue) ?: return if (holder(if (cue <= -WAITS) floor(-cue / WAITS).toInt() - 1 else 0) == item) 1.0 else 0.0
+        val s = at(cue) ?: return if (holder(0) == item) 1.0 else 0.0
         if (holder(s.station) != item) return 0.0
-        // (it was there before the tour began; and a tour kept at one station never sends its bench away)
-        if (cue >= KEPT || cue < STATION_S && holder(0) == item && s.station == 0) return if (cue >= KEPT) 1.0 else
-            (if (holder(1) != item) 1 - ramp(s.local, STATION_S - 2.2, STATION_S - 0.3) else 1.0)
+        // (it was there before the tour began)
+        if (cue < STATION_S && holder(0) == item && s.station == 0) return if (holder(1) != item) 1 - ramp(s.local, STATION_S - 2.2, STATION_S - 0.3) else 1.0
         val came = if (holder(Math.floorMod(s.station - 1, STATIONS.size)) != item) ramp(s.local, 0.2, 2.0) else 1.0
         val goes = if (holder(Math.floorMod(s.station + 1, STATIONS.size)) != item) 1 - ramp(s.local, STATION_S - 2.2, STATION_S - 0.3) else 1.0
         return came * goes
@@ -169,18 +165,6 @@ object LabTour {
     /** Where the tour is: which station, which step (-1 = the lamp is finding it, or it rests), seconds into the step and into the station. */
     class State(val station: Int, val step: Int, val u: Double, val local: Double)
 
-    /** The tour's clock from seconds since it began ([tour], negative before): all stations in turn, or only [mechanism] - 1. */
-    fun cue(mechanism: Int, tour: Double): Double = when {
-        mechanism <= 0 || mechanism > STATIONS.size -> tour
-        // kept at one station: its turn over and over, told apart from the tour by [KEPT] (before it begins: by which station waits)
-        tour < 0 -> tour - mechanism * WAITS
-        else -> KEPT + (mechanism - 1) * STATION_S + tour % STATION_S
-    }
-
-    /** A cue from here on is of a tour kept at one station (a whole number of rounds, so [at] reads it as any other). */
-    private const val KEPT = 1000 * 5 * STATION_S
-    private const val WAITS = 1e6
-
     /** The tour at [cue]; null before it begins. */
     fun at(cue: Double): State? {
         if (cue < 0 || cue.isNaN()) return null
@@ -217,20 +201,19 @@ object LabTour {
      * The steps shown between [fromS] and [toS] seconds into [trip] (which arrived in the laboratory):
      * what [TimeMachineFacts.between] gives for this world.
      */
-    fun between(trip: TimeMachine.Trip, mechanism: Int, fromS: Double, toS: Double): List<TimeMachineFacts.Shown> {
+    fun between(trip: TimeMachine.Trip, fromS: Double, toS: Double): List<TimeMachineFacts.Shown> {
         val start = trip.arriveS + FIRST_S
         if (toS < start) return emptyList()
-        val one = mechanism in 1..STATIONS.size
         val out = ArrayList<TimeMachineFacts.Shown>()
         var k = maxOf(0L, floor((fromS - start) / STATION_S).toLong() - 1)
         while (true) {
             val t0 = start + k * STATION_S
             if (t0 > toS) break
-            val station = if (one) mechanism - 1 else Math.floorMod(k, STATIONS.size.toLong()).toInt()
+            val station = Math.floorMod(k, STATIONS.size.toLong()).toInt()
             for (step in 0 until STEPS) {
                 val at = t0 + INTRO_S + step * STEP_S
                 if (at > toS || at + SHOWN_S <= fromS) continue
-                out += TimeMachineFacts.Shown(lesson(station, step), at, SHOWN_S, k, station * STEPS + step, station)
+                out += TimeMachineFacts.Shown(lesson(station, step), at, SHOWN_S, k, station * STEPS + step, station, id = TimeMachineFacts.POOL.getValue(TimeMachine.Era.LAB)[station * STEPS + step].first)
             }
             k++
         }

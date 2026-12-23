@@ -3195,19 +3195,8 @@
     <string name="opt_tm_home">Home</string>
     <string name="opt_tm_future">The future</string>
     <string name="opt_tm_lab">Laboratory</string>
-    <string name="set_timemachine_mechanism">Mechanism</string>
-    <string name="opt_tm_tour">Guided tour</string>
-    <string name="opt_tm_clock">Clockwork</string>
-    <string name="opt_tm_power">Generator</string>
-    <string name="opt_tm_atomic">Atomic clock</string>
-    <string name="opt_tm_dating">How old is it?</string>
-    <string name="opt_tm_gyro">Gyroscope</string>
     <string name="opt_tm_short">Short</string>
     <string name="opt_tm_long">Long</string>
-    <string name="set_timemachine_subwoofer">Subwoofer</string>
-    <string name="opt_tm_detect">As set up in the room</string>
-    <string name="opt_tm_with">Yes</string>
-    <string name="opt_tm_without">No</string>
     <!-- Pad Live (SMC-PAD plan PD1) -->
     <string name="midilive_title">MIDI device</string>
     <string name="midilive_link_test">Test input</string>
