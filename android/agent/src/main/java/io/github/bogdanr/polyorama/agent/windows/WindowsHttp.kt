@@ -49,6 +49,9 @@ class WindowsHttp(private val svc: AgentService) {
 
     companion object {
         const val CATALOG_URL = WindowsPlaces.CATALOG_URL
+        /** Tells the other walls whether this one's window is open, in order. */
+        private val teller = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "windows-opened").apply { isDaemon = true } }
+        private val told = java.util.concurrent.atomic.AtomicInteger()
     }
 
     private fun ok(vararg kv: Pair<String, Any?>) = Out(200, linkedMapOf(*kv))
@@ -358,9 +361,13 @@ class WindowsHttp(private val svc: AgentService) {
         val r = fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0"), units, who, extra = mapOf("open" to open)) {
             WindowsOpen.set(open); AgentLog.add("windows: ${if (open) "opened" else "shut"} by $who"); true
         }
-        if (me in units) thread(name = "windows-opened") {
+        // One after the other and only the newest: "open" that came after "shut" left a wall loud.
+        val turn = told.incrementAndGet()
+        if (me in units) teller.execute {
+            if (turn != told.get()) return@execute
+            val now = WindowsOpen.target
             val rest = svc.store.members().map { it.unitId }.filter { it != me && svc.store.online(it) }
-            fanOut("/api/windows/open", mapOf("on" to if (open) "1" else "0", "opened" to me), rest, who) { true }
+            fanOut("/api/windows/open", mapOf("on" to if (now) "1" else "0", "opened" to me), rest, who) { true }
         }
         return r
     }

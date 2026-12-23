@@ -71,6 +71,10 @@ class HomeActivity : Activity(), Cluster.Listener {
         /** How long the start hint of a scene stays on the active wall. */
         private const val HINT_MS = 5000L
 
+        /** Every launcher Android keeps (main thread), and the one that was in front last: only that one acts on the remote. */
+        private val alive = ArrayList<HomeActivity>()
+        @Volatile private var front: HomeActivity? = null
+
         /** ms since boot when HOME was first created in this process. */
         @Volatile var createdAtElapsed = -1L
             private set
@@ -183,6 +187,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         // The scene settings file loaded off the main thread: the first render reads it (fast start).
         Thread({ runCatching { getSharedPreferences("scenes", MODE_PRIVATE).all } }, "prefs-warm").start()
         instance = this
+        alive += this
+        if (front == null) front = this
         CrashLog.install(this)
         // HOME resumes before AgentService exists: guard its PS from here too
         io.github.bogdanr.polyorama.agent.gamepad.PadKeys.guardScreens(application)
@@ -236,8 +242,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             bodyRoot = android.widget.FrameLayout(this).apply {
                 addView(body, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
-            fx.onUpdate = bodyUpdate
-            io.github.bogdanr.polyorama.agent.entity.EntityStage.stageListener = { bodySync() }
+            listenBody()
             bodySync()
         }
     }
@@ -257,6 +262,14 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (bodyShown) { body?.postInvalidate(); if (layerOn) bodyLayer?.wake() }
         if (fx != null && (overlayWanted(fx) && resumed) != bodyShown) handler.post(::bodySync)
         if (fx != null && layerWanted(fx) != layerOn) handler.post(::layerSync)
+    }
+
+    private val stageListener: () -> Unit = { bodySync() }
+
+    private fun listenBody() {
+        if (bodyRoot == null) return
+        AgentService.instance?.kinectFx?.onUpdate = bodyUpdate
+        io.github.bogdanr.polyorama.agent.entity.EntityStage.stageListener = stageListener
     }
 
     /** Main thread: the body layer is a child of [bodyRoot]. */
@@ -420,13 +433,15 @@ class HomeActivity : Activity(), Cluster.Listener {
         hideCodeOverlay()
         hideBtCard()
         AgentService.instance?.bluetooth?.let { if (it.onWall === btWall) it.onWall = null }
-        if (instance === this) instance = null
+        alive -= this
+        if (front === this) front = alive.lastOrNull()
+        if (instance === this) instance = alive.lastOrNull()
         cluster?.removeListener(this)
         AgentService.instance?.roomOrNull?.offChange(roomChanged)
         handler.removeCallbacksAndMessages(null)
         stripWindow(false)
         bodyWindow(false)
-        io.github.bogdanr.polyorama.agent.entity.EntityStage.stageListener = null
+        io.github.bogdanr.polyorama.agent.entity.EntityStage.let { if (it.stageListener === stageListener) it.stageListener = null }
         bodyLayer?.release()
         netWindow(null, immediate = true)
         AgentService.instance?.kinectFx?.let { if (it.onUpdate === bodyUpdate) it.onUpdate = null }
@@ -435,12 +450,37 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     override fun onStart() {
         super.onStart()
+        stopped = false
         sweepPending = true // back from screen off or from an app: run the wake sweep
+    }
+
+    override fun onStop() {
+        stopped = true
+        super.onStop()
+    }
+
+    private var stopped = false
+
+    /**
+     * Android keeps one launcher for the Home button and another for our own starts (their tasks differ in type, so
+     * `singleTask` does not join them). The one left behind heard the cluster too, and every press on the remote was done
+     * twice: a window opened and shut at once (p3, p8, 2026-12-23). The one in front stays.
+     */
+    private val onlyOne = Runnable {
+        if (resumed) for (a in alive.toList()) if (a !== this && a.stopped && !a.isFinishing) {
+            AgentLog.add("launcher: a second one was left behind; closed")
+            a.finish()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         current = this
+        front = this
+        instance = this
+        listenBody()
+        handler.removeCallbacks(onlyOne)
+        handler.postDelayed(onlyOne, 1500)
         AgentService.instance?.bluetooth?.onWall = btWall
         scene.onResume()
         launchedExternal = false
@@ -589,6 +629,7 @@ class HomeActivity : Activity(), Cluster.Listener {
     // ---- State -> screen -----------------------------------------------------------------------
 
     override fun onUpdate(state: UiState, effects: List<Effect>) {
+        if (front !== this) return // a launcher left behind ([onlyOne]): the other one does it; onResume renders
         if (langChanged()) return
         // Hidden under a film, nothing new to show: the cluster's 1 s refresh (liveness) was a full render
         // nobody saw. A state change or an effect still renders, and so does onResume.

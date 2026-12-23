@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-23
+- en: The remote: a press no longer counts twice on a wall that had been started in two ways; a window opened and shut again at once
+  ro: Telecomanda: o apăsare nu mai contează de două ori pe un perete pornit în două feluri; fereastra se deschidea și se închidea la loc imediat
 - en: Windows: when a camera's picture drops, the window keeps the last one, then mists over, then turns to night, and clears when the camera is back; no more black glass and "no signal". Cameras are played with a few seconds in hand, so short hiccups do not show
   ro: Ferestre: când o cameră se întrerupe, fereastra păstrează ultima imagine, apoi se aburește, apoi se lasă noaptea, și se limpezește când revine camera; gata cu geamul negru și „fără semnal”. Camerele rulează cu câteva secunde de rezervă, așa că sughițurile scurte nu se văd
 - en: VMS-1: the sampler has a beat of its own. PAD BANK turns the pads into the sixteen steps of the sound you played last; hold a step and turn a knob for its loudness, pitch, a roll, the bars it is heard in and its length. Eight patterns, in Session beside the drums and the bass, and in the songs
