@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(os.path
 W = os.environ.get("HY300_SONGS_DIR", "/mnt/nvme0n1p6/hy300/tmp/songs"); os.makedirs(W, exist_ok=True)
 KITS = os.path.join(os.environ.get("HY300_SAMPLER_DIR", "/mnt/nvme0n1p6/hy300/sampler"), "candidates")
 IDS = {k: 1701 + i for i, k in enumerate(("aurora", "metro", "vinyl", "neon", "pulsar", "kalimba"))}      # a song has the same id on every wall, so two walls that meet do not have it twice
-FIRST = 16                                                  # place 17: Songs' second bank
+FIRST = 0                                                   # Songs' first page, where a wall opens
 
 LEVELS = {".": 0, "o": 45, "-": 75, "x": 100, "X": 127}
 def row(t):

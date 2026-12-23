@@ -98,20 +98,21 @@ class SamplerStore(private val dir: File) {
 
     /**
      * What nobody plays goes: the copies [copyOf] made of a locked kit ([every]: any kit) that are neither on the pads
-     * nor in [wanted] (the songs' kits), then the takes no kit has, once they are a day old. For a start of the
+     * nor in [wanted] (the songs' kits), then the takes no kit has, once they are a day old ([every]: an hour). For a start of the
      * instrument, when nothing can be taken back any more. Returns the kits that went.
      */
     fun tidy(wanted: Set<String>, every: Boolean = false, now: Long = System.currentTimeMillis()): List<String> {
         val on = current; val locks = locked()
         val gone = kits().filter { k -> k != HOME && k != on && k !in wanted && (every || COPY.matchEntire(k)?.let { it.groupValues[1] in locks } == true) }
         gone.forEach { dropKit(it) }
-        prune(used(), DAY_MS, now)
+        prune(used(), if (every) HOUR_MS else DAY_MS, now)
         return gone
     }
 
     companion object {
         private val COPY = Regex("(.+)-\\d{1,2}")
         private const val DAY_MS = 86_400_000L
+        private const val HOUR_MS = 3_600_000L
         private val ID = Regex("[0-9a-f]{16}")
         /** A kit's name: small letters, digits and dashes. */
         val NAME = Regex("[a-z0-9][a-z0-9-]{0,31}")

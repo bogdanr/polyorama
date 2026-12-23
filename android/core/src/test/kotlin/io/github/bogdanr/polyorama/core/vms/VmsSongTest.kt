@@ -679,4 +679,27 @@ class VmsSongTest {
         assertTrue(mirror.vms.canUndo); mirror.vms.undo(); net.run(2500)
         for (x in all) { assertEquals(was, x.vms.songId, "device ${x.n}"); assertEquals(DrumPattern.HIT, x.vms.drums.pattern[DrumVoice.KICK, 0], "device ${x.n}") }
     }
+
+    /** The phone's shelf: a kit whose only song is in the bin goes, a wall keeps it as long as the bin does. */
+    @Test fun aKitGoesWithItsSong() {
+        val mem = object : VmsSongs.Store {
+            val files = LinkedHashMap<String, String>()
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+            override fun delete(name: String) { files.remove(name) }
+            override fun list() = files.keys.toList()
+        }
+        val dir = java.nio.file.Files.createTempDirectory("kits").toFile()
+        try {
+            val st = io.github.bogdanr.polyorama.core.sampler.SamplerStore(dir)
+            for (k in listOf("aurora", "old", "walls")) st.kit(k, "sampler 1\n")
+            st.current = "aurora"
+            val s = VmsSongs(mem)
+            fun song(kit: String) = """{"format":"polyorama.vms","version":2,"tempo":120,"sampler":{"kit":"$kit"}}"""
+            assertTrue(s.put(0, 11, song("aurora"), "A", 0)); assertTrue(s.put(1, 12, song("old"), "B", 1)); assertTrue(s.bin(1))
+            val v = VmsInstrument(Fake()).also { it.init(); it.songs = s; it.sampler.open(st) }
+            assertEquals(emptyList(), v.tidy())
+            assertEquals(listOf("old", "walls"), v.tidy(every = true)); assertEquals(listOf("home", "aurora"), st.kits())
+        } finally { dir.deleteRecursively() }
+    }
 }

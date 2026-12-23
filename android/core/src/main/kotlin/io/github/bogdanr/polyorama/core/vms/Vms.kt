@@ -270,12 +270,12 @@ class VmsInstrument(private val port: SynthPort) {
     /** Choosing another kit for the sampler. */
     val shelf = io.github.bogdanr.polyorama.core.sampler.KitShelf(sampler, port)
     private fun turnKit(atMs: Long) { beat.handOver(if (atMs < 0) port.nowMs() else atMs); sampler.turn(atMs) }
-    private fun kitsOf(s: VmsSongs): Set<String> = s.texts().mapNotNull { KIT_IN_SONG.find(it)?.groupValues?.get(1) }.toSet()
+    private fun kitsOf(s: VmsSongs, bin: Boolean = true): Set<String> = (if (bin) s.texts() else s.listing().mapNotNull { s.text(it.place) }).mapNotNull { KIT_IN_SONG.find(it)?.groupValues?.get(1) }.toSet()
     init { sampler.wanted = { songs?.let { kitsOf(it) } ?: emptySet() } }
-    /** Forgets the kits and takes no song plays ([io.github.bogdanr.polyorama.core.sampler.SamplerStore.tidy]); without songs to ask, none. Files: not for the thread that plays. */
-    fun tidy(every: Boolean = false, keep: Set<String> = emptySet()): List<String> {
+    /** Forgets the kits and takes no song plays, with [every] those of the songs in the bin too ([io.github.bogdanr.polyorama.core.sampler.SamplerStore.tidy]); without songs to ask, none. Files: not for the thread that plays. */
+    fun tidy(every: Boolean = false): List<String> {
         val st = sampler.store ?: return emptyList(); val s = songs ?: return emptyList()
-        return st.tidy(kitsOf(s) + keep + sampler.kit, every).also { if (it.isNotEmpty()) sampler.relist() }
+        return st.tidy(kitsOf(s, bin = !every) + sampler.kit, every).also { if (it.isNotEmpty()) sampler.relist() }
     }
     init { beat.atBar = { at -> if (sampler.recPad < 0) shelf.bar(at, ::turnKit) } }
     /** Machine [m]'s eight patterns. */
