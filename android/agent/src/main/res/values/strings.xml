@@ -1101,6 +1101,7 @@
     <string name="vms_hint_record_playing">Play notes, move handles: the pattern keeps them</string>
     <string name="vms_hint_record_stopped">Play: the beat starts with your first note</string>
     <string name="vms_swing">Swing</string>
+    <string name="vms_pump">Pump</string>
     <string name="vms_hint_slot_playing">OK plays this pattern from the next bar. Hold OK to empty it</string>
     <string name="vms_hint_slot_stopped">OK plays this pattern. Hold OK to empty it</string>
     <string name="vms_hint_slot_empty">OK copies the pattern playing here, and plays it</string>
@@ -3357,7 +3358,7 @@
     <string name="vms_tape">Tape</string>
     <string name="pad_v_how_rec_sampler_tape">tap|Record · hold|With a pad: record over it</string>
     <string name="pad_v_how_rec_sampler_tape_1">hold|Records the room onto this sound</string>
-    <string name="pad_v_how_rec_sampler_1">tap|Record · hold|Clear this sound</string>
+    <string name="pad_v_how_rec_sampler_1">tap|Record · hold|Clear this sound · hold|3 s: everything from zero</string>
     <string name="pad_v_knobs_tape">the tape machine: orange</string>
     <string name="pad_v_knobs_beat">the beat: white</string>
     <string name="pad_v_pads_sampler_tape_1">the machine\'s keys</string>
@@ -3469,11 +3470,11 @@
     <string name="pad_v_how_play">tap|Play or stop</string>
     <string name="pad_v_how_stop">tap|Stop · again|Undo · hold|Redo</string>
     <string name="pad_v_how_rec">tap|Record</string>
-    <string name="pad_v_how_rec_drums">tap|Record · hold|Clear this drum</string>
-    <string name="pad_v_how_rec_bass">tap|Record · hold|Clear the line</string>
-    <string name="pad_v_how_rec_session">tap|Record · hold|With a pattern: empty it</string>
-    <string name="pad_v_how_rec_songs">tap|Record · hold|With an empty pad: a new song</string>
-    <string name="pad_v_how_rec_sampler">tap|Record · hold|With a pad: record over it</string>
+    <string name="pad_v_how_rec_drums">tap|Record · hold|Clear this drum · hold|3 s: everything from zero</string>
+    <string name="pad_v_how_rec_bass">tap|Record · hold|Clear the line · hold|3 s: everything from zero</string>
+    <string name="pad_v_how_rec_session">tap|Record · hold|With a pattern: empty it · hold|3 s: everything from zero</string>
+    <string name="pad_v_how_rec_songs">tap|Record · hold|With an empty pad: a new song · hold|3 s: everything from zero</string>
+    <string name="pad_v_how_rec_sampler">tap|Record · hold|With a pad: record over it · hold|3 s: everything from zero</string>
     <string name="pad_v_to_sounds">Sounds</string>
     <string name="pad_v_to_steps">Steps</string>
     <string name="pad_v_tape_out_0">&lt; or &gt;: back to the sounds</string>
@@ -3485,6 +3486,12 @@
     <string name="pad_v_muted">Muted · tap it again to bring it back</string>
     <string name="pad_v_unmuted">Back on</string>
     <string name="pad_v_song_new">New empty song</string>
+    <string name="pad_v_holding_zero">Keep holding: everything from zero</string>
+    <string name="pad_v_zero">From zero</string>
+    <string name="pad_v_zero_bar">From zero at the next bar · the old song is kept</string>
+    <string name="pad_v_zero_kept">From zero · the old song is kept · Stop brings it back</string>
+    <string name="pad_v_unzero">Back to the song before</string>
+    <string name="vms_songs_zero">Start from zero</string>
     <string name="pad_v_song_copied">Copied into a new song</string>
     <string name="pad_v_song_back">Back to how it was, from the next bar</string>
     <string name="pad_v_song_plays">This song is playing</string>

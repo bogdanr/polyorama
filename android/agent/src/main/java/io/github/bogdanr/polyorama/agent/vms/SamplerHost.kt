@@ -58,6 +58,11 @@ object SamplerHost {
             val f = q["id"]?.let { s.file(it) } ?: return bad(404, "no such take")
             return VmsSongsHost.Out(200, f.readBytes(), "audio/wav")
         }
+        // a kit as its file has it, for a device that keeps kits of its own (a phone): what is on its pads, take by take
+        if (m == "GET" && p == "/api/sampler/kit") {
+            val name = q["name"]?.takeIf { it in s.kits() } ?: return bad(404, "no such kit")
+            return VmsSongsHost.Out(200, "name" to name, "text" to s.kit(name).orEmpty(), "locked" to (name in s.locked()))
+        }
         if (p != "/api/sampler") return bad(404, "not found")
         // (the wall that is heard has the kit that sounds)
         if (q["here"] != "1") {

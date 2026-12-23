@@ -50,7 +50,7 @@ class SheetsTest {
         val (d1, d2) = knobs("pad_v_drums", 0)
         // (K1 is the volume in both banks: the second bank's name is left out where it is the first's)
         assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "vms_decay", "vms_tone", "", "", ""), d1)
-        assertEquals(listOf("", "vms_swing", "vms_tempo", "vms_voice", "", "", "", ""), d2)
+        assertEquals(listOf("", "vms_swing", "vms_tempo", "vms_voice", "vms_pump", "", "", ""), d2)
         assertEquals(d1 to d2, knobs("pad_v_drums", 1), "the knobs are the same whichever bank the pads are in")
         val (b1, b2) = knobs("pad_v_bass", 0)
         assertEquals(listOf("pad_v_volume", "vms_drive", "vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance"), b1)

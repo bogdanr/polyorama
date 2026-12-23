@@ -113,10 +113,10 @@
 /* ---- DRUMS: eight 1-voice synths on bus 4 -----------------------------------------------
  * All: v0 SILENT root with the amp envelope "A0,1,<decay>,0,15,0" (one-shot; a note-off chokes
  * in 15 ms). Hit = "i<id>l<vel>Z" (no note needed on a 1-voice synth). Level = "i<id>iV<x>Z". */
-#define VMS_KICK_INIT  "i40iv1y4if8uv0w20c1a1,,1,1A0,1,300,0,15,0Zv1w0a1,,0,0f50,0,0,0,2.5B0,1,45,0,0,0Z"
-#define VMS_SNARE_INIT "i41iv1y4if8uv0w20c1a1,,1,1A0,1,180,0,15,0Zv1w0c2a0.7,,0,0f185,0,0,0,0.6B0,1,25,0,0,0Zv2w5a0.5,,0,0G3F2000,0R1Z"
-#define VMS_CHH_INIT   "i42iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,45,0,15,0Zv1w5a0.8,,0,0Z"
-#define VMS_OHH_INIT   "i43iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,350,0,15,0Zv1w5a0.8,,0,0Z"
+#define VMS_KICK_INIT  "i40iv1y4if8uv0w20c1a1,,1,1A0,1,300,0,15,0Zv1w0c2a1,,0,0f50,0,0,0,2.5B0,1,34,0,0,0Zv2w5a0.4,,0,1G1F4000,0R0.7A0,1,8,0,0,0Z"
+#define VMS_SNARE_INIT "i41iv1y4if8uv0w20c1a1,,1,1A0,1,180,0,15,0Zv1w0c3a0.85,,0,1f185,0,0,0,0.6B0,1,25,0,0,0A0,1,150,0,0,0Zv3w0c2a0.45,,0,1f331,0,0,0,0.4B0,1,20,0,0,0A0,1,80,0,0,0Zv2w5a0.5,,0,0G3F1400,0R1Z"
+#define VMS_CHH_INIT   "i42iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,45,0,15,0Zv1w5c2a0.55,,0,0Zv2w1c3a0.4,,0,0f3170,0Zv3w1a0.4,,0,0f4483,0Z"
+#define VMS_OHH_INIT   "i43iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,350,0,15,0Zv1w5c2a0.55,,0,0Zv2w1c3a0.4,,0,0f3170,0Zv3w1a0.4,,0,0f4483,0Z"
 #define VMS_LTOM_INIT  "i44iv1y4if8uv0w20c1a1,,1,1A0,1,280,0,15,0Zv1w0a1,,0,0f90,0,0,0,0.8B0,1,40,0,0,0Z"
 #define VMS_HTOM_INIT  "i45iv1y4if8uv0w20c1a1,,1,1A0,1,220,0,15,0Zv1w0a1,,0,0f150,0,0,0,0.8B0,1,40,0,0,0Z"
 /* PCM presets of pcm_tiny.h: 0 maraca, 1 kick, 2-5 snares, 6 closed hat, 7 open hat, 8 low tom,

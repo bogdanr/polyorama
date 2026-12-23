@@ -34,7 +34,7 @@ package io.github.bogdanr.polyorama.core.midi
  * Not thread-safe: the hub calls it under its device's lock. [clock] is in ms.
  */
 class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
-    private class Holding(val control: String, val since: Long, val ms: Long, val bank: Int, var fired: Boolean = false)
+    private class Holding(val control: String, val since: Long, /** 0 = no long press, only the longer one. */ val ms: Long, val bank: Int, var fired: Boolean = false, val more: Long = 0, var moreFired: Boolean = false)
 
     var target: SurfaceTarget? = null
         set(t) {
@@ -237,12 +237,14 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             if (id in holds) return          // a repeat of a press already held
             t.button(id, true, false)
             val ms = t.holdMs(mode, bank, id)
-            if (ms > 0) holds[id] = Holding(id, clock(), ms, bank)
+            val more = t.holdMore(mode, bank, id)
+            if (ms > 0 || more > 0) holds[id] = Holding(id, clock(), ms, bank, more = more)
         } else {
             val h = holds.remove(id)
             var long = h?.fired == true
-            if (h != null && !long && clock() - h.since >= h.ms) { t.button(id, true, true); long = true }
-            t.button(id, false, long)
+            if (h != null && !long && h.ms > 0 && clock() - h.since >= h.ms) { t.button(id, true, true); long = true }
+            if (h != null) more(t, h, clock())
+            t.button(id, false, long || h?.moreFired == true)
         }
     }
 
@@ -350,7 +352,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         if (menu.tick()) pending = true
         waiting?.let { w -> if (now - waitingAt >= CHORD_WAIT_MS) { waiting = null; t.button(w, true, false) } else pending = true }
         for (h in holds.values.toList()) {
-            if (h.fired) continue
+            if (h.more > 0 && !h.moreFired) { more(t, h, now); if (!h.moreFired) pending = true }
+            if (h.fired || h.ms <= 0) continue
             if (now - h.since >= h.ms) {
                 h.fired = true
                 if (h.control.startsWith("pad:")) t.padLong(mode, h.bank, h.control.removePrefix("pad:").toInt())
@@ -358,6 +361,22 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             } else pending = true
         }
         return pending
+    }
+
+    /** The longer press of [h] when it is due, and still is one. */
+    private fun more(t: SurfaceTarget, h: Holding, now: Long) {
+        if (h.more <= 0 || h.moreFired || now - h.since < h.more || t.holdMore(mode, h.bank, h.control) <= 0) return
+        h.moreFired = true
+        t.buttonMore(h.control)
+    }
+
+    /** How far [h] is: to its long press, or past it to the longer one; null = nothing to show. */
+    private fun progress(t: SurfaceTarget, h: Holding, now: Long): SurfaceView.Hold? {
+        val held = now - h.since
+        if (h.ms > 0 && !h.fired) return if (held >= HOLD_SHOW_MS) SurfaceView.Hold(h.control, (held.toDouble() / h.ms).coerceIn(0.0, 1.0)) else null
+        val from = maxOf(h.ms, MORE_FROM_MS)
+        if (h.more <= 0 || h.moreFired || held < from || t.holdMore(mode, h.bank, h.control) <= 0) return null
+        return SurfaceView.Hold(h.control, ((held - from).toDouble() / (h.more - from)).coerceIn(0.0, 1.0), more = true)
     }
 
     /** Pads still held let go in the mode they were pressed in, before the mode changes (a held key must not hang). */
@@ -404,7 +423,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         val t = target
         if (t != null) {
             for ((i, b) in padBank) t.pad(mode, b, i, 0, false)
-            for (h in holds.values) if (!h.control.startsWith("pad:")) t.button(h.control, false, h.fired)
+            for (h in holds.values) if (!h.control.startsWith("pad:")) t.button(h.control, false, h.fired || h.moreFired)
         }
         menu.reset(); menuFrom = -1
         if (attached) { attached = false; t?.detached() }
@@ -427,11 +446,11 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     private fun rawView(): SurfaceView? {
         val t = target ?: return null
         val now = clock()
-        val hold = holds.values.filter { !it.fired && now - it.since >= HOLD_SHOW_MS }.maxByOrNull { now - it.since }
+        val hold = holds.values.sortedBy { it.since }.firstNotNullOfOrNull { progress(t, it, now) }
         return t.view(mode, bank, knobBank).copy(
             target = t.label, modes = t.modes(), mode = t.modes().getOrElse(mode) { "" }, modeIndex = mode, bank = bank, knobBank = knobBank,
             knobsOther = otherKnobs(t, mode),
-            hold = hold?.let { SurfaceView.Hold(it.control, ((now - it.since).toDouble() / it.ms).coerceIn(0.0, 1.0)) },
+            hold = hold,
             modeAt = modeAt,
             help = helpOpen,
             held = if (helpOpen) padBank.keys.toSet() else emptySet(),
@@ -462,6 +481,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         const val LONG_MS = 600L
         /** A press shows its ring once held this long (a tap shows none). */
         const val HOLD_SHOW_MS = 150L
+        /** The ring of a longer press ([SurfaceTarget.holdMore]) starts no earlier than this: before it the hand may be there for a pad. */
+        const val MORE_FROM_MS = 1000L
         /** Knob units per step of a stepped parameter. */
         const val STEP_UNITS = 8
         /** How long the wall names a new mode before it shrinks to a corner chip. */

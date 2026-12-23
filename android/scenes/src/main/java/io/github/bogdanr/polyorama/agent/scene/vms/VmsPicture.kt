@@ -8,6 +8,9 @@ import io.github.bogdanr.polyorama.core.vms.VmsMoment
 import io.github.bogdanr.polyorama.core.vms.VmsView
 import io.github.bogdanr.polyorama.core.vms.VmsMachine
 
+/** The pages a phone has that are no view of the walls': the song's parts, the mixer, the room from above. */
+enum class VmsHandPage { PARTS, DESK, ROOM }
+
 /** VMS-1's picture: whichever view of whichever machine is on show, drawn by the phone and the wall alike. */
 class VmsPicture {
     private val c = VmsCanvas()
@@ -17,6 +20,11 @@ class VmsPicture {
     private val songList = SongsPicture(c)
     private val mixer = MixerPicture(c)
     private val session = SessionPicture(c)
+    private val parts = PartsPicture(c, session)
+    /** The phone's mixer; whoever has the fingers asks it what they hold. */
+    val desk = DeskPicture(c)
+    /** On a phone: the page of its own that is drawn instead of the view on show; null = the view. */
+    @Volatile var hand: VmsHandPage? = null
     private val drumSource = DrumSourcePicture(c)
     private val sand = SandPicture(c)
     /** The sampler's pattern. */
@@ -80,13 +88,20 @@ class VmsPicture {
         val view = vms.shown
         // (a room dealt by importance, plan vms-room-layout v1: some walls have pictures that are no view's)
         val role = vms.role
-        val own = role != null && vms.only == null && when {
+        val page = hand
+        val own = page != null || role != null && vms.only == null && when {
             role.sand -> { sand.draw(vms, role, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.BORN && vms.hand == VmsMachine.DRUMS -> { drumSource.draw(vms, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.BORN && vms.hand == VmsMachine.SAMPLER -> { pads.source(vms, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.MIXER -> { mixer.draw(vms, now, focus, room, w, h); true }
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.FRONT && view == VmsView.MIX -> { session.draw(vms, now, room, w, h); true }
             else -> false
+        }
+        when (page) {
+            VmsHandPage.PARTS -> parts.draw(vms, now, w, h)
+            VmsHandPage.DESK -> desk.draw(vms, now, room, w, h)
+            VmsHandPage.ROOM -> if (!desk.room(vms, now, room, w, h)) desk.draw(vms, now, room, w, h)
+            null -> Unit
         }
         // (a hand on the shelf of kits: the wall the cursor is on shows what is on it, whichever of the sampler's pictures it has)
         if (!own && vms.shelf.open && view == vms.view && view.own == VmsMachine.SAMPLER) pads.draw(vms, null, w, h)

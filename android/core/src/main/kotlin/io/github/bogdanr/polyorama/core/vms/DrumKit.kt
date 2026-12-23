@@ -12,6 +12,9 @@ enum class DrumParam { TUNE, DECAY, TONE, LEVEL }
  * built from oscillators and noise, clap and perc are the engine's 808 samples. Each voice is its own
  * one-voice synth, so its handles are plain messages to that synth.
  *
+ * The kick has a beater (a few milliseconds of noise) before its falling tone, the snare two tones of its skin under the
+ * rattle, and the hats two clashing squares of metal in their noise.
+ *
  * The wire strings are the ones `synth/src/test/native/vms_recipe_test.c` verifies on rendered audio
  * (`vms_recipes.h`); `VmsDrumTest` checks that this file and that header agree.
  *
@@ -26,10 +29,10 @@ enum class DrumVoice(
     /** The voice's highest sample when struck at full velocity and level 1, as `run.sh taps` measures it: the picture's scale. */
     val peak: Double,
 ) {
-    KICK(40, "Kick", "i40iv1y4if8uv0w20c1a1,,1,1A0,1,300,0,15,0Zv1w0a1,,0,0f50,0,0,0,2.5B0,1,45,0,0,0Z", 300.0, 50.0, 30.0, 110.0, 2.5, 0.0, 4.0, 0.724),
-    SNARE(41, "Snare", "i41iv1y4if8uv0w20c1a1,,1,1A0,1,180,0,15,0Zv1w0c2a0.7,,0,0f185,0,0,0,0.6B0,1,25,0,0,0Zv2w5a0.5,,0,0G3F2000,0R1Z", 180.0, 185.0, 110.0, 330.0, 0.5, 0.0, 1.0, 1.021),
-    HAT(42, "Hat", "i42iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,45,0,15,0Zv1w5a0.8,,0,0Z", 45.0, 1.2, 0.7, 4.0, 7000.0, 3000.0, 12000.0, 0.765),
-    OPEN_HAT(43, "Open hat", "i43iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,350,0,15,0Zv1w5a0.8,,0,0Z", 350.0, 1.2, 0.7, 4.0, 7000.0, 3000.0, 12000.0, 1.105),
+    KICK(40, "Kick", "i40iv1y4if8uv0w20c1a1,,1,1A0,1,300,0,15,0Zv1w0c2a1,,0,0f50,0,0,0,2.5B0,1,34,0,0,0Zv2w5a0.4,,0,1G1F4000,0R0.7A0,1,8,0,0,0Z", 300.0, 50.0, 30.0, 110.0, 2.5, 0.0, 4.0, 0.770),
+    SNARE(41, "Snare", "i41iv1y4if8uv0w20c1a1,,1,1A0,1,180,0,15,0Zv1w0c3a0.85,,0,1f185,0,0,0,0.6B0,1,25,0,0,0A0,1,150,0,0,0Zv3w0c2a0.45,,0,1f331,0,0,0,0.4B0,1,20,0,0,0A0,1,80,0,0,0Zv2w5a0.5,,0,0G3F1400,0R1Z", 180.0, 185.0, 110.0, 330.0, 0.5, 0.0, 1.0, 1.389),
+    HAT(42, "Hat", "i42iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,45,0,15,0Zv1w5c2a0.55,,0,0Zv2w1c3a0.4,,0,0f3170,0Zv3w1a0.4,,0,0f4483,0Z", 45.0, 1.2, 0.7, 4.0, 7000.0, 3000.0, 12000.0, 0.788),
+    OPEN_HAT(43, "Open hat", "i43iv1y4if8uv0w20c1a1,,1,1G3F7000,0R1.2A0,1,350,0,15,0Zv1w5c2a0.55,,0,0Zv2w1c3a0.4,,0,0f3170,0Zv3w1a0.4,,0,0f4483,0Z", 350.0, 1.2, 0.7, 4.0, 7000.0, 3000.0, 12000.0, 0.973),
     LOW_TOM(44, "Low tom", "i44iv1y4if8uv0w20c1a1,,1,1A0,1,280,0,15,0Zv1w0a1,,0,0f90,0,0,0,0.8B0,1,40,0,0,0Z", 280.0, 90.0, 55.0, 160.0, 0.8, 0.0, 3.0, 0.718),
     HIGH_TOM(45, "High tom", "i45iv1y4if8uv0w20c1a1,,1,1A0,1,220,0,15,0Zv1w0a1,,0,0f150,0,0,0,0.8B0,1,40,0,0,0Z", 220.0, 150.0, 90.0, 260.0, 0.8, 0.0, 3.0, 0.721),
     CLAP(46, "Clap", "i46iv1y4if8uv0w20c1a1,,1,1A0,1,400,0,15,0Zv1w7p9a1,,0,0f440,0Z", 400.0, 0.0, -12.0, 12.0, 0.0, 0.0, 2.0, 0.552),
@@ -64,6 +67,7 @@ enum class DrumVoice(
         DrumParam.TUNE -> when {
             noise -> "i${synth}v0R${num(value, 2)}Z"
             sample -> "i${synth}v1f${num(440 * 2.0.pow(value / 12), 2)}Z"
+            this == SNARE -> "i41v1f${num(value, 2)}Zi41v3f${num(value * SNARE_SECOND, 2)}Z"        // (the skin's second tone goes along)
             else -> "i${synth}v1f${num(value, 2)}Z"
         }
         DrumParam.TONE -> when {
@@ -97,6 +101,8 @@ enum class DrumVoice(
 
     companion object {
         const val VELOCITY = 0.6
+        /** A struck skin's second tone stands this far above its first. */
+        private const val SNARE_SECOND = 1.79
         const val LEVEL_MAX = 1.2
         /**
          * The level of a hit struck with MIDI [velocity] (1..127): a plain hit (0.6) at 100, softer below it down to

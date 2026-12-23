@@ -6,12 +6,12 @@ import java.io.DataOutputStream
 
 /**
  * A VMS-1 session as a file (SMC-PAD plan PD3: `files/vms/session.json` on a wall, the same on a phone): tempo,
- * swing, both machines' sounds and all their slots, which slot each plays, and each machine's place in the mix (its
+ * swing, how the rest breathes with the kick ("pump", percents), both machines' sounds and all their slots, which slot each plays, and each machine's place in the mix (its
  * volume, where in the room it sounds and how wide: [VmsInstrument.volume], [VmsInstrument.where],
  * [VmsInstrument.width]). Readable by a person:
  *
  * ```
- * {"format":"polyorama.vms","version":2,"tempo":120,"swing":54,
+ * {"format":"polyorama.vms","version":2,"tempo":120,"swing":54,"pump":0,
  *  "drums":{"slot":0,"voices":{"kick":{"tune":50,"decay":300,"tone":2.5,"level":0.8},…},
  *           "slots":[{"kick":"x...x...x...x..x",…,"accent":"x...x.......x..."},null,…]},
  *  "bass":{"slot":0,"sound":{"wave":0.6,…,"cutoff":420,…},
@@ -23,7 +23,8 @@ import java.io.DataOutputStream
  * A drum row is a character per step (`.` silent, `x` a hit, `X` an accented hit) while every hit in it is a plain one
  * or a full accent; a row with hits of other strengths is a list of sixteen numbers instead, how hard each step is
  * struck (0 silent, else a MIDI velocity: `[100,0,0,0,62,0,…]`). A bass step is `.`, a MIDI note, the note with `!` (an
- * accent) or with `-` before it (joined to the step before). The
+ * accent) or with `-` before it (joined to the step before); `"roots":[0,-2,2,-1]` moves the whole bass pattern by so many steps of the scale in
+ * each of four bars. The
  * sampler's slots have a line for each pad that is struck in them ([SamplePattern.line]), and the kit they were made
  * with; a file from before the sampler had patterns has none. An empty slot is null. Not kept: what is on show, the
  * cursor, what is switched off or pushed for now, Record, and whether the beat runs.
@@ -59,6 +60,7 @@ object VmsSession {
                 put("steps", (0 until BassPattern.STEPS).joinToString(" ") { s ->
                     when (p.kind(s)) { BassPattern.NOTE -> "${p.note(s)}"; BassPattern.ACCENT -> "${p.note(s)}!"; BassPattern.JOIN -> "-${p.note(s)}"; else -> "." }
                 })
+                if (p.follows) put("roots", List(BassPattern.BARS) { p.root(it.toLong()) })
                 val motions = LinkedHashMap<String, Any?>()
                 for (param in BassParam.values()) p.motion(param)?.let { (points, shift, on) ->
                     motions[key(param.name)] = linkedMapOf("on" to on, "shift" to round(shift.toDouble()), "points" to points.map { round(it.toDouble()) })
@@ -68,7 +70,7 @@ object VmsSession {
         }
         val id = v.songId
         return MiniJson.write(linkedMapOf<String, Any?>(
-            "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(),
+            "format" to FORMAT, "version" to VERSION, "tempo" to v.clock.bpm.toInt(), "swing" to Math.round(v.clock.swing * 100).toInt(), "pump" to Math.round(v.clock.pump * 100).toInt(),
             "drums" to linkedMapOf("slot" to d.slot, "voices" to voices, "slots" to drumSlots),
             "bass" to linkedMapOf("slot" to b.slot, "sound" to BassParam.values().associate { key(it.name) to sig(b.settings[it]) }, "slots" to bassSlots),
             "sampler" to linkedMapOf("slot" to v.beat.slot, "kit" to v.sampler.kit, "slots" to v.beat.slots.map { p ->
@@ -84,8 +86,18 @@ object VmsSession {
      * A session with nothing in it, at [tempo] and [swing]: no pattern in any slot of either machine, the sounds and
      * the mix a new instrument has. What a new, empty song starts as ([VmsInstrument.songNew]).
      */
-    fun blank(tempo: Double, swing: Double): Loaded =
-        read("{\"format\":\"$FORMAT\",\"version\":$VERSION,\"tempo\":${tempo.toInt()},\"swing\":${Math.round(swing * 100)}}")!!
+    fun blank(tempo: Double, swing: Double): Loaded = read(blankText(tempo, swing))!!
+
+    /** The same as a file; with [kit], the sampler's kit it is made with. */
+    fun blankText(tempo: Double, swing: Double, kit: String? = null): String =
+        MiniJson.write(linkedMapOf<String, Any?>("format" to FORMAT, "version" to VERSION, "tempo" to tempo.toInt(), "swing" to Math.round(swing * 100).toInt()).apply { if (kit != null) put("sampler", mapOf("kit" to kit)) })
+
+    /** Of a session's [snapshot] ([Loaded.snapshot]) the patterns alone: what is played, not how it sounds. */
+    fun patterns(snapshot: ByteArray): ByteArray {
+        val drums = 4 + DrumEngine.VOICES.size * DrumSettings.PARAMS.size * 4
+        val bass = drums + DrumEngine.SLOTS * DrumPattern.BYTES
+        return snapshot.copyOfRange(drums, bass) + snapshot.copyOfRange(bass + BassParam.values().size * 4, snapshot.size - VmsMachine.values().size * 12)
+    }
 
     /** What a session file holds, ready for [VmsInstrument.unsnapshot], and the slot each machine plays. */
     class Loaded(val snapshot: ByteArray, val drumSlot: Int, val bassSlot: Int, val samplerSlot: Int = 0, /** The sampler's kit the song was made with; null = the file does not say. */ val kit: String? = null)
@@ -98,6 +110,7 @@ object VmsSession {
         fun num(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() }
         val tempo = num(o["tempo"]) ?: 120.0
         val swing = num(o["swing"]) ?: 50.0
+        val pump = num(o["pump"]) ?: 0.0
         val dm = o["drums"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val bm = o["bass"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val ds = DrumSettings()
@@ -129,6 +142,7 @@ object VmsSession {
                 val n = w.trim('-', '!').toIntOrNull()
                 if (n == null) p.clear(s) else p.set(s, if (w.startsWith("-")) BassPattern.JOIN else if (w.endsWith("!")) BassPattern.ACCENT else BassPattern.NOTE, n.coerceIn(0, 127))
             }
+            (m["roots"] as? List<*>)?.take(BassPattern.BARS)?.forEachIndexed { bar, r -> num(r)?.let { p.setRoot(bar, it.toInt()) } }
             (m["motions"] as? Map<*, *>)?.let { ms ->
                 for (param in BassParam.values()) {
                     val mo = ms[key(param.name)] as? Map<*, *> ?: continue
@@ -144,11 +158,12 @@ object VmsSession {
             (raw as? Map<*, *>)?.forEach { (pad, line) -> val n = (pad as? String)?.toIntOrNull(); if (n != null && n in 0 until SamplePattern.PADS && line is String) sSlots[k].line(n, line) }
         }
         val mm = o["mix"] as? Map<*, *> ?: emptyMap<String, Any?>()
-        // the layout of VmsInstrument.snapshot: tempo, swing, the drums' settings and slots, the bass's, the sampler's slots, the mix
+        // the layout of VmsInstrument.snapshot: tempo, swing, pump, the drums' settings and slots, the bass's, the sampler's slots, the mix
         val bytes = ByteArrayOutputStream(4096)
         val out = DataOutputStream(bytes)
         out.writeShort(Math.rint(tempo).coerceIn(VmsClock.MIN_BPM, VmsClock.MAX_BPM).toInt())
         out.writeByte(Math.rint(swing).coerceIn(VmsClock.MIN_SWING * 100, VmsClock.MAX_SWING * 100).toInt())
+        out.writeByte(Math.rint(pump).coerceIn(0.0, 100.0).toInt())
         for (voice in DrumEngine.VOICES) for (p in DrumSettings.PARAMS) out.writeFloat(ds.norm(voice, p).toFloat())
         for (p in dSlots) out.write(p.bytes())
         for (p in BassParam.values()) out.writeFloat(bs.norm(p).toFloat())

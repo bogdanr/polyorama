@@ -77,7 +77,7 @@ data class SurfaceView(
     data class Button(val label: String = "", val lit: Boolean = false)
 
     /** [control] is "pad:<i>" or a button id; [progress] 0..1. */
-    data class Hold(val control: String, val progress: Double)
+    data class Hold(val control: String, val progress: Double, /** The second, longer press is what it is on its way to ([SurfaceTarget.holdMore]). */ val more: Boolean = false)
 
     fun toJson(): Map<String, Any?> = linkedMapOf(
         "target" to target, "mode" to mode, "modes" to modes, "mode_index" to modeIndex, "bank" to bank,
@@ -193,6 +193,15 @@ interface SurfaceTarget {
 
     /** How long [control] ("pad:<i>" or a button id) must be held for a long press, ms; 0 = it has none. */
     fun holdMs(mode: Int, bank: Int, control: String): Long = if (control.startsWith("pad:")) 0 else Surface.LONG_MS
+
+    /**
+     * How long the button [control] must be held for a second, longer press than [holdMs]'s ([buttonMore]), ms since it went
+     * down; 0 = it has none. Asked again when it is due: what the hand did meanwhile may have made it another thing.
+     */
+    fun holdMore(mode: Int, bank: Int, control: String): Long = 0L
+
+    /** The button [id] has been held for its [holdMore]. Its release still comes to [button], as a long press's. */
+    fun buttonMore(id: String) {}
 
     /** The person stepped to [mode] with `<` or `>` (pads still held were let go first). */
     fun modeChanged(mode: Int) {}

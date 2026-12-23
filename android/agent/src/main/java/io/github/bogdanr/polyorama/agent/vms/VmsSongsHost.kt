@@ -201,7 +201,7 @@ object VmsSongsHost {
         val s = open(c) ?: return bad(503, "this wall keeps no songs")
         if (m == "GET") return if (p == "/api/vms/songs") listing(s) else file(s, q)
         if (m != "POST" || p != "/api/vms/songs") return bad(405, "GET or POST")
-        val what = q["do"] ?: return bad(400, "do=load|copy|new|back|bin|restore|rename|lock|move|import")
+        val what = q["do"] ?: return bad(400, "do=load|copy|new|clear|back|bin|restore|rename|lock|move|import")
         // done by the wall that is heard, on the song as it is now
         if (q["here"] != "1") {
             val at = VmsHost.heardAt()
@@ -228,6 +228,8 @@ object VmsSongsHost {
                 if (!s.free(to)) return bad(409, "that place holds a song")
                 v.songNew(to, true); Out(200, "ok" to true, "place" to to)
             }
+            // everything from zero: at the next bar, the old song kept (see VmsInstrument.songClear)
+            "clear" -> { val to = v.songClear(); Out(200, "ok" to true, "place" to (if (to < 0) v.songPlace else to)) }
             "back" -> { v.songBack(); Out(200, "ok" to true) }
             "copy" -> {
                 val song = place?.let { s.at(it) } ?: return bad(404, "no song at that place")
@@ -261,14 +263,14 @@ object VmsSongsHost {
                 val why = s.import(to, String(body, Charsets.UTF_8))
                 if (why == null) Out(200, "ok" to true, "place" to to) else bad(400, why)
             }
-            else -> bad(400, "do=load|copy|new|back|bin|restore|rename|lock|move|import")
+            else -> bad(400, "do=load|copy|new|clear|back|bin|restore|rename|lock|move|import")
         }
     }
 
     /** The arguments a change has: what is sent on to the wall that is heard. */
     private val ARGS = listOf("do", "place", "to", "id", "name", "on")
     /** What only a running instrument does. */
-    private val PLAYED = setOf("load", "new", "back")
+    private val PLAYED = setOf("load", "new", "clear", "back")
 
     /**
      * VMS-1 runs nowhere and a song is about to be changed here: first whatever the room's other walls have newer is

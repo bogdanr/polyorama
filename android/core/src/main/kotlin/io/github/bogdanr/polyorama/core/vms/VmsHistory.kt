@@ -59,6 +59,19 @@ class VmsHistory(
         return true
     }
 
+    /**
+     * What the edit going on changed is taken back, if it is one of [keys] (nothing since was another edit), and
+     * forgotten: neither [undo] nor [redo] knows of it. False when it is not, or changed nothing.
+     */
+    @Synchronized fun takeBack(keys: LongRange): Boolean {
+        val b = before ?: return false
+        if (key !in keys) return false
+        before = null
+        if (b.contentEquals(take())) return false
+        put(b)
+        return true
+    }
+
     /** Does again what the last [undo] took back; false when there is nothing. */
     @Synchronized fun redo(): Boolean {
         close()

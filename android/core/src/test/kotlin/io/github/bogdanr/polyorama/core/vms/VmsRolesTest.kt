@@ -74,4 +74,20 @@ class VmsRolesTest {
         v.place(VmsRole.BORN, true); assertEquals(VmsView.VOICE, v.shown)
         v.place(1, 3); assertEquals(null, v.role, "dealt by its place in the row again")
     }
+
+    /** A control surface in the hand stays on its page while others play elsewhere; the walls do not know of it. */
+    @Test fun aPinnedDeviceStaysOnItsPage() {
+        val v = VmsInstrument(object : SynthPort {
+            override fun send(wire: String) = Unit
+            override fun sendAt(atMs: Long, wire: String) = Unit
+            override fun nowMs() = 1000L
+            override fun tapsRead(stage: Int, dst: FloatArray, frames: Int, end: LongArray): Int = 0
+            override fun tapsSelect(bus: Int) = Unit
+            override val sampleRate = 48000
+        })
+        v.init(); v.show(VmsView.PATTERN); v.pin(VmsView.MIX)
+        assertEquals(VmsView.MIX, v.shown); assertEquals(VmsView.PATTERN, v.view)
+        v.show(VmsView.LINE); assertEquals(VmsView.MIX, v.shown); assertEquals(VmsView.LINE, v.view)
+        v.pin(null); assertEquals(VmsView.LINE, v.shown)
+    }
 }

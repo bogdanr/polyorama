@@ -103,7 +103,7 @@ class SessionPicture(private val c: VmsCanvas) {
     }
 
     /** A pattern in small: the drums' hits as dots, a row a voice; the bass's notes as bars at their height. */
-    private fun small(vms: VmsInstrument, mc: VmsMachine, slot: Int, x: Float, y: Float, w: Float, h: Float, color: Int) {
+    internal fun small(vms: VmsInstrument, mc: VmsMachine, slot: Int, x: Float, y: Float, w: Float, h: Float, color: Int) {
         val cw = w / 16f
         if (mc == VmsMachine.DRUMS) {
             val p = vms.drums.slots[slot]
@@ -125,7 +125,7 @@ class SessionPicture(private val c: VmsCanvas) {
                 var e = s
                 while (e + 1 < BassPattern.STEPS && p.kind(e + 1) == BassPattern.JOIN) e++
                 val t = ((p.note(s) - BassPattern.LOWEST).toFloat() / (BassPattern.HIGHEST - BassPattern.LOWEST)).coerceIn(0f, 1f)
-                c.rects.rect(x + s * cw, y + (h - 7f) * (1f - t), (e - s + 1) * cw - 3f, 7f, 2f, color)
+                c.rects.rect(x + s * cw, y + (h - 7f) * (1f - t), maxOf(cw * 0.72f, (e - s + 1) * cw - 3f), 7f, 2f, color)
                 s = e + 1
             }
         }

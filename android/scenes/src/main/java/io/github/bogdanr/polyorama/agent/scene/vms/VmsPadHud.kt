@@ -127,7 +127,7 @@ class VmsPadHud {
         val knob = v.knobs.getOrNull(knobI)?.takeIf { !cursorHere && now - knobAt < KNOB_MS && !it.value.isNaN() && !ofStep(it) }
         var ring = -1f; var full = false; var accent = Double.NaN
         val say: String = when {
-            hold != null -> { ring = hold.progress.toFloat(); full = true; holdWord(v, hold.control).let { if (it.isEmpty()) "" else strings(it) } }
+            hold != null -> { ring = hold.progress.toFloat(); full = true; (if (hold.more) "pad_v_holding_zero" else holdWord(v, hold.control)).let { if (it.isEmpty()) "" else strings(it) } }
             knob != null -> { ring = knob.value.toFloat(); strings(knob.label) + "  " + words(knob.text) }
             step.isNotEmpty() -> { accent = v.knobs.firstOrNull { it.label == "pad_v_accent" }?.value ?: Double.NaN; step }
             v.flash.isNotEmpty() -> strings(v.flash)

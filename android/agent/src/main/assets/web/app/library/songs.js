@@ -61,7 +61,7 @@ export function Songs({ toast }) {
     html`<${Tile} key=${p} place=${p} song=${at(p)} onClick=${() => show(p)} />`)}</div>`
   return html`<div class="songspage">
     <div class="top"><div><p class="eyebrow">VMS-1</p><h1>${t('pad_v_songs')}</h1><p class="sub">${t('vms_songs_sub')}</p></div>
-      <div class="row">${running && html`<button class="btn" disabled=${busy} onClick=${() => act({ do: 'new' })}>${t('pad_v_song_new')}</button>`}
+      <div class="row">${running && html`<button class="btn" disabled=${busy} onClick=${() => act({ do: 'clear' })}>${t('vms_songs_zero')}</button>`}
         <button class="btn" disabled=${busy} onClick=${() => pick(null)}>${t('vms_songs_import')}</button></div></div>
     <input type="file" accept=".json,application/json" ref=${file} onChange=${bring} hidden />
     ${error ? html`<div class="empty-state" role="status"><p>${error}</p><button class="btn" onClick=${load}>${t('ux_retry')}</button></div>`

@@ -1089,6 +1089,7 @@
     <string name="vms_hint_record_playing">Cântă note, mișcă reglajele: ritmul le ține minte</string>
     <string name="vms_hint_record_stopped">Cântă: ritmul pornește cu prima notă</string>
     <string name="vms_swing">Swing</string>
+    <string name="vms_pump">Pompă</string>
     <string name="vms_hint_slot_playing">OK cântă acest ritm de la măsura următoare. Ține OK ca să-l golești</string>
     <string name="vms_hint_slot_stopped">OK cântă acest ritm. Ține OK ca să-l golești</string>
     <string name="vms_hint_slot_empty">OK copiază aici ritmul care se aude și îl cântă</string>
@@ -3343,7 +3344,7 @@
     <string name="vms_tape">Bandă</string>
     <string name="pad_v_how_rec_sampler_tape">tap|Înregistrează · hold|Cu un pad: înregistrezi peste el</string>
     <string name="pad_v_how_rec_sampler_tape_1">hold|Înregistrează camera pe acest sunet</string>
-    <string name="pad_v_how_rec_sampler_1">tap|Înregistrează · hold|Șterge pașii sunetului</string>
+    <string name="pad_v_how_rec_sampler_1">tap|Înregistrează · hold|Șterge pașii sunetului · hold|3 s: totul de la zero</string>
     <string name="pad_v_knobs_tape">magnetofonul: portocaliu</string>
     <string name="pad_v_knobs_beat">ritmul: alb</string>
     <string name="pad_v_pads_sampler_tape_1">tastele aparatului</string>
@@ -3456,11 +3457,11 @@
     <string name="pad_v_how_play">tap|Pornește sau oprește</string>
     <string name="pad_v_how_stop">tap|Stop · again|Anulează · hold|Reface</string>
     <string name="pad_v_how_rec">tap|Înregistrează</string>
-    <string name="pad_v_how_rec_drums">tap|Înregistrează · hold|Șterge toba</string>
-    <string name="pad_v_how_rec_bass">tap|Înregistrează · hold|Șterge linia</string>
-    <string name="pad_v_how_rec_session">tap|Înregistrează · hold|Cu un ritm: îl golește</string>
-    <string name="pad_v_how_rec_songs">tap|Înregistrează · hold|Cu un pad gol: melodie nouă</string>
-    <string name="pad_v_how_rec_sampler">tap|Înregistrează · hold|Cu un pad: înregistrezi peste el</string>
+    <string name="pad_v_how_rec_drums">tap|Înregistrează · hold|Șterge toba · hold|3 s: totul de la zero</string>
+    <string name="pad_v_how_rec_bass">tap|Înregistrează · hold|Șterge linia · hold|3 s: totul de la zero</string>
+    <string name="pad_v_how_rec_session">tap|Înregistrează · hold|Cu un ritm: îl golește · hold|3 s: totul de la zero</string>
+    <string name="pad_v_how_rec_songs">tap|Înregistrează · hold|Cu un pad gol: melodie nouă · hold|3 s: totul de la zero</string>
+    <string name="pad_v_how_rec_sampler">tap|Înregistrează · hold|Cu un pad: înregistrezi peste el · hold|3 s: totul de la zero</string>
     <string name="pad_v_to_sounds">Sunete</string>
     <string name="pad_v_to_steps">Pași</string>
     <string name="pad_v_tape_out_0">&lt; sau &gt;: înapoi la sunete</string>
@@ -3472,6 +3473,12 @@
     <string name="pad_v_muted">Oprit · atinge-l din nou ca să revină</string>
     <string name="pad_v_unmuted">Pornit din nou</string>
     <string name="pad_v_song_new">Melodie nouă, goală</string>
+    <string name="pad_v_holding_zero">Ține în continuare: totul de la zero</string>
+    <string name="pad_v_zero">De la zero</string>
+    <string name="pad_v_zero_bar">De la zero la măsura următoare · vechea melodie e păstrată</string>
+    <string name="pad_v_zero_kept">De la zero · vechea melodie e păstrată · Stop o aduce înapoi</string>
+    <string name="pad_v_unzero">Înapoi la melodia dinainte</string>
+    <string name="vms_songs_zero">Începe de la zero</string>
     <string name="pad_v_song_copied">Copiată într-o melodie nouă</string>
     <string name="pad_v_song_back">Revine la cum era, de la măsura următoare</string>
     <string name="pad_v_song_plays">Melodia asta cântă acum</string>

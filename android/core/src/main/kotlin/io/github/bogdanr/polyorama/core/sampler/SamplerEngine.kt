@@ -16,6 +16,19 @@ import kotlin.math.sqrt
 class SamplerStore(private val dir: File) {
     private val takes = File(dir, "takes")
 
+    /** Keeps a take that came as a file of another device's store, under the name it has there. False: that is not what is in it. */
+    fun take(id: String, bytes: ByteArray): Boolean {
+        if (file(id) != null) return true
+        if (MessageDigest.getInstance("SHA-256").digest(bytes).take(8).joinToString("") { "%02x".format(it) } != id) return false
+        takes.mkdirs()
+        val tmp = File(takes, "$id.tmp")
+        tmp.writeBytes(bytes)
+        return tmp.renameTo(File(takes, "$id.wav")).also { if (!it) tmp.delete() }
+    }
+
+    /** The takes the kit in [text] plays. */
+    fun takesOf(text: String): Set<String> = text.lines().mapNotNull { it.split(' ').getOrNull(1)?.takeIf { id -> ID.matches(id) } }.toSet()
+
     /** Keeps a take; returns its id. */
     fun put(pcm: ShortArray, channels: Int, rate: Int): String {
         val bytes = Wav.write(pcm, channels, rate)
@@ -76,7 +89,7 @@ class SamplerStore(private val dir: File) {
     }
 
     /** Every take any kit uses. */
-    fun used(): Set<String> = kits().flatMap { k -> kit(k)?.lines()?.mapNotNull { it.split(' ').getOrNull(1)?.takeIf { id -> ID.matches(id) } } ?: emptyList() }.toSet()
+    fun used(): Set<String> = kits().flatMap { k -> kit(k)?.let { takesOf(it) } ?: emptySet() }.toSet()
 
     /** Takes no pad plays and that are older than [olderThanMs] go; [keep] = the ids in use (and in undo). */
     fun prune(keep: Set<String>, olderThanMs: Long, now: Long = System.currentTimeMillis()) {
@@ -447,6 +460,10 @@ class SamplerEngine(private val port: SynthPort) {
         const val WIND = 9; const val START_HERE = 10; const val END_HERE = 11; const val PLAY = 12; const val STOP = 13
         /** A mark moved finely: the same as [START] and [END], and the machine shows the tape close. */
         const val START_FINE = 14; const val END_FINE = 15
+        /** Nothing is moved: a device shows the tape machine, so the pad in hand stays on it whatever the walls show. */
+        const val LOOK = 16
+        /** A mark put at a place of the take ([UNIT] = its end) by a finger that holds it: the tape under it lies still. */
+        const val START_AT = 17; const val END_AT = 18
         /** START, END, LEVEL and WIND move by a part of this: all of it is the whole take (or range). TUNE moves in hundredths of a semitone. */
         const val UNIT = 32767
     }
@@ -464,6 +481,9 @@ class SamplerEngine(private val port: SynthPort) {
     @Volatile private var fineAt = NEVER
     /** Where the tape was wound to by hand, 0..1 of the take; under 0: it is at rest, at the cut's beginning. */
     @Volatile private var wound = -1f
+    /** When a finger last moved a mark: the tape lies still under it, as large as it was, until it is heard. */
+    @Volatile private var touchedAt = NEVER
+    private var shownWindow = -1f
     @Volatile private var auditionAt = 0L
     @Volatile private var auditionOff = 0L
     // the machine's own voice: what is played from the head, and the scraps heard while the tape is wound
@@ -502,7 +522,7 @@ class SamplerEngine(private val port: SynthPort) {
         val start = i.readFloat(); val end = i.readFloat(); val reverse = i.readBoolean(); val level = i.readFloat(); val seconds = i.readFloat()
         val peak = FloatArray(FAR_BINS) { i.readUnsignedByte() / 255f }
         val p = pads.getOrNull(pad) ?: return
-        if (pad != deckPad || !far) { deckOpened = port.nowMs(); shownHead = -1f; wound = -1f; runAt = NEVER; heldAt = NEVER }
+        if (pad != deckPad || !far) { deckOpened = port.nowMs(); shownHead = -1f; shownWindow = -1f; touchedAt = NEVER; wound = -1f; runAt = NEVER; heldAt = NEVER }
         else if (p.cut.start != start) { heldMark = 1; heldAt = port.nowMs() } else if (p.cut.end != end) { heldMark = 2; heldAt = port.nowMs() }
         far = true; deckPad = pad; deckTake = null; deckMono = null; deckOutline = Outline.ofPeaks(seconds, peak)
         if (p.take == null) { p.cut = p.cut.copy(start = start, end = end, reverse = reverse); p.level = level }
@@ -513,7 +533,7 @@ class SamplerEngine(private val port: SynthPort) {
         val take = pads.getOrNull(pad)?.take
         if (pad == deckPad && take == deckTake && !far) return
         far = false
-        deckPad = pad; deckTake = take; heldMark = 0; heldAt = NEVER; fineAt = NEVER; wound = -1f; runAt = NEVER; shownHead = -1f; auditionAt = 0; deckOpened = port.nowMs()
+        deckPad = pad; deckTake = take; heldMark = 0; heldAt = NEVER; fineAt = NEVER; wound = -1f; touchedAt = NEVER; runAt = NEVER; shownHead = -1f; shownWindow = -1f; auditionAt = 0; deckOpened = port.nowMs()
         deckOutline = Outline.EMPTY; deckMono = null
         if (take == null) return
         work.execute {
@@ -537,6 +557,12 @@ class SamplerEngine(private val port: SynthPort) {
         fun start(to: Float) { cut(pad, c.copy(start = to.coerceIn(0f, maxOf(0f, c.end - LEAST)))); heldMark = 1; heldAt = now }
         fun end(to: Float) { cut(pad, c.copy(end = to.coerceIn(minOf(1f, c.start + LEAST), 1f))); heldMark = 2; heldAt = now }
         when (what) {
+            Edit.START_AT, Edit.END_AT -> {
+                still(p)
+                cut(pad, if (what == Edit.START_AT) c.copy(start = d.coerceIn(0f, maxOf(0f, c.end - LEAST))) else c.copy(end = d.coerceIn(minOf(1f, c.start + LEAST), 1f)))
+                if (pad == deckPad) auditionAt = now + AUDITION_AFTER_MS
+                return
+            }
             Edit.START -> start(c.start + d)
             Edit.END -> end(c.end + d)
             Edit.START_FINE -> { start(c.start + d); fineAt = now }
@@ -562,6 +588,33 @@ class SamplerEngine(private val port: SynthPort) {
         }
         wound = -1f; runAt = NEVER
         if (pad == deckPad) auditionAt = now + AUDITION_AFTER_MS
+    }
+
+    /** The tape stays where it lies while a finger moves one of its marks. */
+    private fun still(p: Pad) {
+        if (wound < 0f) wound = if (p.cut.reverse) p.cut.end else p.cut.start
+        heldMark = 0; runAt = NEVER; touchedAt = port.nowMs()
+    }
+
+    /**
+     * An [edit] on a device that has no takes, at whose machine it is made: the tape goes with the hand at once. The cut
+     * itself comes back with the state of the one that has them.
+     */
+    fun editFar(pad: Int, what: Int, delta: Int) {
+        val p = pads.getOrNull(pad) ?: return
+        if (!far || pad != deckPad) return
+        val c = p.cut
+        when (what) {
+            Edit.START_AT, Edit.END_AT -> still(p)
+            Edit.WIND -> { wound = ((if (wound >= 0f) wound else c.start) + delta / Edit.UNIT.toFloat()).coerceIn(0f, 1f); heldMark = 0; runAt = NEVER }
+            Edit.PLAY -> {
+                val h = wound; val to = if (c.reverse) c.start else c.end
+                if (h < c.start + LEAST || h > c.end - LEAST) { wound = -1f; runAt = NEVER; return }
+                runFrom = h; runTo = to; runMs = maxOf(1f, kotlin.math.abs(to - h) * deckOutline.seconds * 1000f / 2f.pow(p.tune / 12f)); runAt = port.heardMs()
+            }
+            Edit.LOOK, Edit.LEVEL, Edit.STOP -> Unit
+            else -> { wound = -1f; runAt = NEVER }
+        }
     }
 
     /** Play, on the machine: from where the tape was wound to, if that is inside the cut; else the cut, as the pad plays it. */
@@ -654,6 +707,8 @@ class SamplerEngine(private val port: SynthPort) {
         if (p.take == null && !(far && deckOutline !== Outline.EMPTY)) { s.empty = true; s.start = 0f; s.end = 1f; s.head = 0f; s.tune = 0f; s.reverse = false; s.mode = PadMode.ONCE; s.unrolled = 1f; s.turns = 0f; s.window = 2f; return Outline.EMPTY }
         val o = deckOutline
         val c = p.cut
+        // (a finger let go of a mark: the cut is heard now, from its beginning)
+        if (touchedAt != NEVER && now - touchedAt > AUDITION_AFTER_MS) { touchedAt = NEVER; wound = -1f }
         s.start = c.start; s.end = c.end; s.tune = p.tune; s.reverse = c.reverse; s.mode = c.mode
         s.unrolled = if (o === Outline.EMPTY) 0.05f else ((now - deckOpened) / UNROLL_MS).coerceIn(0.05f, 1f)
         s.held = if (heldAt != NEVER && now - heldAt < HELD_MS) heldMark else 0
@@ -679,7 +734,9 @@ class SamplerEngine(private val port: SynthPort) {
         s.level = if (playing || running) (o.at(s.head) * p.level).coerceIn(0f, 1f) else 0f
         // the head stands in the middle of the machine: at rest the cut lies from it to one roller, all of it; a mark moved finely is seen close
         val fine = fineAt != NEVER && now - fineAt < FINE_MS
-        s.window = maxOf((c.end - c.start) * o.seconds * 2.15f, 0.2f) * (if (fine) 0.12f else 1f)
+        val window = maxOf((c.end - c.start) * o.seconds * 2.15f, 0.2f) * (if (fine) 0.12f else 1f)
+        if (touchedAt == NEVER || shownWindow <= 0f) shownWindow = if (shownWindow <= 0f || Math.abs(window - shownWindow) < window * 0.01f) window else shownWindow + (window - shownWindow) * 0.25f
+        s.window = shownWindow
         // the reels turn by as much tape as passes the head, as it is seen to pass: in widths of the machine's run
         if (lastHead >= 0f) travelled += (s.head - lastHead) * o.seconds / s.window
         lastHead = s.head

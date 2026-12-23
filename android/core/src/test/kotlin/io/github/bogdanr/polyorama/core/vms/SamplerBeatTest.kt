@@ -25,7 +25,9 @@ class SamplerBeatTest {
         override fun tapsRead(stage: Int, dst: FloatArray, frames: Int, end: LongArray): Int { java.util.Arrays.fill(dst, 0, frames, 0f); end[0] = clock * 48; return frames }
         override fun tapsSelect(bus: Int) = Unit
         override val sampleRate = 48000
-        override fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopEnd: Int) = ++next
+        override fun loadSample(pcm: ShortArray, frames: Int, channels: Int, rate: Int, loopEnd: Int): Int { slow?.await(); return ++next }
+        /** Loading waits for this. */
+        @Volatile var slow: java.util.concurrent.CountDownLatch? = null
         override fun unloadSample(preset: Int) = Unit
         /** The hits and let-gos of pad [p]: (when, how hard; 0 = let go). */
         fun hits(p: Int) = synchronized(sent) { sent.mapNotNull { (at, w) -> Regex("(?:^|Z)i${80 + p}l([0-9.]+)Z$").find(w)?.let { at to it.groupValues[1].toDouble() } } }
@@ -259,6 +261,13 @@ class SamplerBeatTest {
         vms.songWrite(VmsSession.write(vms))
         play(); run(300); vms.songLoad(0); assertTrue(s.settle()); assertEquals("electro-a", s.kit)
         port.sent.clear(); run(3000); assertEquals("home", s.kit)
+        // a kit slow to read: the song waits bars for it, and never plays with the sounds of the one that leaves
+        val gate = java.util.concurrent.CountDownLatch(1); port.slow = gate
+        vms.songLoad(1); run(4500); assertEquals(0, vms.songPlace); assertEquals(1, vms.songQueued); assertEquals("home", s.kit)
+        gate.countDown(); assertTrue(s.settle()); run(2200); assertEquals(1, vms.songPlace); assertEquals("electro-a", s.kit); assertEquals(-1, vms.songQueued)
+        // one that never comes does not hold the song for ever
+        val stuck = java.util.concurrent.CountDownLatch(1); port.slow = stuck
+        vms.songLoad(0); run(11_000); assertEquals(0, vms.songPlace); assertEquals("electro-a", s.kit); stuck.countDown(); assertTrue(s.settle()); run(100); assertEquals("home", s.kit); port.slow = null
         assertEquals(0, vms.songPlace); assertTrue(s.wanted!!().containsAll(listOf("home", "electro-a")))
     }
 

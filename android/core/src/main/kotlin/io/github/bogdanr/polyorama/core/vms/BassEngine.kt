@@ -176,13 +176,16 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
                 val step = Math.round(pos)
                 val s = (step % BassPattern.STEPS).toInt()
                 // a second note inside one step: the step takes the later one
-                if (legato && step == recStep) pattern.set(s, pattern.kind(s).takeIf { it != BassPattern.OFF } ?: BassPattern.NOTE, n)
-                else pattern.set(s, if (legato) BassPattern.JOIN else if (accent) BassPattern.ACCENT else BassPattern.NOTE, n)
+                if (legato && step == recStep) pattern.set(s, pattern.kind(s).takeIf { it != BassPattern.OFF } ?: BassPattern.NOTE, written(n, step))
+                else pattern.set(s, if (legato) BassPattern.JOIN else if (accent) BassPattern.ACCENT else BassPattern.NOTE, written(n, step))
                 recStep = step; recKeyed = step
                 if (step > skipTo) skipTo = step
             }
         }
     }
+
+    /** What is kept of a note played at [step] of the beat, so that the pattern, moved with that bar's chord, gives it back. */
+    private fun written(n: Int, step: Long): Int = BassPattern.moved(n, -pattern.root(step / BassPattern.STEPS))
 
     fun noteOff() = synchronized(lock) {
         if (!live) return
@@ -345,7 +348,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         val pos = clock.position(now)
         if (pos < 0) return
         // the note held by hand, kept: it grows with the beat, onto every step the beat enters
-        if (live && clock.recording && recStep >= 0) while (recStep + 1 <= pos) { recStep++; pattern.set((recStep % BassPattern.STEPS).toInt(), BassPattern.JOIN, note) }
+        if (live && clock.recording && recStep >= 0) while (recStep + 1 <= pos) { recStep++; pattern.set((recStep % BassPattern.STEPS).toInt(), BassPattern.JOIN, written(note, recStep)) }
         val from = if (motionPos < 0 || motionPos > pos) pos else motionPos
         val t = nowMs()
         val pressed = clock.recording && settings.pressure > 0
@@ -379,7 +382,7 @@ class BassEngine(private val port: SynthPort, private val clock: VmsClock = VmsC
         if (step <= skipTo) return
         val kind = pattern.kind(s)
         if (kind == BassPattern.OFF) { if (fromPattern && sounding) rest(atMs); fromPattern = false; return }
-        val n = pattern.note(s)
+        val n = pattern.heard(s, step / BassPattern.STEPS)
         if (kind == BassPattern.JOIN && fromPattern && sounding) slide(atMs, n) else strike(atMs, n, kind == BassPattern.ACCENT)
         fromPattern = true
         offDue = if (pattern.joined(s)) 0 else atMs + Math.round(BassPattern.GATE * clock.stepMs)

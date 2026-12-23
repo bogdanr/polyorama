@@ -14,8 +14,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
 import io.github.bogdanr.polyorama.core.vms.VmsMoment
-import io.github.bogdanr.polyorama.core.vms.VmsAutosave
 import io.github.bogdanr.polyorama.core.vms.VmsSession
+import io.github.bogdanr.polyorama.core.vms.VmsAutosave
 import io.github.bogdanr.polyorama.synth.Synth
 
 /**
@@ -27,8 +27,8 @@ import io.github.bogdanr.polyorama.synth.Synth
  * the room's sound and every touch is done on the walls too. It asks the wall it is paired with where that wall is
  * (`POST /api/vms/join`; if VMS-1 is not up on the walls it starts it there), and asks again whenever it loses it.
  *
- * The session is kept in the phone's own `files/vms/session.json`, as a wall keeps its own ([VmsAutosave]): what was
- * made on the phone alone, or the room's session it last followed, is there next time.
+ * The two are two instruments. The phone's own has its own songs and kits ([VmsShelf]) and is there again, as it was
+ * left, when the walls are let go; the mirror holds nothing of its own, so it can show nothing but what is on the walls.
  */
 class VmsEngine(ctx: Context) {
     private val port = object : SynthPort {
@@ -45,21 +45,25 @@ class VmsEngine(ctx: Context) {
     /** The instrument. Replaced by a fresh one (with everything made so far) each time the sound starts. */
     @Volatile var vms = VmsInstrument(port)
         private set
+    /** The phone's own, also while the walls' is the one played. */
+    private var own = vms
+    val shelf = VmsShelf(ctx)
+    /** The songs of whichever is played. */
+    val songs: SongBook? get() = if (room) wallSongs else ownSongs
+    private val wallSongs = WallSongs { wallAt }
+    private val ownSongs by lazy { shelf.songs?.let { s -> OwnSongs(s) { own } } }
+    /** The base address of the wall that is heard, once it is known. */
+    @Volatile var wallAt: String? = null
+        private set
+    /** Told, on any thread, that songs or kits came to the phone. */
+    @Volatile var onShelf: (() -> Unit)? = null
+    /** The room's loudspeakers, as the wall that is heard says; null while it does not, or the phone plays alone. */
+    @Volatile var speakers: io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom? = null
+        private set
     private val audio = ctx.getSystemService(AudioManager::class.java)
-    private val file = java.io.File(java.io.File(ctx.filesDir, "vms"), "session.json")
-    private val samples = java.io.File(ctx.filesDir, "sampler")
     private var loaded = false
     private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vms-save").apply { isDaemon = true } }
-    private val autosave = VmsAutosave({ text -> saver.execute { save(text) } })
-
-    private fun save(text: String) {
-        try {
-            file.parentFile?.mkdirs()
-            val tmp = java.io.File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        } catch (e: Exception) { android.util.Log.w("vms", "session not saved: ${e.message}") }
-    }
+    private val autosave = VmsAutosave({ text -> val v = own; saver.execute { try { v.songWrite(text) } catch (e: Exception) { android.util.Log.w("vms", "song not saved: ${e.message}") } } })
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
         .setOnAudioFocusChangeListener { if (it != AudioManager.AUDIOFOCUS_GAIN && running) vms.silence() }.build()
@@ -77,39 +81,53 @@ class VmsEngine(ctx: Context) {
     private var askedAt = 0L
     private var startedThere = false
 
-    /** False when the phone's audio is taken by another app. */
+    /** Counts the starts: the thread of an earlier one ends. */
+    @Volatile private var run = 0
+
+    /** False when the phone is to be heard and its audio is taken by another app. */
     fun start(): Boolean {
         if (running) return true
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
+        // (as the walls' control surface it makes no sound: whatever else the phone plays goes on)
+        if (!room && audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
         Synth.acquire(Synth.Config(defaultSynths = false))
-        // a new instrument for the started synth (its rate is known now), with everything made so far
-        val old = vms
-        vms = VmsInstrument(port).also {
-            it.adopt(old); it.init()
-            // (the phone's own sampler: what was recorded with it. Following the walls it shows theirs)
-            if (it.sampler.store == null) try { it.sampler.open(io.github.bogdanr.polyorama.core.sampler.SamplerStore(samples)) } catch (e: Exception) { android.util.Log.w("vms", "sampler: ${e.message}") }
-            if (!loaded) { loaded = true; try { if (file.isFile) VmsSession.load(it, file.readText()) } catch (e: Exception) { android.util.Log.w("vms", "session: ${e.message}") }; autosave.loaded(it) }
-        }
+        vms = if (room) VmsInstrument(port).also { it.heard = { false }; it.init() } else mine()
         running = true
         // (the engine's silence outlives the engine: say each time whether this phone is to be heard)
-        Synth.muteOutputForDiagnostics(false)
+        Synth.muteOutputForDiagnostics(room)
         if (room) connect()
+        val turn = ++run
         Thread({
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (e: Throwable) { /* then at the usual priority */ }
-            while (running) {
+            while (running && run == turn) {
                 try { vms.pump() } catch (t: Throwable) { android.util.Log.e("vms", "pump", t) }
                 try { if (room) { link?.tick(); if (!linked) ask() } } catch (t: Throwable) { android.util.Log.e("vms", "link", t) }
-                try { autosave.tick(vms) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
+                try { if (!room) autosave.tick(own) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
                 try { Thread.sleep(PUMP_MS) } catch (e: InterruptedException) { break }
             }
         }, "vms-pump").apply { isDaemon = true; start() }
         return true
     }
 
+    /** The phone's own instrument for the synth that was just started (its rate is known now), with everything made so far. */
+    private fun mine(): VmsInstrument {
+        val old = own
+        return VmsInstrument(port).also {
+            own = it
+            it.adopt(old); it.init()
+            if (it.sampler.store == null) try { it.sampler.open(shelf.sampler) } catch (e: Exception) { android.util.Log.w("vms", "sampler: ${e.message}") }
+            it.songs = shelf.songs
+            if (!loaded) {
+                loaded = true
+                shelf.songs?.let { s -> if (s.listing().isEmpty()) shelf.first(s, VmsSession.write(it), 0) }
+                it.songOpen(); autosave.loaded(it)
+            }
+        }
+    }
+
     fun stop() {
         if (!running) return
-        running = false
-        try { autosave.tick(vms, force = true) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
+        running = false; run++
+        if (!room) try { autosave.tick(own, force = true); saver.submit {}.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (t: Throwable) { android.util.Log.e("vms", "save", t) }
         disconnect()
         vms.leave()
         Synth.tapsSelect(-1)
@@ -117,19 +135,32 @@ class VmsEngine(ctx: Context) {
         audio.abandonAudioFocusRequest(focus)
     }
 
+    /** The walls' songs and their kits are copied to the phone, as far as it does not have them. */
+    fun pull() = shelf.pull(wallAt, { if (room) 0 else own.songId }) { own.sampler.relist(); onShelf?.invoke() }
+
+    /** Looks, off this thread, whether VMS-1 plays on the walls; [found] is told only when it does. Starts nothing there. */
+    fun seek(found: () -> Unit) {
+        Thread({
+            for (wall in Net.bases()) {
+                val (code, o) = Net.execAt(wall, "POST", "/api/vms/join", connectMs = 1500, readMs = 4000)
+                if (code == 200 && o?.optBoolean("running") == true) { found(); return@Thread }
+            }
+        }, "vms-seek").apply { isDaemon = true; start() }
+    }
+
     // ---- the room -----------------------------------------------------------------------------
 
-    /** Where the sound is from now on: the room's walls ([on]), or this phone. Coming back, the phone keeps what the room had made, and stands still. */
-    fun room(on: Boolean) {
-        if (on == room) return
-        room = on
-        if (!running) return
-        if (on) connect() else { disconnect(); vms.silence() }
+    /** What is played from now on: the walls' instrument ([on]), or the phone's own. False: the phone's audio is taken. */
+    fun room(on: Boolean): Boolean {
+        if (on == room) return true
+        val was = running
+        stop()
+        room = on; speakers = null; if (!on) wallAt = null
+        return !was || start()
     }
 
     private fun connect() {
         try {
-            Synth.muteOutputForDiagnostics(true)
             val sock = VmsSocket(0) { from, data, n -> link?.receive(from, data, n) }
             socket = sock
             host = null; askedAt = 0; startedThere = false
@@ -140,7 +171,6 @@ class VmsEngine(ctx: Context) {
         link?.vms = null; link = null
         socket?.close(); socket = null
         host = null
-        Synth.muteOutputForDiagnostics(false)
     }
 
     /** Asks the paired wall where the wall that is heard is, at most once a second, off this thread. */
@@ -169,11 +199,17 @@ class VmsEngine(ctx: Context) {
         }, "vms-join").apply { isDaemon = true; start() }
     }
 
+    /** Now and then while linked: where the sound is, and which loudspeakers it has, may have changed. */
+    fun lookAgain() { if (room && linked && android.os.SystemClock.elapsedRealtime() - askedAt > AGAIN_MS) ask() }
+
     /** [wall] (its base address) said where the wall that is heard is ([j], its answer; an empty `host` = that very wall; none yet = ask again). */
     private fun heard(j: org.json.JSONObject, wall: String) {
         if (j.isNull("host")) return
         val at = j.optString("host").ifEmpty { java.net.URI(wall).host.orEmpty() }
         val key = j.optString("key")
+        wallAt = if (j.optString("host").isEmpty()) wall else "http://$at:" + java.net.URI(wall).port.let { if (it > 0) it else 8400 }
+        // (a wall on an older build does not say)
+        speakers = j.optJSONArray("speakers")?.takeIf { it.length() > 0 }?.let { a -> io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(List(a.length()) { a.optDouble(it).toFloat() }, j.optBoolean("sub")) }
         if (at.isNotEmpty() && key.length >= 32) follow(InetSocketAddress(InetAddress.getByName(at), j.optInt("port", VmsLink.PORT)), key)
     }
 
@@ -197,5 +233,6 @@ class VmsEngine(ctx: Context) {
         const val PUMP_MS = 15L
         /** How often the paired wall is asked where the room's instrument is, while it is not found. */
         const val ASK_MS = 1000L
+        const val AGAIN_MS = 5000L
     }
 }

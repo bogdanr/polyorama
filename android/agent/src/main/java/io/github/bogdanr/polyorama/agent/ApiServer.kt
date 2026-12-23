@@ -1033,7 +1033,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/vms/songs" || p == "/api/vms/songs/file" ->
                 io.github.bogdanr.polyorama.agent.vms.VmsSongsHost.handle(svc, m, p, q, r.body)!!.let { o -> Reply("${o.code} ${reason(o.code)}", o.body, o.type, headers = o.headers) }
             // The sampler's pads (plan sampler v1): what is on them, a take's file, and what is done to them (SamplerHost).
-            p == "/api/sampler" || p == "/api/sampler/take" ->
+            p == "/api/sampler" || p == "/api/sampler/take" || p == "/api/sampler/kit" ->
                 io.github.bogdanr.polyorama.agent.vms.SamplerHost.handle(svc, m, p, q, r.body).let { o -> Reply("${o.code} ${reason(o.code)}", o.body, o.type, headers = o.headers) }
             m == "POST" && p == "/api/remote/target" -> remoteTarget(q)
             m == "GET" && p == "/api/scene" -> ok(scene())

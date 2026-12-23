@@ -392,6 +392,11 @@ class VmsHudFrameTest {
         v = w.settled(bassPlayed.copy(hold = SurfaceView.Hold("record", 0.3)))
         said = frame(instrument(VmsView.SOURCE, -1.0), "hud-strip-bass-clear", w.hud, v)
         assertTrue(said.any { it.text == "Keep holding to clear the bass line" })
+        // and held on, past that: everything from zero; then what became of the old song
+        v = w.settled(bassPlayed.copy(hold = SurfaceView.Hold("record", 0.6, more = true)))
+        said = frame(instrument(VmsView.SOURCE, -1.0), "hud-strip-zero", w.hud, v)
+        assertTrue(said.any { it.text == "Keep holding: everything from zero" })
+        for (k in listOf("pad_v_zero_bar", "pad_v_zero_kept", "pad_v_unzero")) said = frame(instrument(VmsView.SOURCE, -1.0), "hud-strip-$k", w.hud, w.settled(bassPlayed.copy(flash = k)))
     }
 
     /** An upright wall (720 wide) has no room for all of the strip: the words go before the modes' dots, the dots before the map. */
@@ -448,7 +453,7 @@ class VmsHudFrameTest {
         w.sheet("how-songs-b", VmsView.PATTERN, 3.4, songs(1).amber())
     }
 
-    /** The sampler (its mode comes with its lane): sounds by name, empty places, a PAD BANK that changes nothing. And the hands: a pad held, a knob turning. */
+    /** The sampler (its mode comes with its lane): sounds by name, empty places. And the hands: a pad held, a knob turning. */
     @Test fun theInstructionsOfTheSamplerAndTheHands() {
         // (the mode's own name comes with the sampler's lane)
         val w = Wall(en + ("pad_v_sampler" to "Sampler"))
@@ -458,7 +463,7 @@ class VmsHudFrameTest {
         val sampler = view(0, 0, 0, pads, mix1, mix2, "pad_v_hint_sampler").copy(modes = five, mode = "pad_v_sampler", modeIndex = 4)
         var said = w.sheet("how-sampler", VmsView.PATTERN, 3.4, sampler)
         var texts = said.map { it.text }
-        assertTrue(texts.containsAll(listOf("Sampler", "Bongo", "Door", "PAD BANK changes nothing here")) && texts.count { it == "4" } == 1 && texts.none { it == "14" }, "sounds by name, an empty place without its number (4 is the knob's): $texts")
+        assertTrue(texts.containsAll(listOf("Sampler", "Bongo", "Door", "you write the picked sound, 16 steps")) && texts.count { it == "4" } == 1 && texts.none { it == "14" }, "sounds by name, an empty place without its number (4 is the knob's): $texts")
         // a finger on pad 6 (the snare) and K4 (Decay) just turned
         var v = w.asks(drumsPlayed)
         v = w.look(v.copy(held = setOf(1)), 30)

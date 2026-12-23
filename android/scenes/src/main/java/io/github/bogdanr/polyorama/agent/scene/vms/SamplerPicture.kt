@@ -50,11 +50,15 @@ class SamplerPicture(private val c: VmsCanvas) : io.github.bogdanr.polyorama.cor
     private var tapeRun = 1f
     private var tapeSpan = 1f
 
-    /** What a finger that lands at [x] in a picture [w] wide takes of the tape: 1 its beginning mark, 2 its end mark, 0 the tape itself. */
+    /** What a finger that lands at [x] in a picture [w] wide takes of the tape: 1 its beginning mark, 2 its end mark, 0 the tape itself (also where a mark lies under the head: there the tape is wound). */
     fun tapeAt(x: Float, w: Float, reach: Float): Int {
-        val a = Math.abs(w / 2 + (deck.start - deck.head) / tapeSpan * tapeRun - x); val b = Math.abs(w / 2 + (deck.end - deck.head) / tapeSpan * tapeRun - x)
+        val xa = w / 2 + (deck.start - deck.head) / tapeSpan * tapeRun; val xb = w / 2 + (deck.end - deck.head) / tapeSpan * tapeRun
+        val a = if (Math.abs(xa - w / 2) < reach) Float.MAX_VALUE else Math.abs(xa - x); val b = if (Math.abs(xb - w / 2) < reach) Float.MAX_VALUE else Math.abs(xb - x)
         return if (minOf(a, b) > reach) 0 else if (a <= b) 1 else 2
     }
+
+    /** Where on the take a mark is: 1 the beginning, 2 the end. */
+    fun markAt(what: Int): Float = if (what == 1) deck.start else deck.end
 
     /** How much of the take a finger passes that moves [dx] along the tape. */
     fun tapePart(dx: Float): Float = dx / tapeRun * tapeSpan

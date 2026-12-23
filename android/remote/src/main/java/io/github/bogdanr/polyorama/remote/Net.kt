@@ -232,6 +232,12 @@ object Net {
         }
     }
 
+    /** The bytes the wall at [at] gives for [path], or null; that wall does not become the paired one. */
+    fun bytesAt(at: String, path: String): ByteArray? {
+        val c = open(at, "GET", path) ?: return null
+        return try { if (c.responseCode in 200..299) c.inputStream.use { it.readBytes() } else null } catch (e: Exception) { null } finally { c.disconnect() }
+    }
+
     /** No answer, an endpoint this build does not have, or a server error: try another wall. */
     private fun shouldFailOver(code: Int): Boolean = code == 0 || code == 404 || code >= 500
 

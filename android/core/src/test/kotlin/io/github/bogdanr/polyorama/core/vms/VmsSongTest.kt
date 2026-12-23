@@ -195,6 +195,82 @@ class VmsSongTest {
         assertTrue(v.drums.pattern.empty)
     }
 
+    @Test fun everythingFromZeroWaitsForTheBarAndKeepsTheOldSong() {
+        val (p, v, s) = instrument()
+        v.set(VmsFocus.bass(BassParam.CUTOFF), 0.9); v.muteMachine(VmsMachine.BASS); v.mute(DrumVoice.HAT); v.clipMute(3)
+        v.play(true); run(p, v, 40 + 5 * 125)
+        // on its way there the hand cleared the kick: the old song has it still
+        v.clearVoice(DrumVoice.KICK); assertTrue(v.drums.pattern.silent(DrumVoice.KICK))
+        assertEquals(2, v.songClear(erased = true))
+        assertFalse(v.drums.pattern.silent(DrumVoice.KICK)); assertEquals(0, v.songPlace); assertEquals(2, v.songQueued)
+        run(p, v, 2000)
+        assertEquals(2, v.songPlace); assertTrue(v.clock.playing); assertEquals(120.0, v.clock.bpm)
+        assertTrue(v.drums.slots.all { it.empty } && v.bass.slots.all { it.empty } && v.beat.slots.all { it.empty })
+        assertEquals(VmsInstrument(Fake()).bass.settings.norm(BassParam.CUTOFF), v.bass.settings.norm(BassParam.CUTOFF), 1e-6)
+        assertFalse(v.machineMuted(VmsMachine.BASS)); assertFalse(v.drums.muted(DrumVoice.HAT)); assertFalse(v.beat.muted(3))
+        assertFalse(held(s.text(0)).drums.pattern.silent(DrumVoice.KICK)); assertEquals(0.9, held(s.text(0)).bass.settings.norm(BassParam.CUTOFF), 1e-3)
+        p.sent.clear(); run(p, v, 2200); assertTrue(p.struck().isEmpty())
+        // again, with nothing in it: the same song, no new one
+        val id = v.songId
+        assertEquals(-1, v.songClear()); run(p, v, 2200); assertEquals(id, v.songId); assertEquals(3, s.listing().size)
+        // undo: first what was made in it, then back to the old song; the empty one is gone
+        v.gridTouch(DrumVoice.CLAP.ordinal, 4); assertTrue(v.canUndo); v.undo(); assertTrue(v.drums.pattern.empty)
+        while (v.history.canUndo) v.undo()
+        assertTrue(v.canUndo); v.undo(); run(p, v, 2200)
+        assertEquals(0, v.songPlace); assertFalse(v.drums.pattern.silent(DrumVoice.KICK)); assertNull(s.at(2)); assertFalse(v.canUndo)
+        // taken back before the bar line: nothing happened
+        v.songClear(); assertTrue(v.canUndo); v.undo(); run(p, v, 2200)
+        assertEquals(0, v.songPlace); assertEquals(-1, v.songQueued); assertNull(s.at(2)); assertFalse(v.drums.pattern.empty)
+        // something made in the new song stays there
+        v.play(false); run(p, v, 50)
+        v.songClear(); assertEquals(2, v.songPlace); v.gridTouch(DrumVoice.CLAP.ordinal, 4); v.songLoad(0)
+        assertEquals(DrumPattern.HIT, held(s.text(2)).drums.pattern[DrumVoice.CLAP, 4])
+    }
+
+    @Test fun everythingFromZeroWithNoPlaceLeftSendsTheOldSongToTheBinAndUndoBringsItBack() {
+        val (_, v, s) = instrument()
+        for (k in 2 until VmsSongs.PLACES) assertTrue(s.put(k, 100 + k, other(), "S$k", 0))
+        val old = v.songId; val was = v.snapshot()
+        v.play(true)
+        v.songClear()
+        assertEquals(0, v.songPlace); assertTrue(v.songId != old); assertTrue(v.drums.pattern.empty); assertEquals(listOf(old), s.binned().map { it.id }); assertTrue(v.clock.playing)
+        v.undo()
+        assertEquals(old, v.songId); assertContentEquals(was, v.snapshot()); assertEquals(1, s.binned().size)
+    }
+
+    /** A museum's evening: every place taken and a ready song playing. The ready songs stay; the oldest open one makes room. */
+    @Test fun everythingFromZeroNeverSendsALockedSongToTheBin() {
+        val (p, v, s) = instrument()
+        for (k in 2 until VmsSongs.PLACES) { now += 10; assertTrue(s.put(k, 100 + k, other(), "S$k", 0)) }
+        for (k in 0 until VmsSongs.PLACES) if (k != 5 && k != 9) s.lock(k, true)
+        val old = v.songId
+        assertEquals(5, v.songClear()); assertEquals(5, v.songPlace); assertTrue(v.drums.pattern.empty)
+        assertEquals(listOf(105), s.binned().map { it.id }); assertEquals(old, s.at(0)!!.id)
+        v.undo(); assertEquals(old, v.songId); assertFalse(v.drums.pattern.empty)
+        // every place locked: this one is only emptied, nothing goes to the bin, and it is as it was when loaded again
+        s.lock(9, true); assertTrue(s.put(5, 700, other(), "last", 0)); s.lock(5, true)
+        val was = s.text(0); val n = s.binned().size
+        assertEquals(-1, v.songClear()); assertTrue(v.drums.pattern.empty); now += 5000
+        v.songWrite(VmsSession.write(v), now); assertEquals(was, s.text(0)); assertEquals(n, s.binned().size)
+        v.songLoad(9); v.songLoad(0); assertFalse(v.drums.pattern.empty)
+        run(p, v, 50)
+    }
+
+    @Test fun anEmptySongFromZeroIsUnmutedAndASecondClearCalledOffLosesNothing() {
+        val (p, v, s) = instrument()
+        val old = v.songId
+        v.play(true); v.songClear(); run(p, v, 2200)
+        val id = v.songId; assertTrue(id != old)
+        v.muteMachine(VmsMachine.BASS); v.mute(DrumVoice.HAT)
+        v.songClear(); v.undo(); run(p, v, 2200)
+        assertEquals(id, v.songId); assertEquals(id, s.at(v.songPlace)?.id, "called off: the song that plays is still there")
+        v.songClear(); run(p, v, 2200)
+        assertFalse(v.machineMuted(VmsMachine.BASS)); assertFalse(v.drums.muted(DrumVoice.HAT))
+        // the old song is still one undo away
+        while (v.history.canUndo) v.undo()
+        assertTrue(v.canUndo); v.undo(); run(p, v, 2200); assertEquals(old, v.songId)
+    }
+
     @Test fun aCopyKeepsItsParentsColourAndIsNamedAfterIt() {
         val (p, v, s) = instrument()
         v.gridTouch(DrumVoice.CLAP.ordinal, 15)
@@ -278,12 +354,20 @@ class VmsSongTest {
         assertEquals(was, mem.files["1.json"]); assertFalse(v.songWrite(VmsSession.write(v), now))
         heard = true
         assertTrue(v.songWrite(VmsSession.write(v), now)); assertEquals(DrumPattern.HIT, held(s.text(0)).drums.pattern[DrumVoice.CLAP, 14])
-        // locked: what is changed while it plays is not written; it loads the same every time
-        s.lock(0, true)
+        // locked: it loads the same every time; a knob turned or a pattern picked while it plays is not kept
+        s.lock(0, true); v.songLoad(1); v.songLoad(0)
         val locked = mem.files["1.json"]
+        v.set(VmsFocus.bass(BassParam.CUTOFF), 0.77); v.pickSlot(VmsMachine.DRUMS, 1, copyIntoEmpty = false); v.set(VmsFocus.Tempo, 0.4); now += 1000; wait()
+        assertEquals(0, v.songPlace); assertEquals(locked, mem.files["1.json"]); assertFalse(v.songWrite(VmsSession.write(v), now))
+        v.pickSlot(VmsMachine.DRUMS, 0)
+        // a pattern changed: it goes on as a copy at the first empty place, with all that was turned, and the locked one is as it was
         v.gridTouch(DrumVoice.CLAP.ordinal, 13); now += 1000; wait()
-        assertEquals(locked, mem.files["1.json"]); assertFalse(v.songWrite(VmsSession.write(v), now))
-        v.songLoad(1); v.songLoad(0)
+        assertEquals(2, v.songPlace); assertEquals("Song 1 b", s.at(2)!!.name); assertFalse(s.at(2)!!.locked); assertEquals(locked, mem.files["1.json"])
+        assertEquals(DrumPattern.HIT, held(s.text(2)).drums.pattern[DrumVoice.CLAP, 13]); assertEquals(0.77, held(s.text(2)).bass.settings.norm(BassParam.CUTOFF), 1e-3)
+        v.gridTouch(DrumVoice.CLAP.ordinal, 9); now += 1000; wait()
+        assertEquals(2, v.songPlace, "one copy, not one a change"); assertEquals(DrumPattern.HIT, held(s.text(2)).drums.pattern[DrumVoice.CLAP, 9])
+        v.songBack(); assertEquals(DrumPattern.OFF, v.drums.pattern[DrumVoice.CLAP, 13], "back is the ready song's patterns")
+        v.songLoad(1); s.bin(2); v.songLoad(0)
         assertEquals(DrumPattern.OFF, v.drums.pattern[DrumVoice.CLAP, 13], "loaded again, it is as it was locked"); assertEquals(locked, mem.files["1.json"])
         // to change it: a copy, which is open
         v.gridTouch(DrumVoice.CLAP.ordinal, 10); v.songNew(3, false)
@@ -303,7 +387,7 @@ class VmsSongTest {
         s.bin(1); s.put(1, 70, text { it.clock.tempo(77.0) }, "Stranger", 5)
         v.gridTouch(DrumVoice.KICK.ordinal, 9); now += 1000
         assertTrue(v.songWrite(VmsSession.write(v), now))
-        assertEquals(OTHER, s.at(1)!!.id); assertEquals("Other", s.at(1)!!.name); assertEquals(listOf(70), s.binned().map { it.id })
+        assertEquals(OTHER, s.at(1)!!.id); assertEquals("Other", s.at(1)!!.name); assertEquals(70, s.binned().last().id)
         assertEquals(DrumPattern.HIT, held(s.text(1)).drums.pattern[DrumVoice.KICK, 9])
     }
 
@@ -587,5 +671,12 @@ class VmsSongTest {
         val was = host.vms.songId
         mirror.vms.songNew(9, false); net.run(1500)
         for (x in all) { assertEquals(3, x.vms.songPlace, "device ${x.n}"); assertEquals(was, x.vms.songId, "device ${x.n}") }
+        // everything from zero, asked for on the mirror: the heard device makes the song, both play it from the next bar, and undo there goes back
+        host.vms.gridTouch(DrumVoice.KICK.ordinal, 0); net.run(300)
+        mirror.vms.songClear(); net.run(2500)
+        for (x in all) { assertTrue(x.vms.songId != was, "device ${x.n}"); assertTrue(x.vms.drums.slots.all { it.empty }, "device ${x.n}"); assertTrue(x.vms.clock.playing) }
+        assertEquals(host.vms.songId, mirror.vms.songId); assertEquals(DrumPattern.HIT, held(host.songs.text(3)).drums.pattern[DrumVoice.KICK, 0])
+        assertTrue(mirror.vms.canUndo); mirror.vms.undo(); net.run(2500)
+        for (x in all) { assertEquals(was, x.vms.songId, "device ${x.n}"); assertEquals(DrumPattern.HIT, x.vms.drums.pattern[DrumVoice.KICK, 0], "device ${x.n}") }
     }
 }

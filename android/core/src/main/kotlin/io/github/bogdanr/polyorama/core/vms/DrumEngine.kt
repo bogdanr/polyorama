@@ -21,6 +21,9 @@ class VmsClock {
     /** Where each second sixteenth falls between the beats around it, 0.5 (straight) to 0.75 (a full shuffle); whole percents. */
     @Volatile var swing = 0.5
         private set
+    /** How far every strike of the kick turns the bass and the sampler down for a moment (the engine's "#desk"): 0 = not at all, 1 = almost to nothing; whole percents. */
+    @Volatile var pump = 0.0
+        private set
     @Volatile var playing = false
         private set
     /** Record is on: what is played by hand goes into the patterns, and so do a bass handle's movements. */
@@ -67,6 +70,9 @@ class VmsClock {
     /** Swing as a person reads it: "58 %". */
     val swingText: String get() = "${Math.round(swing * 100)} %"
 
+    fun pump(value: Double) { pump = Math.rint(value.coerceIn(0.0, 1.0) * 100) / 100 }
+    val pumpText: String get() = "${Math.round(pump * 100)} %"
+
     /** When [step] would fall with no swing. */
     private fun evenTime(step: Long) = anchorMs + Math.round((step - anchorStep) * stepMs)
     /** When [step] sounds: an offbeat sixteenth later by the swing. */
@@ -93,7 +99,7 @@ class VmsClock {
 
     /** The beat as it stands, for a device that follows this one. */
     @Synchronized fun save(o: java.io.DataOutputStream) {
-        o.writeShort(bpm.toInt()); o.writeByte(Math.round(swing * 100).toInt()); o.writeBoolean(playing); o.writeBoolean(recording); o.writeInt(run); o.writeLong(anchorMs); o.writeLong(anchorStep)
+        o.writeShort(bpm.toInt()); o.writeByte(Math.round(swing * 100).toInt()); o.writeByte(Math.round(pump * 100).toInt()); o.writeBoolean(playing); o.writeBoolean(recording); o.writeInt(run); o.writeLong(anchorMs); o.writeLong(anchorStep)
     }
 
     private var followed = Int.MIN_VALUE    // the Play of the followed device this beat is a copy of
@@ -104,7 +110,7 @@ class VmsClock {
      */
     @Synchronized fun restore(i: java.io.DataInputStream, offset: Long) {
         val b = i.readUnsignedShort().toDouble().coerceIn(MIN_BPM, MAX_BPM)
-        swing(i.readUnsignedByte() / 100.0)
+        swing(i.readUnsignedByte() / 100.0); pump(i.readUnsignedByte() / 100.0)
         val on = i.readBoolean(); recording = i.readBoolean()
         val theirRun = i.readInt(); val aMs = i.readLong() + offset; val aStep = i.readLong()
         if (!on) { playing = false; bpm = b; return }

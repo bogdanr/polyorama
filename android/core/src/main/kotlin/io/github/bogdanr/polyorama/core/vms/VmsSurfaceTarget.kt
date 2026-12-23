@@ -43,14 +43,15 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * **Rec held is the eraser.** In an instrument, held 1 s, it clears the picked voice or the bass line. In Session,
  * with a tap on a pattern, it empties it. In Songs, with a tap on an empty pad, it makes a new empty song (and the pad
  * goes to Drums, ready to play); with a song held 1 s, the song goes to the bin. Never by a long press alone: a finger
- * resting on a pad must not delete.
+ * resting on a pad must not delete. **Held on alone for 3 s, in any mode, it clears everything** ([VmsInstrument.songClear]):
+ * a new empty song at the next bar, the old one kept.
  *
  * Knobs, as they lie on the pad (7 8 / 5 6 / 3 4 / 1 2), by the knobs' own bank:
  *
  * | Knobs | Drums, 1      | Drums, 2        | Bass, 1              | Bass, 2        | Session and Songs, 1 | 2                    |
  * |-------|---------------|-----------------|----------------------|----------------|----------------------|----------------------|
  * | 7 · 8 |                 |                 | Cutoff · Resonance   | Octave · Glide      | Drums: Volume ·      | Drums: Where · Width |
- * | 5 · 6 | Tone ·          |                 | Sustain · Release    | Wave · Sub          | Bass: Volume · Cutoff | Bass: Where · Width  |
+ * | 5 · 6 | Tone ·          | Pump ·          | Sustain · Release    | Wave · Sub          | Bass: Volume · Cutoff | Bass: Where · Width  |
  * | 3 · 4 | Tune · Decay    | Tempo · Voice   | Attack · Decay       | Tempo · Env amount  |                      |                      |
  * | 1 · 2 | Volume · Level  | Volume · Swing  | Volume · Drive       | Volume · Swing      | Room volume ·        | Room volume ·        |
  *
@@ -381,6 +382,17 @@ class VmsSurfaceTarget(
         else -> 0L
     }
 
+    /** Rec held on: everything from zero. Not once a pad has taken the hand for the eraser's, and not on the tape machine, where Rec held records. */
+    override fun holdMore(mode: Int, bank: Int, control: String): Long =
+        if (control != "record" || recUsed || deckRec || instrument()?.sampler?.recPad?.let { it >= 0 } == true || (mode(mode) == Mode.SAMPLER && bank == 1 && page == 1)) 0L else ZERO_MS
+
+    override fun buttonMore(id: String) {
+        val v = instrument() ?: return
+        val place = v.songClear(erased = !recHand(mode(mode), bank))
+        recUsed = true                                          // (its release is not Record)
+        say(if (place < 0) "pad_v_zero" else if (v.songQueued >= 0) "pad_v_zero_bar" else "pad_v_zero_kept")
+    }
+
     /** Rec held is a hand that does something with a pad (Session, Songs: the eraser; the sampler's sounds: records over one), not a clear of its own. */
     private fun recHand(m: Mode, bank: Int) = m.machine == null || (m == Mode.SAMPLER && bank == 0)
 
@@ -627,7 +639,7 @@ class VmsSurfaceTarget(
                     say(if (v.history.canRedo) "pad_s_redone" else "pad_s_no_redo")
                     v.redo()
                 }
-                else -> { if (!long && !stopUsed) { say(if (v.history.canUndo) "pad_s_undone" else "pad_s_no_undo"); v.undo() }; stopUsed = false }
+                else -> { if (!long && !stopUsed) { say(if (v.history.canUndo) "pad_s_undone" else if (v.canUndo) "pad_v_unzero" else "pad_s_no_undo"); v.undo() }; stopUsed = false }
             }
         }
     }
@@ -646,7 +658,7 @@ class VmsSurfaceTarget(
             Mode.SAMPLER -> if (bank == 1 && page == 1) deckPads(v) else if (bank == 1) clipsView(v) else List(16) { i -> samplePad(v, VmsInstrument.padOfNote(i)) }
         }
         val playing = v?.clock?.playing == true
-        val canUndo = v?.history?.canUndo == true
+        val canUndo = v?.canUndo == true
         val out = if (arrowLeaves(mode)) (if (bank == 1) "pad_v_to_steps" else "pad_v_to_sounds") else null
         return SurfaceView(
             pads = pads, knobs = knobs(mode, page),
@@ -875,6 +887,8 @@ class VmsSurfaceTarget(
         const val FLASH_HIT_MS = 110L
         /** Rec held this long clears the picked voice or the bass line. */
         const val CLEAR_MS = 1000L
+        /** Rec held on alone for this long is everything from zero. */
+        const val ZERO_MS = 3000L
         /** Songs: a song held this long, with Rec, goes to the bin. */
         const val BIN_MS = 1000L
         /** The pattern that plays on a muted instrument is lit and dark this long in turn. */
@@ -891,12 +905,13 @@ class VmsSurfaceTarget(
         private fun mix(m: VmsMachine, p: MixParam): K = K.Handle(VmsFocus.mix(m, p), when (p) { MixParam.LEVEL -> "pad_v_volume"; MixParam.WHERE -> "pad_v_where"; MixParam.WIDTH -> "pad_v_width" })
         private val TEMPO: K = K.Handle(VmsFocus.Tempo, "vms_tempo")
         private val SWING: K = K.Handle(VmsFocus.Swing, "vms_swing")
+        private val PUMP: K = K.Handle(VmsFocus.Pump, "vms_pump")
 
         /** The knobs, K1 first, per mode and knob bank (the class comment draws them as they lie). */
         /** The knob that is the volume everywhere, in both banks (0 = K1). */
         const val VOLUME_KNOB = 0
         private val DRUMS_1: List<K?> = listOf(mix(VmsMachine.DRUMS, MixParam.LEVEL), drum(DrumParam.LEVEL), drum(DrumParam.TUNE), drum(DrumParam.DECAY), drum(DrumParam.TONE), null, null, null)
-        private val DRUMS_2: List<K?> = listOf(mix(VmsMachine.DRUMS, MixParam.LEVEL), SWING, TEMPO, K.Voice, null, null, null, null)
+        private val DRUMS_2: List<K?> = listOf(mix(VmsMachine.DRUMS, MixParam.LEVEL), SWING, TEMPO, K.Voice, PUMP, null, null, null)
         private val BASS_1: List<K?> = listOf(mix(VmsMachine.BASS, MixParam.LEVEL)) + listOf(BassParam.DRIVE, BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE,
             BassParam.CUTOFF, BassParam.RESONANCE).map { bass(it) }
         private val BASS_2: List<K?> = listOf(mix(VmsMachine.BASS, MixParam.LEVEL), SWING, TEMPO, bass(BassParam.ENV_AMOUNT), bass(BassParam.WAVE), bass(BassParam.SUB),

@@ -18,6 +18,7 @@ import io.github.bogdanr.polyorama.core.vms.DrumVoice
 import io.github.bogdanr.polyorama.core.vms.SynthPort
 import io.github.bogdanr.polyorama.core.vms.VmsFocus
 import io.github.bogdanr.polyorama.core.vms.VmsInstrument
+import io.github.bogdanr.polyorama.core.vms.VmsMachine
 import io.github.bogdanr.polyorama.core.vms.VmsRole
 import io.github.bogdanr.polyorama.core.vms.VmsView
 import java.io.File
@@ -400,6 +401,25 @@ class VmsFrameTest {
         }
         picture(sampler(VmsView.MIX, 6.3), "phone-sampler-mix", 393f, 520f, 0f, VmsMetrics.PHONE, 2.75f, least = 20)
         picture(sampler(VmsView.MIX, 6.3), "phone-sampler-mix-wide", 800f, 200f, 0f, VmsMetrics.PHONE, 2.75f, least = 20)
+    }
+
+    /** The pages only a phone has: the parts, the mixer, the room; upright and sideways, on a large and on a small one. */
+    @Test fun thePagesOfAPhone() {
+        val five = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 0f, 30f, -110f, 110f), sub = true)
+        val two = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 30f))
+        for ((size, dim) in listOf("" to (393f to 640f), "-wide" to (760f to 310f), "-small" to (360f to 500f))) for (page in io.github.bogdanr.polyorama.agent.scene.vms.VmsHandPage.values()) {
+            val v = sampler(VmsView.MIX, 6.3)
+            v.pickSlot(VmsMachine.BASS, 2); v.set(VmsFocus.mix(VmsMachine.BASS, io.github.bogdanr.polyorama.core.vms.MixParam.LEVEL), 0.3)
+            v.set(VmsFocus.mix(VmsMachine.SAMPLER, io.github.bogdanr.polyorama.core.vms.MixParam.WHERE), 0.7)
+            v.set(VmsFocus.mix(VmsMachine.SAMPLER, io.github.bogdanr.polyorama.core.vms.MixParam.WIDTH), 0.4)
+            picture(v, "hand-${page.name.lowercase()}$size", dim.first, dim.second, 0f, VmsMetrics.PHONE, 2.75f, least = 20) { it.hand = page; it.room = five; it.desk.master = 0.62f }
+            if (size == "") {
+                v.set(VmsFocus.mix(VmsMachine.DRUMS, io.github.bogdanr.polyorama.core.vms.MixParam.LEVEL), 0.9); v.muteMachine(VmsMachine.SAMPLER)
+                picture(v, "hand-${page.name.lowercase()}-two", dim.first, dim.second, 0f, VmsMetrics.PHONE, 2.75f, least = 8) { it.hand = page; it.room = if (page == io.github.bogdanr.polyorama.agent.scene.vms.VmsHandPage.DESK) null else two }
+            }
+        }
+        // the fader's way and back
+        for (k in 0..100) { val n = k / 100f; val b = io.github.bogdanr.polyorama.agent.scene.vms.DeskPicture.toNorm(io.github.bogdanr.polyorama.agent.scene.vms.DeskPicture.toPos(n)); assertTrue(Math.abs(b - n) < 0.002f || (n in 0.449f..0.551f && b == 0.5f), "$n came back as $b") }
     }
 
     @Test fun theBassPatternOnAPhone() {

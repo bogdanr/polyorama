@@ -8,7 +8,7 @@ Audio lives on DATA ($HY300_SAMPLER_DIR, default /mnt/nvme0n1p6/hy300/sampler), 
 in git: every file's source and licence. "Fit" = one channel, 48 kHz, leading silence off, at most 6 s (the tail's silence off too), peak at -1 dBFS; the sampler fades the end itself; a pad's level then evens out how loud the pads are (the loudest 300 ms of each).
 Needs sox. Not judged by ear: that is the owner's.
 """
-import json, math, os, struct, subprocess, sys, urllib.parse, urllib.request, wave
+import json, math, os, struct, subprocess, sys, urllib.error, urllib.parse, urllib.request, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("HY300_SAMPLER_DIR", "/mnt/nvme0n1p6/hy300/sampler")
@@ -101,12 +101,14 @@ def push(wall, kits):
         quiet = min(r["loud_dbfs"] for r in rows)
         target = max(quiet, -16.0)                      # every pad as loud as this, or as loud as it can be
         post("do=kit&name=" + kit)
-        post("do=lock&on=0&name=" + kit)             # (a locked one would be copied instead)
+        try: post("do=lock&on=0&name=" + kit)        # (a locked one would be copied instead)
+        except urllib.error.HTTPError as e:
+            if e.code != 404: raise                     # (404: the wall has no such kit yet)
         for r in rows:
             k = r["pad"] - 1
             cell = (3 - k // 4) * 4 + k % 4              # a pad controller's pad 1 is bottom left
             post("do=put&pad=%d&name=%s" % (cell, urllib.parse.quote(r["label"])), open(os.path.join(d, "%02d.wav" % r["pad"]), "rb").read())
-            level = min(1.0, 10 ** ((target - r["loud_dbfs"]) / 20))
+            level = r.get("level") or min(1.0, 10 ** ((target - r["loud_dbfs"]) / 20))      # (starters.py says itself how loud)
             post("do=set&pad=%d&normalise=0&level=%.3f" % (cell, level))
         post("do=lock&on=1&name=" + kit)             # it stays so: what is changed on a wall goes into a copy
         print("pushed", kit, "to", wall, "(pads evened to %.1f dBFS)" % target)

@@ -287,9 +287,10 @@ object TapeDeck {
         arc(ink, px0, pcy, pinR, thin, DIM); arc(ink, px0, pcy, pinR * 0.25f, thin, DIM)
         val pa = s.turns * (g1x - g0x) / pinR
         ink.line(px0 + cos(pa) * pinR * 0.25f, pcy + sin(pa) * pinR * 0.25f, px0 + cos(pa) * pinR * 0.85f, pcy + sin(pa) * pinR * 0.85f, thin, DIM)
-        // how long what stays is: by the head
+        // how long what stays is: under the head, or beside it on a small machine with large words (a phone on its side)
+        val low = text > u * 0.06f
         val len = if (s.recording >= 0f) s.recording else (s.end - s.start) * o.seconds / speed
-        if (!s.empty) ink.text(String.format(java.util.Locale.ROOT, if (len < 10f) "%.2f s" else "%.1f s", len), mx, foot + u * 0.02f + text * 1.1f, text, if (s.recording >= 0f) ALERT else WHITE, 1)
+        if (!s.empty) ink.text(String.format(java.util.Locale.ROOT, if (len < 10f) "%.2f s" else "%.1f s", len), if (low) mx + hw * 1.6f else mx, if (low) foot else foot + u * 0.02f + text * 1.1f, text, if (s.recording >= 0f) ALERT else WHITE, if (low) 0 else 1)
 
         // ---- the creature of what stays, on the machine, watching its tape ----
         val pose = CreaturePose().apply { awake = 1f; level = s.level; playhead = -1f; time = s.turns }

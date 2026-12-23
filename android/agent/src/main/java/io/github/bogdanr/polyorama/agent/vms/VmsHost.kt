@@ -514,7 +514,7 @@ object VmsHost : VmsFeed {
         }
         val svc = AgentService.instance ?: return arrayOf("running" to false)
         return arrayOf("running" to true, "host" to host, "port" to VmsLink.PORT, "role" to l.role.name.lowercase(), "output" to OUTPUTS[rank.coerceIn(0, VmsLink.BEST)],
-            "members" to l.members, "relayed" to l.relayed,
+            "members" to l.members, "relayed" to l.relayed, "speakers" to speakerAngles, "sub" to subwoofer,
             "key" to VmsLink.key(svc.store.identity.secret.toByteArray()).joinToString("") { "%02x".format(it) })
     }
 
@@ -540,7 +540,7 @@ object VmsHost : VmsFeed {
             playsAt = addr
             val host: String? = if (j.isNull("host")) null else j.optString("host").ifEmpty { addr.substringBefore(':') }
             return arrayOf("running" to true, "host" to host, "port" to j.optInt("port", VmsLink.PORT), "role" to "away", "output" to j.optString("output"),
-                "members" to j.optInt("members"), "relayed" to j.optInt("relayed"),
+                "members" to j.optInt("members"), "relayed" to j.optInt("relayed"), "speakers" to j.optJSONArray("speakers").let { a -> List(a?.length() ?: 0) { a!!.optDouble(it) } }, "sub" to j.optBoolean("sub"),
                 "key" to VmsLink.key(svc.store.identity.secret.toByteArray()).joinToString("") { "%02x".format(it) })
         }
         playsAt = null

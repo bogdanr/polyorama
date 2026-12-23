@@ -90,7 +90,7 @@ class VmsSurfaceTargetTest {
     /** The knobs as the plan's table lays them out, and the handles every wall rings with their numbers. */
     @Test fun theKnobsOfEveryModeAndBank() {
         assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "vms_decay", "vms_tone", "", "", ""), labels(0))
-        assertEquals(listOf("pad_v_volume", "vms_swing", "vms_tempo", "vms_voice", "", "", "", ""), labels(1))
+        assertEquals(listOf("pad_v_volume", "vms_swing", "vms_tempo", "vms_voice", "vms_pump", "", "", ""), labels(1))
         to(VmsSurfaceTarget.Mode.BASS)
         // owner 2026-12-20: "I don't have all four ADSR knobs": the envelope is the bass's first four, the filter beside it
         assertEquals(listOf("pad_v_volume", "vms_drive", "vms_attack", "vms_decay", "vms_sustain", "vms_release", "vms_cutoff", "vms_resonance"), labels(0))
@@ -110,7 +110,7 @@ class VmsSurfaceTargetTest {
         // what every wall needs for its hints, whichever wall holds the pad
         assertEquals(listOf(VmsFocus.mix(VmsMachine.BASS, MixParam.LEVEL)) + listOf(BassParam.DRIVE, BassParam.ATTACK, BassParam.DECAY, BassParam.SUSTAIN, BassParam.RELEASE, BassParam.CUTOFF, BassParam.RESONANCE).map { VmsFocus.bass(it) },
             VmsSurfaceTarget.handles(VmsSurfaceTarget.Mode.BASS.ordinal, 0))
-        assertEquals(listOf(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), VmsFocus.Swing, VmsFocus.Tempo, VmsFocus.Voice, null, null, null, null),
+        assertEquals(listOf(VmsFocus.mix(VmsMachine.DRUMS, MixParam.LEVEL), VmsFocus.Swing, VmsFocus.Tempo, VmsFocus.Voice, VmsFocus.Pump, null, null, null),
             VmsSurfaceTarget.handles(VmsSurfaceTarget.Mode.DRUMS.ordinal, 1))
         // K1 is the volume in every mode and both knob banks (owner 2026-12-21): the instrument's own, and in Session and Songs the room's, where it is known
         var room = 40
@@ -473,6 +473,31 @@ class VmsSurfaceTargetTest {
         assertFalse(vms.bass.pattern.silent)
         press("record"); later(1100); release("record")
         assertTrue(vms.bass.pattern.silent)
+    }
+
+    /** Rec held on for three seconds: everything from zero, in an instrument (whose line it cleared on the way) and in Session; the old song is kept. */
+    @Test fun recHeldOnStartsFromZero() {
+        val songs = VmsSongs(Mem(), { now }); vms.songs = songs
+        assertTrue(vms.songOpen())
+        to(VmsSurfaceTarget.Mode.BASS)
+        press("record"); later(1100); assertTrue(vms.bass.pattern.silent)
+        assertEquals("record", view().hold?.control); assertTrue(view().hold!!.more)
+        later(2000)
+        assertEquals("pad_v_zero_kept", view().flash); assertNull(view().hold)
+        release("record"); assertFalse(vms.clock.recording)
+        assertEquals(1, vms.songPlace); assertTrue(vms.drums.pattern.empty)
+        assertTrue(songs.text(0)!!.contains("33! . 33 45"), "the line cleared on the way is in the old song")
+        button("stop"); assertEquals("pad_v_unzero", view().flash); assertEquals(0, vms.songPlace); assertFalse(vms.bass.pattern.silent)
+        // in Session no ring shows while the hand may be there for a pad; let go before the end it is Record, as ever
+        to(VmsSurfaceTarget.Mode.SESSION)
+        press("record"); later(700); assertNull(view().hold); later(800); assertTrue(view().hold!!.more); release("record")
+        assertEquals(0, vms.songPlace); assertTrue(vms.clock.recording); button("record"); assertFalse(vms.clock.recording)
+        // a pad took it for the eraser's hand: then never
+        press("record"); tap(10); later(3500); assertEquals(0, vms.songPlace); release("record")
+        press("record"); later(3100); release("record")
+        assertEquals(1, vms.songPlace); assertFalse(vms.clock.recording)
+        // the tape machine records with Rec
+        assertEquals(0L, target.holdMore(VmsSurfaceTarget.Mode.SAMPLER.ordinal, 1, "stop"))
     }
 
     /** Rec held and an empty song pad: a new empty song, and the pad goes to Drums, ready to play. */

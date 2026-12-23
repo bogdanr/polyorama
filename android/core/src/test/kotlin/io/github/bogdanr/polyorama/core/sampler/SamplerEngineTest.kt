@@ -56,6 +56,42 @@ class SamplerEngineTest {
         assertNotNull(s.get(a)); assertNull(s.get(c))
     }
 
+    /** A kit goes to another device's store: its takes under the names they have, and nothing under a name that is not its own. */
+    @Test fun aTakeGoesToAnotherStore() {
+        val from = SamplerStore(dir()); val to = SamplerStore(dir())
+        val id = from.put(kick(), 1, rate); val wav = assertNotNull(from.file(id)).readBytes()
+        assertFalse(to.take("0123456789abcdef", wav)); assertNull(to.file("0123456789abcdef"))
+        assertTrue(to.take(id, wav)); assertTrue(to.take(id, wav)); assertEquals(rate / 2, assertNotNull(to.get(id)).frames)
+        val e = SamplerEngine(Port()); e.open(from); e.init(); e.put(3, id, "boom"); assertTrue(e.settle())
+        assertEquals(setOf(id), from.takesOf(assertNotNull(from.kit(SamplerStore.HOME))))
+        assertEquals(emptySet(), from.takesOf(""))
+    }
+
+    /** A mark moved by a finger: it goes where it is put, and the tape lies still under it until the cut is heard. */
+    @Test fun aFingerMovesAMark() {
+        val port = Port(); val e = SamplerEngine(port); val s = SamplerStore(dir()); val u = SamplerEngine.Edit.UNIT
+        e.open(s); e.init(); e.put(2, s.put(tone(2.0, 220.0), 1, rate), "tone"); assertTrue(e.settle()); e.deck(2); assertTrue(e.settle())
+        val d = DeckState(); port.clock += 1000; e.deckState(d); val before = d.window
+        e.edit(2, SamplerEngine.Edit.END_AT, u / 2); e.deckState(d)
+        assertEquals(0.5f, e.pads[2].cut.end, 0.001f); assertEquals(0f, d.head, 0.001f); assertEquals(before, d.window, "as large as it was")
+        e.edit(2, SamplerEngine.Edit.START_AT, u / 4); e.deckState(d)
+        assertEquals(0.25f, e.pads[2].cut.start, 0.001f); assertEquals(0f, d.head, 0.001f, "the tape did not move")
+        e.edit(2, SamplerEngine.Edit.START_AT, u); assertTrue(e.pads[2].cut.start < e.pads[2].cut.end, "a mark does not pass the other")
+        // wound by hand, and the cut begins there
+        e.edit(2, SamplerEngine.Edit.WHOLE, 0); e.edit(2, SamplerEngine.Edit.WIND, u / 3); e.edit(2, SamplerEngine.Edit.START_HERE, 0)
+        assertEquals(1 / 3f, e.pads[2].cut.start, 0.001f)
+    }
+
+    /** A phone on its Tape page: the pad in hand is on the machine while the walls show the drums, and goes when nobody looks. */
+    @Test fun aPhoneLooksAtTheTape() {
+        val port = Port(); val v = VmsInstrument(port); val s = SamplerStore(dir())
+        v.init(); v.sampler.open(s); v.sampler.put(2, s.put(kick(), 1, rate), "boom"); assertTrue(v.sampler.settle())
+        v.show(VmsView.PATTERN); v.sampleHit(2, 100); v.pump()
+        assertEquals(-1, v.sampler.deckPad)
+        v.sampleEdit(SamplerEngine.Edit.LOOK, pad = 5); v.pump()
+        assertEquals(2, v.padCell, "to look moves no cursor"); assertEquals(2, v.sampler.deckPad); assertEquals(VmsView.PATTERN, v.view)
+    }
+
     @Test fun aPadPlaysWhatIsPutOnIt() {
         val port = Port(); val e = SamplerEngine(port); val s = SamplerStore(dir())
         e.open(s); e.init()

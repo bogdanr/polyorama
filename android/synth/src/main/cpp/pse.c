@@ -115,7 +115,75 @@ int pse_light_read(float *dst,int count) {
 
 void pse_bus_capture(int enabled) { atomic_store(&bus_capture, enabled != 0); }
 
+/* The desk of the instrument buses 4..7 (drums, bass, sampler, the drum being looked at), told by a message of our own:
+ *     "#desk <pump 0..1> <ms> <glue 0..1>"
+ * Glue: each bus is brought up and its peaks are rounded off (a drum's more than the others'), so that a mix is as loud
+ * as records are and still never clips hard. Pump: every strike of the kick ("i40l<level>" on its way to AMY, so to the
+ * very block) turns bass and sampler down, and they come back over <ms>: what makes a four-to-the-floor breathe.
+ * In the block it is heard in: no latency. Render thread only; both at 0 leave the sound bit for bit as it was. */
+#define DUCKS 8
+static float desk_pump, desk_glue, desk_ms = 300.f;
+static uint64_t duck_at[DUCKS];         /* strikes on their way, AMY ms; 0 = free */
+static float duck_t = 1.f, duck_from = 1.f, duck_now = 1.f, duck_gain[AMY_BLOCK_SIZE];
+
+static void desk_reset(void) { desk_pump = desk_glue = 0.f; desk_ms = 300.f; duck_t = duck_from = duck_now = 1.f; memset(duck_at, 0, sizeof duck_at); }
+
+/* A message that is ours (true: AMY never sees it), or a strike of the kick to remember. */
+static int desk_hears(const char *w, uint64_t at) {
+    if (!strncmp(w, "#desk ", 6)) {
+        float p = 0.f, ms = 300.f, g = 0.f;
+        if (sscanf(w + 6, "%f %f %f", &p, &ms, &g) == 3) {
+            desk_pump = p < 0.f ? 0.f : p > 1.f ? 1.f : p; desk_ms = ms < 60.f ? 60.f : ms > 1000.f ? 1000.f : ms; desk_glue = g < 0.f ? 0.f : g > 1.f ? 1.f : g;
+        }
+        return 1;
+    }
+    if (desk_pump > 0.f && !strncmp(w, "i40l", 4) && strtof(w + 4, NULL) > 0.2f)
+        for (int i = 0; i < DUCKS; i++) if (!duck_at[i]) { duck_at[i] = at ? at : 1; break; }
+    return 0;
+}
+
+/* Once a block, before the buses: how far the others are down, sample by sample. */
+static void desk_block(void) {
+    uint64_t now = amy_sysclock64(); int struck = 0;
+    for (int i = 0; i < DUCKS; i++) if (duck_at[i] && duck_at[i] <= now) { duck_at[i] = 0; struck = 1; }
+    if (struck) { duck_t = 0.f; duck_from = duck_now; }
+    float step = 1000.f / (desk_ms * AMY_SAMPLE_RATE), low = 1.f - 0.9f * desk_pump, in = 0.004f * 1000.f / desk_ms;
+    for (int i = 0; i < AMY_BLOCK_SIZE; i++) {
+        if (duck_t >= 1.f) duck_now = 1.f;
+        else {
+            float t = duck_t;
+            if (t < in) duck_now = duck_from + (low - duck_from) * (t / in);           /* 4 ms down: no click */
+            else { float u = (t - in) / (1.f - in); u = u * u * (3.f - 2.f * u); duck_now = low + (1.f - low) * u; }
+            duck_t += step;
+        }
+        duck_gain[i] = duck_now;
+    }
+}
+
+/* Straight up to [knee], then rounded towards [top]. */
+static inline float desk_round(float x, float knee, float top) {
+    float a = fabsf(x); if (a <= knee) return x;
+    float r = top - knee, u = (a - knee) / r; a = knee + r * (u / (1.f + u));
+    return x < 0.f ? -a : a;
+}
+
+static void desk_bus(uint16_t bus, SAMPLE *buf, int len) {
+    int drums = bus == 4 || bus == 7; float vol = 0.1f * amy_global.volume[bus];
+    if (bus == 4) desk_block();
+    if (vol <= 0.f || (desk_glue <= 0.f && (drums || desk_pump <= 0.f))) return;
+    float up = 1.f + desk_glue * (drums ? 1.3f : bus == 5 ? 0.9f : 1.0f), knee = drums ? 0.45f : 0.30f, top = drums ? 0.92f : 0.62f;
+    /* (the rounding is of what will be heard: the bus after its volume; turned down it is only quieter) */
+    float loud = vol > 0.1f ? vol : 0.1f, back = 1.f / loud;
+    for (int c = 0; c < AMY_NCHANS; ++c) for (int i = 0; i < len; ++i) {
+        float v = S2F(buf[i + c * len]) * loud;
+        if (desk_glue > 0.f) v = desk_round(v * up, knee, top);
+        if (!drums && i < AMY_BLOCK_SIZE) v *= duck_gain[i];
+        buf[i + c * len] = F2S(v * back);
+    }
+}
+
 static void capture_bus(uint16_t bus, SAMPLE *buf, uint16_t len) {
+    if (bus >= 4 && bus <= 7) desk_bus(bus, buf, len);
     if(bus>=4 && bus<=11 && atomic_load_explicit(&light_enabled,memory_order_relaxed)) {
         float *dst=light_scratch[(bus-4)%4][2];
         float scale=0.1f*amy_global.volume[bus]/AMY_NCHANS;
@@ -409,11 +477,11 @@ static void q_drain(void) {
         int len = qscratch[p + 1] | (qscratch[p + 2] << 8);
         uint8_t *d = qscratch + p + 3;
         if (kind == Q_WIRE) {
-            amy_add_message((char *)d);
+            if (!desk_hears((char *)d, amy_sysclock64())) amy_add_message((char *)d);
         } else if (kind == Q_WIRE_AT && len > 8) {
             uint64_t at = 0;
             for (int i = 0; i < 8; i++) at |= (uint64_t)d[i] << (8 * i);
-            play_wire_at((char *)d + 8, at);
+            if (!desk_hears((char *)d + 8, at)) play_wire_at((char *)d + 8, at);
         } else if (kind == Q_MIDI) {
             convert_midi_bytes_to_messages(d, (size_t)len, 0);
         } else if (kind == Q_UNLOAD && len == 2) {
@@ -630,6 +698,7 @@ int pse_start(const pse_config *cfg) {
     atomic_store(&st_frames, 0);
     atomic_store(&sample_bytes, 0);
     unload_later_n = 0;
+    desk_reset();
     load_avg = load_max = 0;
     ts_frame = -1;
     left_pos = AMY_BLOCK_SIZE;
