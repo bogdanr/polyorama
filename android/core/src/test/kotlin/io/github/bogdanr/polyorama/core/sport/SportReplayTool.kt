@@ -51,9 +51,7 @@ class SportReplayTool {
                 val t = fr.tMs
                 if (t0 < 0) t0 = t
                 t1 = t; frames++
-                val him = follow.move(tracker.people.filter { it.lastMs == t && it.points[Staples.HEAD].known }.map { p ->
-                    val h = p.points[Staples.HEAD]; Follower.Body(p.id, h.smooth[0], h.smooth[1], h.smooth[2], p.posture == 1 && !p.cutTop && !p.cutBottom)
-                }, t)?.id ?: -1
+                val him = follow.move(tracker.people.filter { it.lastMs == t }.mapNotNull { Follower.Body.of(it) }, t)?.id ?: -1
                 System.getenv("SPORT_TSV")?.let { path -> tracker.people.firstOrNull { it.id == him }?.let { p ->
                     val w = tsv ?: File(path).printWriter().also { tsv = it }
                     val q = FloatArray(3)

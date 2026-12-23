@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.sport
 
+import io.github.bogdanr.polyorama.core.kinect.BodyFrame.Staples
 import io.github.bogdanr.polyorama.core.kinect.BodyPerson
 import io.github.bogdanr.polyorama.core.learn.body.Reach
 import kotlin.math.abs
@@ -22,7 +23,17 @@ import kotlin.math.hypot
  */
 class Follower {
     /** A body of this frame: the head in room metres (z towards the wall), [whole] = standing, neither head nor feet cut off. */
-    class Body(val id: Int, val x: Float, val y: Float, val z: Float, val whole: Boolean)
+    class Body(val id: Int, val x: Float, val y: Float, val z: Float, val whole: Boolean) {
+        companion object {
+            /** [p] as this frame shows them, or null without a head. Cut by a side of the picture (a sofa's arm, half a man in the door) nobody's height is known. */
+            fun of(p: BodyPerson): Body? = p.points[Staples.HEAD].takeIf { it.known }?.let { h ->
+                Body(p.id, h.smooth[0], h.smooth[1], h.smooth[2], p.posture == STANDING && !p.cutTop && !p.cutBottom && p.outlineU.none { it <= SIDE_PX || it >= 640 - SIDE_PX })
+            }
+            /** [io.github.bogdanr.polyorama.core.kinect.BodyFrame.POSTURES]. */
+            private const val STANDING = 1
+            private const val SIDE_PX = 6
+        }
+    }
 
     private class Seen { val reach = Reach(); var at = 0L; var wrongSince = 0L
         /** Seen in the same frames as the followed one, away from them or for [BESIDE] frames: another person. */

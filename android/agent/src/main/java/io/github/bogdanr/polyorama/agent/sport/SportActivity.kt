@@ -777,8 +777,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             for ((i, e) in lv.withIndex()) {
                 val x = xs[i]
                 val on = i == focus
-                val look = if (on) demo(e, now - chosenAt) else { fig.pose(e.ex, if (e.ex == Exercise.JUMP) 0.6f else 0.5f); CoachMoves.look(e.ex) }
-                figure(c, look, x, 436f, u, if (on) 1f else 0.6f)
+                if (on) figure(c, demo(e, now - chosenAt), x, 436f, u) else still(c, e.ex, x, 436f, u)
                 val sets = steps.filterIsInstance<Step.Work>().filter { it.ex == e.ex && it.side == 0 && it.index >= 0 }
                 val label = when {
                     e.ex == Exercise.JUMP -> steps.filterIsInstance<Step.Jumps>().let { j -> str(R.string.sport_sets_of, j.size, "${j.first().n}") }
@@ -828,6 +827,23 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         }
 
         override fun ok(now: Long) = begin()
+
+        private val stills = HashMap<Exercise, Bitmap>()
+        /** The ones not chosen stand still: drawn once and kept (four figures drawn every frame held p3 at 30 frames a second). */
+        private fun still(c: Canvas, ex: Exercise, x: Float, ground: Float, u: Float) {
+            val half = CoachFigure.HALF_W * u * 1.2f; val up = 1.45f * u; val down = 0.3f * u
+            val b = stills.getOrPut(ex) {
+                val s = width / Design.W
+                Bitmap.createBitmap((2 * half * s).toInt(), ((up + down) * s).toInt(), Bitmap.Config.ARGB_8888).also { b ->
+                    val k = Canvas(b); k.scale(s, s)
+                    fig.pose(ex, if (ex == Exercise.JUMP) 0.6f else 0.5f)
+                    figure(k, CoachMoves.look(ex), half, up, u, 0.6f)
+                }
+            }
+            eyeBox.set(x - half, ground - up, x + half, ground + down)
+            c.drawBitmap(b, null, eyeBox, stillPaint)
+        }
+        private val stillPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         /** The one he picked comes first; the others follow. */
         private fun begin() {

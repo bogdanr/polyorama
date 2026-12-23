@@ -74,9 +74,7 @@ class SportBody(private val svc: AgentService) {
             h.read { t ->
                 people = t.people.count { it.lastMs == f.tMs }
                 bodies.clear()
-                for (p in t.people) p.points[head].let { hd ->
-                    if (p.lastMs == f.tMs && hd.known) bodies += Follower.Body(p.id, hd.smooth[0], hd.smooth[1], hd.smooth[2], p.posture == STANDING && !p.cutTop && !p.cutBottom)
-                }
+                for (p in t.people) if (p.lastMs == f.tMs) Follower.Body.of(p)?.let { bodies += it }
                 val him = follow.move(bodies, f.tMs)
                 val me = him?.let { b -> t.people.firstOrNull { it.id == b.id } }
                 if (me != null) {
@@ -151,8 +149,6 @@ class SportBody(private val svc: AgentService) {
 
     private companion object {
         const val GAP_MS = Follower.GAP_MS
-        /** [BodyFrame.POSTURES]. */
-        const val STANDING = 1
         /** The head this far below standing: crouching for a jump. */
         const val DIP_M = 0.12f
     }
