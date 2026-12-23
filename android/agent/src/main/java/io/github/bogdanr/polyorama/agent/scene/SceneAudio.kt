@@ -165,16 +165,29 @@ object SceneAudio {
 
     private var subAt = 0L
     private var subHas = false
+    /** This projector is the one that drives the subwoofer. */
+    private var subMine = false
 
     /** The room is turned up for a subwoofer: its speakers have one (looked at every 2 s; a 5.1 card brings it by itself). */
     private fun subwoofer(): Boolean {
         val now = System.nanoTime()
         if (subAt == 0L || now - subAt > 2_000_000_000L) {
             subAt = now
-            subHas = runCatching { AgentService.instance?.roomAudio?.setup()?.on(io.github.bogdanr.polyorama.core.audio.Ch.LFE) }.getOrNull() == true
+            val lfe = io.github.bogdanr.polyorama.core.audio.Ch.LFE
+            val svc = AgentService.instance
+            val room = runCatching { svc?.roomAudio?.setup() }.getOrNull()
+            subHas = room?.on(lfe) == true
+            subMine = subHas && svc != null && room!!.feedsOf(svc.store.unitId).any { it.first == lfe }
         }
         return subHas
     }
+
+    /**
+     * A scene with a track for the subwoofer renders both: the subwoofer is there. On the projector that drives it, only
+     * while its room output runs ([lined]): with the card pulled out the bass must be in the projector's own speaker. The
+     * others leave the bass to that one, which plays the same scene.
+     */
+    private fun twoTracks(lined: Boolean): Boolean = subwoofer() && (lined || !subMine)
 
     /** Where this wall is, seen from the listening spot (degrees, 0 = the front wall): its sound comes from there. */
     private fun lineAz(s: SceneSnap?): Double = s?.cabin?.takeIf { it.pitch == 0 }?.let { Math.toDegrees(it.yaw.toDouble()) } ?: 0.0
@@ -205,6 +218,7 @@ object SceneAudio {
             if (line == null) track = openTrack()
             var lineParked = false
             val beastBuf = FloatArray(BLOCK)
+            val subBuf = FloatArray(BLOCK)
             val buf = FloatArray(BLOCK)
             val pcm = ShortArray(BLOCK)
             var synth: CemeterySynth? = null
@@ -292,9 +306,10 @@ object SceneAudio {
                 val c = synth
                 val tm = machine
                 val sg = globe
+                val sub = if (sg != null && twoTracks(line != null)) subBuf else null
                 if (sg != null) {
                     val tS = pos.toDouble() / RATE
-                    sg.render(buf, BLOCK, pos, globeMix(cur, tS), playing && cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL)
+                    sg.render(buf, BLOCK, pos, globeMix(cur, tS), playing && cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL, sub)
                     voices = sg.voices
                     rms = sg.rms(buf, BLOCK)
                 } else if (tm != null) {
@@ -344,7 +359,7 @@ object SceneAudio {
                 busyNs += System.nanoTime() - t0
                 line?.let { l ->
                     l.az = lineAz(cur)
-                    if (!l.write(buf, BLOCK)) {
+                    if (!l.write(buf, BLOCK, sub)) {
                         // The room output went (the card, or the speakers' setup): our own from here on.
                         l.close(); line = null
                         track = openTrack().also { it.play() }; written = 0; key = ""

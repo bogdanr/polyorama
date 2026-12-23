@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.core.snowglobe
 
+import io.github.bogdanr.polyorama.core.audio.Biquad
+import io.github.bogdanr.polyorama.core.audio.Lr4
 import io.github.bogdanr.polyorama.core.scene.Rnd
 import kotlin.math.PI
 import kotlin.math.abs
@@ -23,6 +25,10 @@ import kotlin.math.sqrt
  *  - **Moments:** the lighting ceremony's rising celesta and the tree's chord, Santa's sleigh bells (louder on the
  *    wall the sleigh is flying past: the bells travel round the room), a shooting star's shimmer, fireworks (whistle,
  *    a boom that arrives after the flash, crackle).
+ *
+ * In a room with a subwoofer the fireworks' weight is a track of its own (owner 2026-12-23: "the fireworks sound awful
+ * ... make them sound right through the subwoofer"; "don't turn the whole room up"). The room's volume moves it with
+ * everything else and there is no other rule; [BOOM] says how strong it is beside the rest.
  */
 class SnowGlobeSynth(private val rate: Int) {
     /** What to play for one block, computed by the wall from the scene. */
@@ -67,12 +73,28 @@ class SnowGlobeSynth(private val rate: Int) {
     private val dry = DoubleArray(4096)
     private val wet = DoubleArray(4096)
 
+    // The fireworks near by, with a subwoofer: what the speakers get of them (no bass), and the subwoofer's own track.
+    private val fwDry = DoubleArray(4096)
+    private val fwWet = DoubleArray(4096)
+    private val deep = DoubleArray(4096)
+    private val dryHp = Lr4(OVER_HZ, rate, true)
+    private val wetHp = Lr4(OVER_HZ, rate, true)
+    private val deepLp = Lr4(SUB_HZ, rate, false)
+    private val deepHp = Lr4(30.0, rate, true)
+    private var deepEnv = 1.0
+    private val deepRelease = 1 - exp(-1.0 / (0.2 * rate))
+    /** This block goes to a room with a subwoofer. */
+    private var split = false
+
     private fun white(): Double {
         noise = noise * 6364136223846793005L + 1442695040888963407L
         return ((noise ushr 33).toDouble() / (1L shl 31).toDouble()) * 2.0 - 1.0
     }
 
-    fun render(buf: FloatArray, n: Int, pos: Long, m: Mix, playing: Boolean) {
+    /** [sub] given: the room has a subwoofer, and the fireworks' weight goes there, not into [buf]. Both are overwritten. */
+    fun render(buf: FloatArray, n: Int, pos: Long, m: Mix, playing: Boolean, sub: FloatArray? = null) {
+        split = sub != null
+        if (split) for (i in 0 until n) { fwDry[i] = 0.0; fwWet[i] = 0.0; deep[i] = 0.0 }
         val target = if (playing && m.sound > 0) 1.0 else 0.0
         var v = 0
         for (i in 0 until n) { dry[i] = 0.0; wet[i] = 0.0 }
@@ -174,6 +196,7 @@ class SnowGlobeSynth(private val rate: Int) {
         }
 
         // --- Mix: dry + room, fade --------------------------------------------------------------------
+        if (split) for (i in 0 until n) { dry[i] += dryHp.process(fwDry[i]); wet[i] += wetHp.process(fwWet[i]) }
         var peak = 0.0
         for (i in 0 until n) {
             level += (target - level) * (if (target > level) 0.00005 else 0.0002)
@@ -182,6 +205,13 @@ class SnowGlobeSynth(private val rate: Int) {
             val c = s / (1.0 + abs(s) * 0.6) // soft limit
             buf[i] = c.toFloat()
             peak = max(peak, abs(c))
+            if (sub != null) {
+                // A limit of its own: several shells at once must not push the music down.
+                val x = deepHp.process(deepLp.process(deep[i])) * BOOM * level
+                val want = if (abs(x) * deepEnv > CEILING) CEILING / abs(x) else 1.0
+                deepEnv = if (want < deepEnv) want else deepEnv + (1.0 - deepEnv) * deepRelease
+                sub[i] = (x * deepEnv).toFloat()
+            }
         }
         voices = v
     }
@@ -394,6 +424,9 @@ class SnowGlobeSynth(private val rate: Int) {
      */
     private fun fireworksOf(shells: List<Fireworks.Shell>, t0: Double, n: Int, m: Mix, far: Boolean = false): Int {
         var v = 0
+        val two = split && !far
+        val dry = if (two) fwDry else this.dry
+        val wet = if (two) fwWet else this.wet
         val t1 = t0 + n.toDouble() / rate
         if (fwState.size > 24) fwState.entries.removeIf { it.value[2] < t0 - 1.0 || it.value[2] > t0 + 5.0 }
         for (shell in shells) {
@@ -411,6 +444,7 @@ class SnowGlobeSynth(private val rate: Int) {
             val boom = burst + (if (far) 0.45 + 0.35 * u(0) else 0.12 + 0.12 * u(0))
             val soft = k == Fireworks.Kind.WILLOW || k == Fireworks.Kind.BROCADE
             val hard = k == Fireworks.Kind.RING || k == Fireworks.Kind.PALM || k == Fireworks.Kind.STROBE
+            if (two) v += weight(shell, launch, boom, soft, hard, t0, n)
             // The mortar: a short low thump and a puff.
             if (!far && t1 > launch && t0 < launch + 0.35) {
                 for (i in 0 until n) {
@@ -438,7 +472,8 @@ class SnowGlobeSynth(private val rate: Int) {
             // noise that opens dull and closes duller, over a clean low-mid body that drops in pitch, with one soft overtone.
             val f0 = (if (hard) 170.0 else if (soft) 105.0 else 130.0) * (0.85 + 0.3 * u(5)) / (0.8 + 0.2 * shell.size)
             val dec = (if (hard) 0.14 else if (soft) 0.36 else 0.26) * (0.8 + 0.4 * u(6)) * (if (far) 1.4 else 1.0)
-            val bright = if (far) 500.0 else if (hard) 2400.0 else if (soft) 900.0 else 1500.0
+            // With a subwoofer under it the speakers have the crack: brighter, at once, and gone sooner.
+            val bright = if (two) (if (hard) 5200.0 else if (soft) 1300.0 else 3400.0) else if (far) 500.0 else if (hard) 2400.0 else if (soft) 900.0 else 1500.0
             val loud = amp * shell.size.coerceAtLeast(0.6) * (if (soft) 1.05 else 1.3)
             if (t1 > boom && t0 < boom + 2.0) {
                 val st = fwState.getOrPut(shell.id) { DoubleArray(4) }
@@ -457,8 +492,8 @@ class SnowGlobeSynth(private val rate: Int) {
                     // The body: from 1.6 x f0 down to f0 in a few hundredths of a second (its phase the integral).
                     val ph = 2 * PI * (f0 * t + f0 * 0.6 * 0.04 * (1 - exp(-t / 0.04)))
                     val body = (sin(ph) + 0.25 * sin(2 * ph)) * exp(-t / dec)
-                    val att = min(1.0, t / 0.004)
-                    val x = (st[3] * 2.4 * exp(-t / (dec * 0.6)) + st[1] * 1.6 * exp(-t / (dec * 2.0)) + body * 0.5) * loud * att
+                    val att = min(1.0, t / (if (two && !soft) 0.001 else 0.004))
+                    val x = (st[3] * 2.4 * exp(-t / (dec * (if (two) 0.4 else 0.6))) + st[1] * 1.6 * exp(-t / (dec * 2.0)) + body * 0.5) * loud * att
                     if (far) wet[i] += x else dry[i] += x
                 }
                 v++
@@ -532,6 +567,37 @@ class SnowGlobeSynth(private val rate: Int) {
     }
 
     /**
+     * What a shell gives the subwoofer, alike on every wall (it has no side): a tone that drops from 75 to 42 Hz as the
+     * shell goes off and a roll of noise after it, as strong as the shell is big; and a small push as it is launched.
+     * A willow and a brocade swell and roll, a ring, a palm and a strobe are short.
+     */
+    private fun weight(shell: Fireworks.Shell, launch: Double, boom: Double, soft: Boolean, hard: Boolean, t0: Double, n: Int): Int {
+        val g = shell.size / 1.6 * (if (soft) 0.8 else if (hard) 0.75 else 1.0)
+        val dec = if (hard) 0.20 else if (soft) 0.50 else 0.38
+        return thud(launch, t0, n, 0.18 * g, 62.0, 0.09, 0.0, 0.006) +
+            thud(boom, t0, n, g, 42.0, dec, if (hard) 0.8 else if (soft) 2.2 else 1.6, if (soft) 0.030 else 0.005)
+    }
+
+    /** A tone from 1.8 x [f] down to [f] in some hundredths of a second, [dec] s long, with [roll] of noise. Into [deep]. */
+    private fun thud(start: Double, t0: Double, n: Int, amp: Double, f: Double, dec: Double, roll: Double, attackS: Double): Int {
+        val len = max(dec, if (roll > 0) dec * 1.8 else 0.0) * 7
+        val i0 = max(0, kotlin.math.ceil((start - t0) * rate).toInt())
+        val from = t0 + i0.toDouble() / rate - start
+        if (i0 >= n || from > len) return 0
+        val dt = 1.0 / rate
+        var drop = exp(-from / 0.05); val dropK = exp(-dt / 0.05)
+        var e = amp * exp(-from / dec); val eK = exp(-dt / dec)
+        var r = amp * roll * exp(-from / (dec * 1.8)); val rK = exp(-dt / (dec * 1.8))
+        var t = from
+        for (i in i0 until n) {
+            val att = if (t < attackS) t / attackS else 1.0
+            deep[i] += (sin(2 * PI * f * (t + 0.8 * 0.05 * (1 - drop))) * e + (if (roll > 0) white() * r else 0.0)) * att
+            drop *= dropK; e *= eK; r *= rK; t += dt
+        }
+        return 1
+    }
+
+    /**
      * A wolf, far off in the forest behind the pond (the right wall loudest), a few seconds before it is seen: one long
      * howl, rising, held with a slow waver, falling away; all of it in the room's echo.
      */
@@ -586,6 +652,12 @@ class SnowGlobeSynth(private val rate: Int) {
     }
 
     companion object {
+        /** How strong the fireworks are in the subwoofer beside everything else: the one number to turn. */
+        const val BOOM = 1.4
+        /** The subwoofer's part of a firework ends here, the speakers' begins at [OVER_HZ]. */
+        const val SUB_HZ = 85.0
+        const val OVER_HZ = 105.0
+        const val CEILING = 0.93
         const val TINE_S = 2.6
         const val BELL_S = 7.0
         /** The glass's notes (a pentatonic over two octaves, high), and the sparkle's rising run. */

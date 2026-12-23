@@ -23,6 +23,7 @@ import io.github.bogdanr.polyorama.core.audio.Cut
 import io.github.bogdanr.polyorama.core.audio.Fx
 import io.github.bogdanr.polyorama.core.audio.FxPlayer
 import io.github.bogdanr.polyorama.core.audio.FxSynth
+import io.github.bogdanr.polyorama.core.audio.LineRing
 import io.github.bogdanr.polyorama.core.audio.Out
 import io.github.bogdanr.polyorama.core.audio.Placing
 import io.github.bogdanr.polyorama.core.audio.ReceiverPlan
@@ -142,57 +143,42 @@ class RoomAudio(private val svc: AgentService) {
      * A sound made on this unit (a scene's sound, block by block) heard through the room's speakers from [az]
      * instead of the projector's own output. Written like an `AudioTrack`: [write] blocks until the frames fit,
      * so it paces its writer at the output's rate, and [queued] is what a writer on the show clock needs.
-     * 48 kHz mono. One writer thread; this mix reads it.
+     * 48 kHz mono, and beside it, for a sound that has one, a track for the subwoofer alone. One writer thread; this mix reads it.
      */
     inner class Line internal constructor(private val room: String, @Volatile var az: Double) {
-        private val ring = FloatArray(LINE_RING)
-        @Volatile private var w = 0L
-        @Volatile private var r = 0L
-        @Volatile private var drop = false
-        /** Reading starts (and starts again after a gap) once two blocks wait. */
-        private var primed = false
+        private val ring = LineRing(LINE_RING, BLOCK)
         @Volatile var closed = false; private set
         /** Blocks this mix wanted and did not find (the writer was late). */
-        @Volatile var late = 0; private set
+        val late: Int get() = ring.late
 
         /** Frames written and not heard yet: what waits here and what the output still holds. */
-        fun queued(): Int = (w - r).toInt().coerceAtLeast(0) + (latencyMs * RATE / 1000).toInt()
+        fun queued(): Int = ring.ahead.toInt().coerceAtLeast(0) + (latencyMs * RATE / 1000).toInt()
 
-        /** False: the room output is gone (the card unplugged, the speakers removed); play on your own output. */
-        fun write(src: FloatArray, n: Int): Boolean {
+        /**
+         * [n] frames of [src], heard from [az]; [sub]: the same moment's bass, to the subwoofer as it is (the speakers do
+         * not get it; a room without a subwoofer hears it from its front pair).
+         * False: the room output is gone (the card unplugged, the speakers removed); play on your own output.
+         */
+        fun write(src: FloatArray, n: Int, sub: FloatArray? = null): Boolean {
             var waited = 0
             // Up to four blocks wait here: the mix takes several at once when its output has room (9 gaps in 2 s
             // with two, on p3), and [queued] tells the writer how far ahead that puts it.
-            while (w - r > 3 * BLOCK) {
+            while (ring.ahead > 3 * BLOCK) {
                 if (closed || waited > 800) return false
                 if (waited % 100 == 0 && thread == null) { if (setup(room)?.feedsOf(svc.store.unitId).isNullOrEmpty() || state == "error") return false; start(room) }
                 Thread.sleep(2); waited += 2
             }
-            val at = (w and (LINE_RING - 1L)).toInt()
-            val first = minOf(n, LINE_RING - at)
-            System.arraycopy(src, 0, ring, at, first)
-            if (first < n) System.arraycopy(src, first, ring, 0, n - first)
-            w += n
+            ring.write(src, n, sub)
             return true
         }
 
         /** Drops what waits (the writer parks, or jumps on its clock). */
-        fun flush() { drop = true }
+        fun flush() = ring.flush()
 
         fun close() { closed = true; lines.remove(this) }
 
-        /** The next [n] frames into [dst], or false when they are not all there yet (nothing is taken). */
-        internal fun read(dst: FloatArray, n: Int): Boolean {
-            if (drop) { r = w; drop = false; primed = false; return false }
-            if (!primed) { if (w - r < 2 * n) return false; primed = true }
-            if (w - r < n) { late++; primed = false; return false }
-            val at = (r and (LINE_RING - 1L)).toInt()
-            val first = minOf(n, LINE_RING - at)
-            System.arraycopy(ring, at, dst, 0, first)
-            if (first < n) System.arraycopy(ring, 0, dst, first, n - first)
-            r += n
-            return true
-        }
+        /** The next block into [dst] (and [sub]): [LineRing.read]. */
+        internal fun read(dst: FloatArray, sub: FloatArray): Int = ring.read(dst, sub)
     }
 
     // ---- Speech: a recording through the room, from the centre (RS4) --------------------------------
@@ -221,6 +207,7 @@ class RoomAudio(private val svc: AgentService) {
 
     private val lines = java.util.concurrent.CopyOnWriteArrayList<Line>()
     private val lineBuf = FloatArray(BLOCK)
+    private val lineSub = FloatArray(BLOCK)
 
     /** A line into the room's speakers from [az] degrees, or null when this unit drives none (use your own output). */
     fun openLine(az: Double, room: String = svc.room.myRoom()): Line? {
@@ -896,7 +883,10 @@ class RoomAudio(private val svc: AgentService) {
                         }
                     }
                 }
-                for (l in lines) if (l.read(lineBuf, BLOCK)) mix.addPanned(lineBuf, BLOCK, l.az, l.az, 1.0)
+                for (l in lines) {
+                    val got = l.read(lineBuf, lineSub)
+                    if (got != LineRing.NOTHING) mix.addPanned(lineBuf, BLOCK, l.az, l.az, 1.0, if (got == LineRing.BOTH) lineSub else null, 1.0)
+                }
                 val out = mix.finish(BLOCK)
                 limiter = mix.limiter
                 java.util.Arrays.fill(pcm, 0f)
