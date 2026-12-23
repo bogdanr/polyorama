@@ -70,8 +70,7 @@ class MixerPicture(private val c: VmsCanvas) {
             for (t in 0..4) { val y = f1 - t * (f1 - f0) / 4; c.line(fx - 20f, y, fx - 14f, y, 2.4f, Design.FAINT) }
             c.line(fx, yv, fx, f1, 3f, if (off) Design.DIM else Design.LIT)
             if (push > 0.005f) c.rects.rect(fx - 26f, yv - 14f - 8f * u - push * 26f, 52f, 6f * u + push * 26f, 3f, col)      // the push: this machine alone
-            c.rects.box(fx, yv, 52f, 24f, 5f, if (off) Design.DIM else Design.TEXT)
-            c.rects.box(fx, yv, 40f, 3.5f, 1f, Design.BLACK)
+            for (side in -1..1 step 2) c.rects.box(fx, yv + side * 7.5f, 52f, 11f, 4f, if (off) Design.DIM else Design.TEXT)        // the cap, with its line across
             if (focus == level) c.rects.box(fx, yv, 66f, 38f, 9f, Design.BRIGHT, 3f * u)
             c.hint(level, fx - 26f - c.hintR - 8f, yv, 0f, -1f)
             val held = furthest - vms.push(mc)
@@ -85,16 +84,15 @@ class MixerPicture(private val c: VmsCanvas) {
             c.label(MUTE, cx, keyY + m.text * 0.36f, if (off) Design.BLACK else Design.DIM, VmsLabel.CENTRE)
         }
 
-        // the master
+        // the master: the song, the room, and at the foot, in line with the keys, the meter of all of it
         val dx = w * 0.6f
         val mx = (dx + w - m.pad) / 2
         val song = vms.songName(vms.songPlace)
         if (song.isNotEmpty()) c.text(song, mx, nameY, Design.TEXT, VmsLabel.CENTRE, Design.LABEL)
-        if (placed) plan(vms, levels, speakers, around, mx, h * 0.465f, minOf((w - m.pad - dx) / 2 - BOX_W / 2 - 4f, h * 0.29f), h * 0.255f)
+        if (placed) plan(vms, now, levels, speakers, around, room?.sub == true, mx, (w - m.pad - dx) / 2 - BOX_W / 2, if (song.isEmpty()) h * 0.05f else h * 0.115f, h * 0.875f)
         val all = 1f - levels.fold(1f) { q, l -> q * (1f - 0.8f * l) }
         val mw = w - m.pad - dx
-        RoomKit.meter(c, dx, f1 - 22f, 24, mw / 24 - 5f, 22f, mw / 24, false, all, Design.LIT)
-        c.label(MASTER, mx, keyY + m.text * 0.36f, Design.DIM, VmsLabel.CENTRE)
+        RoomKit.meter(c, dx, keyY - 13f, 24, mw / 24 - 5f, 26f, mw / 24, false, all, Design.LIT)
     }
 
     // ---- the room from above -------------------------------------------------------------------------
@@ -105,31 +103,40 @@ class MixerPicture(private val c: VmsCanvas) {
     private var at = 0
     private var since = 0f
 
+    // the same for the subwoofer
+    private val deep = FloatArray(PAST)
+    private val deepWhose = IntArray(PAST)
+    private val low = FloatArray(VmsMachine.values().size)
+
     /**
-     * The room as a person draws it: the listener in the middle, the front loudspeakers over them in a row, the rear
-     * ones under them **in the same columns** (owner 2026-12-23: "front and rear speakers should be aligned
-     * vertically"), those at the sides beside them. A loudspeaker is its cone: it jumps with what it plays, in the
-     * colour of the machine that is the loudest in it, and what it plays leaves it as waves that run to the listener.
-     * Round the listener every machine has its arc, turned to the loudspeakers it comes from.
+     * The room as a person draws it, from [top] to [foot]: the listener in the middle, seen from above, the front
+     * loudspeakers over them in a row, the rear ones under them **in the same columns** (owner 2026-12-23: "front and
+     * rear speakers should be aligned vertically"), those at the sides beside them, the subwoofer ([sub]) between the
+     * rear ones. A loudspeaker is its cone: it jumps with what it plays, in the colour of the machine that is the
+     * loudest in it, and what it plays leaves it as waves that run to the listener. The subwoofer moves with what is
+     * under 100 Hz alone ([RoomKit.low]), in long waves. Round the listener every machine has its arc, turned to the
+     * loudspeakers it comes from.
      */
-    private fun plan(vms: VmsInstrument, levels: FloatArray, speakers: List<Float>, around: Boolean, x: Float, y: Float, half: Float, high: Float) {
+    private fun plan(vms: VmsInstrument, now: VmsMoment, levels: FloatArray, speakers: List<Float>, around: Boolean, sub: Boolean, x: Float, half: Float, top: Float, foot: Float) {
         val u = m.stroke
         val machines = VmsMachine.values()
         if (past.size != speakers.size) { past = Array(speakers.size) { FloatArray(PAST) }; whose = Array(speakers.size) { IntArray(PAST) } }
         // where each stands: its column by its side, its row by how far round it is
         val n = speakers.size
         val sx = FloatArray(n); val sy = FloatArray(n)
+        val front = top + BOX_H / 2 + LIFT; val rear = foot - BOX_H / 2 + LIFT
+        val y = (front + rear) / 2 - LIFT
         for ((i, a) in speakers.withIndex()) {
             val b = Math.abs(a)
             val behind = speakers.any { it * a > 0 && Math.abs(it) > b + 20f }          // another stands further back on this side
             val col = if (b < 12f || b > 168f) 0f else if (a > 0) 1f else -1f
-            val row = if (b < 75f) -1f else if (b < 100f || (b < 130f && behind)) 0f else 1f
-            sx[i] = x + col * half; sy[i] = y + row * high
+            // (one right behind has its place beside the subwoofer's)
+            sx[i] = x + (if (b > 168f && sub) -0.62f else col) * half; sy[i] = if (b < 75f) front else if (b < 100f || (b < 130f && behind)) y + LIFT else rear
         }
         // a time of the waves: every so often what is played now is put at the end of what was
         since += c.dt
         var turned = 0
-        while (since > TICK && turned < PAST) { since -= TICK; at = (at + 1) % PAST; for (i in 0 until n) past[i][at] = 0f; turned++ }
+        while (since > TICK && turned < PAST) { since -= TICK; at = (at + 1) % PAST; for (i in 0 until n) past[i][at] = 0f; deep[at] = 0f; turned++ }
         val part = (since / TICK).coerceIn(0f, 1f)
         for (i in 0 until n) {
             var best = 0; var most = 0f
@@ -148,7 +155,7 @@ class MixerPicture(private val c: VmsCanvas) {
             // the waves, out of the cone and to the listener
             for (j in 0 until PAST) {
                 val v = past[i][(at - j + PAST) % PAST]
-                val r = BOX_W / 2 + 20f + (j + part) * STEP
+                val r = BOX_W / 2 + 18f + (j + part) * STEP
                 if (v < 0.12f || r > far) continue
                 val tone = Design.mix(Design.BLACK, RoomKit.colorOf(machines[whose[i][(at - j + PAST) % PAST]]), minOf(1f, v * 1.2f) * (1f - 0.55f * r / far))
                 val open = 0.55
@@ -164,25 +171,46 @@ class MixerPicture(private val c: VmsCanvas) {
                 }
             }
             // the box, its small cone and its large one: the rims stand, the large one's middle jumps, the small one flashes
-            c.rects.box(sx[i], sy[i] - LIFT, BOX_W, BOX_H, 12f, Design.BLACK)
-            c.rects.box(sx[i], sy[i] - LIFT, BOX_W, BOX_H, 12f, Design.LIT, 3f * u)
-            val ty = sy[i] - LIFT - BOX_H / 2 + 21f
-            c.rects.ring(sx[i], ty, 11f, 2.4f * u, Design.DIM)
-            if (most > 0.12f) c.rects.disc(sx[i], ty, 7f, Design.mix(col, Design.BRIGHT, most * 0.7f)) else c.rects.disc(sx[i], ty, 4f, Design.DIM)
+            c.rects.box(sx[i], sy[i] - LIFT, BOX_W, BOX_H, 9f, Design.LIT, 2.5f * u)
+            val ty = sy[i] - LIFT - BOX_H / 2 + 15f
+            if (most > 0.12f) c.rects.disc(sx[i], ty, 6f, Design.mix(col, Design.BRIGHT, most * 0.7f)) else c.rects.ring(sx[i], ty, 6f, 2f * u, Design.DIM)
             c.rects.ring(sx[i], sy[i], CONE, 2.4f * u, Design.DIM)
             val jump = CONE * (0.52f + 0.36f * most)
-            if (most > 0.04f) { c.rects.disc(sx[i], sy[i], jump, Design.mix(Design.BLACK, col, 0.3f + 0.7f * most)); c.rects.disc(sx[i], sy[i], CONE * 0.3f, Design.BLACK) }
+            if (most > 0.04f) c.rects.ring(sx[i], sy[i], jump, jump - CONE * 0.3f, Design.mix(Design.BLACK, col, 0.3f + 0.7f * most))
             else c.rects.ring(sx[i], sy[i], jump, 2.4f * u, Design.DIM)
             c.rects.disc(sx[i], sy[i], CONE * 0.14f, Design.DIM)
         }
+        if (sub) {
+            // the subwoofer: a wide box with one large cone; what is low has long waves, all round it, drawn the way to the listener
+            val most = RoomKit.low(vms, now, low)
+            var best = 0; for (k in low.indices) if (low[k] > low[best]) best = k
+            if (most > deep[at]) { deep[at] = most; deepWhose[at] = best }
+            val by = foot - SUB_H / 2
+            val far = by - y - EAR
+            for (j in 0 until PAST) {
+                val v = deep[(at - j + PAST) % PAST]
+                val r = SUB_H / 2 + 24f + (j + part) * STEP
+                if (v < 0.12f || r > far) continue
+                val tone = Design.mix(Design.BLACK, RoomKit.colorOf(machines[deepWhose[(at - j + PAST) % PAST]]), minOf(1f, v * 1.2f) * (1f - 0.35f * r / far))
+                RoomKit.arc(c, x, by, r, 0.0, 0.72, (3f + 5f * v) * u, tone)
+            }
+            c.rects.box(x, by, SUB_W, SUB_H, 11f, Design.LIT, 2.5f * u)
+            val col = RoomKit.colorOf(machines[best])
+            c.rects.ring(x, by, SUB_CONE, 2.4f * u, Design.DIM)
+            val jump = SUB_CONE * (0.5f + 0.42f * most)
+            if (most > 0.04f) c.rects.ring(x, by, jump, jump - SUB_CONE * 0.3f, Design.mix(Design.BLACK, col, 0.3f + 0.7f * most))
+            else c.rects.ring(x, by, jump, 2.4f * u, Design.DIM)
+            c.rects.disc(x, by, SUB_CONE * 0.14f, Design.DIM)
+            for (side in -1..1 step 2) c.rects.ring(x + side * (SUB_W / 2 - 17f), by, 7f, 2f * u, Design.DIM)       // its two ports
+        }
         // the machines round the listener, each arc turned to the loudspeakers of the picture
         for ((k, mc) in machines.withIndex()) {
-            val r = 44f + k * 17f
+            val r = ARC + k * ARC_STEP
             val col = RoomKit.colorOf(mc); val off = vms.machineMuted(mc)
             val to = (vms.where(mc) - VmsInstrument.WHERE_FRONT) * 360
             val wide = if (around) vms.width(mc).coerceIn(0.0, 1.0) * 180 else 0.0
             val tone = if (off) Design.mix(col, Design.BLACK, 0.65f) else Design.mix(Design.mix(col, Design.BLACK, 0.25f), Design.BRIGHT, 0.45f * levels[k])
-            val parts = maxOf(2, Math.ceil(wide / 6).toInt())
+            val parts = maxOf(2, Math.ceil(wide / 3).toInt())
             var px = 0f; var py = 0f
             for (q in 0..parts) {
                 val t = bend(to - maxOf(wide, 5.0) + 2 * maxOf(wide, 5.0) * q / parts, speakers, sx, sy, x, y)
@@ -194,10 +222,22 @@ class MixerPicture(private val c: VmsCanvas) {
             val bx = x + r * sin(t).toFloat(); val by = y - r * cos(t).toFloat()
             if (off) c.rects.ring(bx, by, 6f * u, 2.4f * u, Design.DIM) else c.rects.disc(bx, by, 6f * u, Design.TEXT)
         }
-        // the listener, from above: a head with its ears and its nose to the front
-        c.rects.ring(x, y, 15f * u, 3f * u, Design.LIT)
-        c.rects.box(x - 17f * u, y, 5f * u, 11f * u, 2.5f * u, Design.LIT); c.rects.box(x + 17f * u, y, 5f * u, 11f * u, 2.5f * u, Design.LIT)
-        c.line(x - 5f * u, y - 15f * u, x, y - 21f * u, 2.6f, Design.LIT); c.line(x + 5f * u, y - 15f * u, x, y - 21f * u, 2.6f, Design.LIT)
+        listener(x, y)
+    }
+
+    /**
+     * A person from above, facing up: a head with its hair, its ears and its nose, and a shoulder at each side. (Light
+     * only adds to light here, black covers nothing: so every part has its own place and a gap to the next.)
+     */
+    private fun listener(x: Float, y: Float) {
+        val body = Design.mix(Design.DIM, Design.BLACK, 0.3f)
+        for (side in -1..1 step 2) {
+            c.rects.box(x + side * 48f, y + 13f, 26f, 32f, 13f, body)                    // a shoulder
+            c.rects.box(x + side * 28f, y + 2f, 8f, 17f, 4f, Design.LIT)                 // an ear
+        }
+        c.rects.box(x, y, 48f, 60f, 24f, Design.LIT, 4f)                                 // the head
+        c.rects.box(x, y + 6f, 34f, 40f, 17f, body)                                      // its hair, behind the forehead
+        c.line(x - 7f, y - 30f, x, y - 41f, 4f, Design.LIT); c.line(x + 7f, y - 30f, x, y - 41f, 4f, Design.LIT)      // the nose
     }
 
     /**
@@ -222,17 +262,23 @@ class MixerPicture(private val c: VmsCanvas) {
     companion object {
         /** A strip's Where circle: its radius. */
         const val PAN = 38f
-        /** A loudspeaker's cone, the way to the listener's head that waves do not enter, and the waves: how many are kept, how long one takes to take the next one's place, and how far that is. */
-        const val CONE = 27f
-        /** A loudspeaker's box, and how far its middle is over the large cone's. */
-        const val BOX_W = 76f
-        const val BOX_H = 112f
-        const val LIFT = 17f
-        const val EAR = 92f
+        /** A loudspeaker's cone, its box, and how far the box's middle is over the cone's. */
+        const val CONE = 18f
+        const val BOX_W = 54f
+        const val BOX_H = 78f
+        const val LIFT = 11f
+        /** The subwoofer's. */
+        const val SUB_W = 148f
+        const val SUB_H = 88f
+        const val SUB_CONE = 33f
+        /** The machines' arcs round the listener: the first one's radius, and from one to the next. */
+        const val ARC = 78f
+        const val ARC_STEP = 23f
+        /** The way to the listener that waves do not enter; the waves: how many are kept, how long one takes to take the next one's place, and how far that is. */
+        const val EAR = ARC + 2 * ARC_STEP + 14f
         const val PAST = 14
         const val TICK = 0.06f
         const val STEP = 15f
         const val MUTE = "Mute"
-        const val MASTER = "Master"
     }
 }

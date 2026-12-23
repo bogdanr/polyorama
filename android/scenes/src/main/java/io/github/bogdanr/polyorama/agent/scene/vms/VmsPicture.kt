@@ -25,6 +25,8 @@ class VmsPicture {
     val pads = SamplerPicture(c)
 
     val labels: List<VmsLabel> get() = c.labels
+    /** How many lines, boxes and grains the last frame drew: 0 = there is nothing but its words on the wall. */
+    val drawn: Int get() = c.lines.count + c.rects.count + c.grains.count
     val handles: List<VmsHandle> get() = c.handles
     val targets: List<VmsTarget> get() = c.targets
     /**
@@ -86,7 +88,9 @@ class VmsPicture {
             role == io.github.bogdanr.polyorama.core.vms.VmsRole.FRONT && view == VmsView.MIX -> { session.draw(vms, now, room, w, h); true }
             else -> false
         }
-        if (!own) when (view) {
+        // (a hand on the shelf of kits: the wall the cursor is on shows what is on it, whichever of the sampler's pictures it has)
+        if (!own && vms.shelf.open && view == vms.view && view.own == VmsMachine.SAMPLER) pads.draw(vms, null, w, h)
+        else if (!own) when (view) {
             VmsView.VOICE -> drums.voice(vms.drums, now.drums, focus, w, h)
             VmsView.PATTERN -> drums.pattern(vms.drums, vms.clock, now.step, vms.gridRow, vms.gridStep, focus, w, h)
             VmsView.LINE -> bass.pattern(vms, now, focus, w, h)
@@ -98,7 +102,7 @@ class VmsPicture {
             VmsView.TAPE -> if (!pads.deck(vms, w, h)) pads.draw(vms, focus, w, h)
             VmsView.CLIPS -> clips.draw(vms, now.step, focus, w, h) { a, b, high -> drums.under(vms.clock, a, b, high, focus, w, h) }
         }
-        grid = if (own) null else when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; VmsView.CLIPS -> clips.grid; else -> null }
+        grid = if (own || vms.shelf.open && view == vms.view && view.own == VmsMachine.SAMPLER) null else when (view) { VmsView.PATTERN -> drums.grid; VmsView.LINE -> bass.grid; VmsView.CLIPS -> clips.grid; else -> null }
         gridView = view
         // (under a pad's cheat sheet the picture goes quiet; the rail stays)
         c.dimSoFar(dim)

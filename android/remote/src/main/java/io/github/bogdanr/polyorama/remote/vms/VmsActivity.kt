@@ -151,7 +151,7 @@ class VmsActivity : Activity() {
             BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
-            "Sampler" to R.string.vms_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape,
+            "Sampler" to R.string.vms_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape, "My sounds" to R.string.vms_my_sounds,
             "Mix" to R.string.vms_mix, "Songs" to R.string.vms_songs, "Song" to R.string.vms_song, "Volume" to R.string.vms_volume,
             "Where" to R.string.vms_where, "How wide" to R.string.vms_width, "full" to R.string.vms_mix_full, "solo" to R.string.vms_mix_solo,
             "front" to R.string.vms_mix_front, "behind" to R.string.vms_mix_behind, "left" to R.string.vms_mix_left, "right" to R.string.vms_mix_right, "front left" to R.string.vms_mix_front_left, "front right" to R.string.vms_mix_front_right, "behind left" to R.string.vms_mix_behind_left, "behind right" to R.string.vms_mix_behind_right, "middle" to R.string.vms_mix_middle, "one spot" to R.string.vms_mix_spot, "all around" to R.string.vms_mix_around)
@@ -452,7 +452,9 @@ class VmsActivity : Activity() {
                     downX = x; downY = y
                     picture.targets.firstOrNull { it.hold && hypot(it.x - x, it.y - y) < MARK_REACH }?.let { v.clearHold(it.id); clearing = true; return true }
                     // the sampler's pads: a touch strikes the pad under it, and lets it go when it lifts
-                    if (v.view == VmsView.PADS) {
+                    if (v.view.machine == VmsMachine.SAMPLER && (v.view == VmsView.PADS || v.shelf.open)) {
+                        val kit = io.github.bogdanr.polyorama.agent.scene.vms.SamplerPicture.KIT_ID
+                        picture.targets.firstOrNull { !it.hold && (it.id == kit || it.id == kit + 1) && Math.abs(it.x - x) <= it.halfW && Math.abs(it.y - y) <= it.halfH }?.let { v.kit(if (it.id == kit) -1 else 1, true); return true }
                         val first = io.github.bogdanr.polyorama.agent.scene.vms.SamplerPicture.PAD_ID
                         picture.targets.firstOrNull { !it.hold && it.id in first until first + io.github.bogdanr.polyorama.core.vms.VmsInstrument.SAMPLER_PADS && Math.abs(it.x - x) <= it.halfW && Math.abs(it.y - y) <= it.halfH }
                             ?.let { t ->

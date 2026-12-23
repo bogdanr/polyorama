@@ -17,6 +17,10 @@ the same text. Fixes nobody would notice don't need a line.
   ro: VMS-1: samplerul are ritmul lui. PAD BANK face din paduri cei șaisprezece pași ai sunetului cântat ultimul; ții un pas și rotești un buton pentru tărie, înălțime, tremolo, măsurile în care se aude și lungime. Opt ritmuri, în Session lângă tobe și bas, și în melodii
 - en: VMS-1: the mixer has all three machines and shows the room with its loudspeakers, whose cones move; the sand behind you is thrown by every sound and runs to that sound's figure; the bass's octave pads are violet
   ro: VMS-1: mixerul are toate cele trei mașini și arată camera cu boxele ei, ale căror membrane se mișcă; nisipul din spate e aruncat de fiecare sunet și se așază în figura lui; padurile de octavă ale basului sunt violet
+- en: VMS-1: knob 4 changes the sampler's sounds while you play. Turn it and the wall shows each kit's creatures; stop, and the kit joins in on the next bar. The ready-made kits stay as they are: what you change goes into your own copy
+  ro: VMS-1: butonul 4 schimbă sunetele samplerului în timp ce cânți. Îl rotești și peretele arată creaturile fiecărui set; te oprești, iar setul intră la măsura următoare. Seturile gata făcute rămân cum sunt: ce schimbi se pune în copia ta
+- en: VMS-1: the sand behind you now answers in the instant of the hit: every sound sends a wave across the wall in its machine's colour and the grains fly, fall and gather again. The mixer shows you from above among the loudspeakers, with a subwoofer that moves with the lowest sounds. On the tape machine, < or > takes you back to the sounds or the steps
+  ro: VMS-1: nisipul din spate răspunde acum chiar în clipa loviturii: fiecare sunet trimite un val peste perete, în culoarea mașinii lui, iar boabele zboară, cad și se adună la loc. Mixerul te arată de sus, între boxe, cu un subwoofer care se mișcă la sunetele cele mai joase. La magnetofon, < sau > te duce înapoi la sunete sau la pași
 - en: VMS-1 on the phone: the sampler is there too, its pads, its pattern and its tape, which you cut with a finger
   ro: VMS-1 pe telefon: apare și samplerul, cu padurile, ritmul și banda lui, pe care o tai cu degetul
 

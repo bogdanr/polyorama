@@ -12,7 +12,10 @@ import kotlin.math.pow
 object SamplerVoice {
     /** One of the four whose stems the room's mixer takes (4-7), so the sampler has a place in the room: the one kept for a lead that is not there yet. */
     const val BUS = 6
-    /** The first pad's synth; pad p is synth [PAD0] + p. */
+    /**
+     * The first pad's synth; pad p is synth [PAD0] + p. Everywhere here a pad may be [PADS] more than it is: the same pad
+     * of the other kit, the one that is made ready while this one plays (synths 96-111).
+     */
     const val PAD0 = 80
     const val PADS = 16
     /** A let-go sound has faded after this long. */

@@ -4,6 +4,7 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
 import io.github.bogdanr.polyorama.core.remote.Key
 import io.github.bogdanr.polyorama.core.sampler.Cut
 import io.github.bogdanr.polyorama.core.sampler.PadMode
+import io.github.bogdanr.polyorama.core.sampler.KitShelf
 import io.github.bogdanr.polyorama.core.sampler.SamplerStore
 import java.nio.file.Files
 import kotlin.test.Test
@@ -178,5 +179,117 @@ class SamplerBeatTest {
         t.pageChanged(mode, 1); assertEquals(VmsView.TAPE, vms.view); assertEquals("pad_v_hint_deck", t.view(mode, 1, 1).hint)
         t.bankChanged(mode, 0); assertEquals(VmsView.TAPE, vms.view); port.sent.clear(); tap(13, 0); assertEquals(1, vms.padCell); assertTrue(port.hits(1).isNotEmpty())
         t.pageChanged(mode, 0); assertEquals(VmsView.PADS, vms.view)
+    }
+
+    // ---- another kit, while it plays (K4) ----
+
+    /** A second and a third kit in the store; the first ("home") is on the pads. */
+    private fun kits() {
+        fun take(hz: Double) = store.put(ShortArray(24_000) { (20000 * Math.sin(2 * Math.PI * hz * it / 48000)).toInt().toShort() }, 1, 48000)
+        val s = vms.sampler
+        s.openKit("electro-a"); s.put(0, take(500.0), "zap"); s.put(1, take(600.0), "zip"); assertTrue(s.settle())
+        s.openKit("voices-a"); s.put(0, take(700.0), "ah"); assertTrue(s.settle())
+        s.openKit("home"); assertTrue(s.settle())
+        port.sent.clear()
+    }
+    private fun pass(ms: Long) { run(ms); assertTrue(vms.sampler.settle()) }
+
+    @Test fun anotherKitTakesOverOnTheBarLine() {
+        kits()
+        for (st in 0 until 16) vms.clip(0, st)
+        vms.beat.change(1, 0, SamplerBeat.What.TIER, 2); vms.clip(2, 0); port.sent.clear()
+        play(); val from = port.clock; run(200)
+        vms.kit(0); assertTrue(vms.shelf.open); assertEquals("home", vms.shelf.name)
+        assertEquals(listOf("home", "electro-a", "voices-a"), vms.shelf.names)
+        vms.kit(1); assertEquals("electro-a", vms.shelf.name); assertTrue(vms.sampler.settle())
+        assertEquals("one", vms.sampler.pads[0].name, "looking changes nothing"); assertEquals("zap", vms.shelf.pad(0)!!.name)
+        pass(800); assertEquals(KitShelf.State.COMING, vms.shelf.state); assertEquals("home", vms.sampler.kit)
+        val step = vms.clock.stepMs
+        while (vms.sampler.kit == "home" && port.clock < from + 10_000) run(15)
+        run(400)
+        // the first kit's voices (80) until the bar line, the other's (96) from it on, not one step lost or struck twice
+        val old = port.hits(0).filter { it.second > 0 }.map { it.first }; val new = port.hits(16).filter { it.second > 0 }.map { it.first }
+        assertTrue(old.isNotEmpty() && new.isNotEmpty()); assertTrue(old.max() < new.min())
+        val all = (old + new).sorted()
+        for (k in 1 until all.size) assertEquals(step, (all[k] - all[k - 1]).toDouble(), 2.0)
+        assertEquals(16, old.size)
+        // what goes round has no step of its own in the new kit, whose pad is empty: it ends at the bar line; what plays once is left to end by itself
+        assertEquals(new.min(), port.hits(2).last { it.second == 0.0 }.first); assertTrue(port.hits(0).none { it.second == 0.0 })
+        assertEquals("electro-a", vms.sampler.kit); assertEquals("zap", vms.sampler.pads[0].name)
+        assertEquals(KitShelf.State.HERE, vms.shelf.state); run(2000); assertFalse(vms.shelf.open)
+        // and back again, into the voices the first one had
+        port.sent.clear(); vms.kit(0); vms.kit(-1); pass(700); run(16 * step.toLong() + 200)
+        assertEquals("home", vms.sampler.kit); assertTrue(port.hits(0).any { it.second > 0 })
+    }
+
+    @Test fun aHandThatComesBackOrOnlyBrushesChangesNothing() {
+        kits(); vms.clip(0, 0); play(); run(100)
+        vms.kit(0); run(3000); assertFalse(vms.shelf.open); assertEquals("home", vms.sampler.kit)
+        vms.kit(0); vms.kit(2); run(200); vms.kit(-1); vms.kit(-1); pass(6000)
+        assertEquals("home", vms.sampler.kit); assertFalse(vms.shelf.open); assertTrue(port.hits(16).isEmpty())
+        vms.kit(0); vms.kit(-5); assertEquals("home", vms.shelf.name, "the shelf has an end"); vms.kit(-1, round = true); assertEquals("voices-a", vms.shelf.name)
+        // stopped, it comes as soon as the hand rests
+        play(); pass(700); pass(60); assertEquals("voices-a", vms.sampler.kit)
+        vms.sampleHit(0, 100); assertTrue(port.hits(16).isNotEmpty())
+    }
+
+    @Test fun aLockedKitStaysAsItWasMade() {
+        kits(); val s = vms.sampler
+        s.lock("electro-a", true); s.openKit("electro-a"); s.tune(0, 5f); assertTrue(s.settle())
+        assertEquals("electro-a-2", s.kit); assertEquals(5f, s.pads[0].tune); assertTrue("electro-a-2" in s.kits)
+        s.tune(0, 7f); assertEquals("electro-a-2", s.kit, "one copy, however much is changed"); assertTrue(s.settle())
+        s.openKit("electro-a"); assertEquals(0f, s.pads[0].tune); assertTrue(s.settle())
+        repeat(6) { s.openKit("electro-a"); s.tune(0, 1f); assertTrue(s.settle()) }
+        assertEquals(4, s.kits.count { it.startsWith("electro-a-") }, "the shelf does not fill up")
+        s.wanted = { setOf("electro-a-2", "electro-a-3", "electro-a-4", "electro-a-5") }; s.openKit("electro-a"); s.tune(0, 1f); assertTrue(s.settle()); assertEquals("electro-a-6", s.kit, "what a song plays is not written over")
+        s.wanted = null
+        assertEquals(s.kit, store.current); assertEquals("Electro A 2", KitShelf.title("electro-a-2"))
+    }
+
+    @Test fun aSongBringsItsKitOnItsBarLine() {
+        kits(); val s = vms.sampler
+        val files = HashMap<String, String>()
+        vms.songs = VmsSongs(object : VmsSongs.Store {
+            override fun read(name: String) = files[name]
+            override fun write(name: String, text: String) { files[name] = text }
+            override fun delete(name: String) { files.remove(name) }
+            override fun list() = files.keys.toList()
+        }); vms.songOpen()
+        vms.clip(0, 0); vms.songNew(1, false); vms.kit(0); vms.kit(1); pass(700); pass(100); assertEquals("electro-a", s.kit)
+        vms.songWrite(VmsSession.write(vms))
+        play(); run(300); vms.songLoad(0); assertTrue(s.settle()); assertEquals("electro-a", s.kit)
+        port.sent.clear(); run(3000); assertEquals("home", s.kit)
+        assertEquals(0, vms.songPlace); assertTrue(s.wanted!!().containsAll(listOf("home", "electro-a")))
+    }
+
+    @Test fun k4WalksTheShelfAndAStepsHandDoesNot() {
+        kits()
+        val t = VmsSurfaceTarget({ vms }) { port.clock }
+        val m = VmsSurfaceTarget.SAMPLER_MODE
+        t.attached(m, 0, 0)
+        assertEquals("pad_v_kit", t.knobs(m, 0)[3].label); assertEquals(KitShelf.HOME_TITLE, t.knobs(m, 0)[3].text)
+        t.knob(m, 0, 3, 3.0); assertTrue(vms.shelf.open); assertEquals("home", vms.shelf.name)
+        repeat(8) { t.knob(m, 0, 3, 1.0) }; assertEquals("electro-a", vms.shelf.name); assertEquals("Electro A", t.knobs(m, 0)[3].text)
+        repeat(20) { t.knob(m, 0, 3, -1.0) }; assertEquals("home", vms.shelf.name); run(2500); assertFalse(vms.shelf.open)
+        // a step held: K4 is its roll, and still its hand's when the step is let go a moment before the knob
+        t.bankChanged(m, 1); vms.focus(VmsFocus.Pads); vms.set(VmsFocus.Pads, 0.0); t.pad(m, 1, 4, 100, true)
+        repeat(12) { t.knob(m, 0, 3, 1.0) }; assertEquals(2, vms.beat.pattern.roll(0, 4))
+        t.pad(m, 1, 4, 0, false); repeat(30) { port.clock += 50; t.knob(m, 0, 3, 1.0) }; assertFalse(vms.shelf.open)
+        port.clock += 1000; t.knob(m, 0, 3, 1.0); assertTrue(vms.shelf.open)
+    }
+
+    @Test fun aWallThatFollowsSeesTheShelf() {
+        kits()
+        val far = VmsInstrument(Port()).also { it.init(); it.heard = { false } }
+        vms.sink = { op, a, b, x -> far.perform(op, a, b, x) }
+        fun state(n: Int = 1) = repeat(n) { val b = java.io.ByteArrayOutputStream(); vms.save(java.io.DataOutputStream(b), 0); assertTrue(b.size() < 3500); assertTrue(far.restore(java.io.DataInputStream(b.toByteArray().inputStream()), 0)) }
+        state(8); assertEquals("home", far.shelf.playing); assertEquals(3, far.shelf.names.size)
+        vms.kit(0); vms.kit(1); assertEquals("electro-a", far.shelf.name); assertTrue(far.shelf.open); assertEquals(null, far.shelf.pad(0))
+        assertTrue(vms.sampler.settle()); state(4)
+        assertTrue(far.shelf.pad(0)!!.full); assertFalse(far.shelf.pad(2)!!.full); assertEquals(vms.shelf.pad(0)!!.shape.family, far.shelf.pad(0)!!.shape.family)
+        pass(700); pass(60); assertEquals("electro-a", vms.sampler.kit); state()
+        assertEquals("electro-a", far.shelf.playing); assertEquals(KitShelf.State.HERE, far.shelf.state)
+        assertFalse(far.sampler.pads[2].full, "the pads are the new kit's at once")
+        run(2000); state(); assertFalse(far.shelf.open)
     }
 }

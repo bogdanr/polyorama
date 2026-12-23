@@ -315,6 +315,35 @@ static void test_threads(void) {
     CHECK(pse_sample_bytes() == before, "bytes left: %d", pse_sample_bytes() - before);
 }
 
+/* Another kit takes the pads: its sixteen voices are made ready in synths 96..111 while the first kit sounds, the
+ * hits go there from the bar line on, and what still sounds of the first plays to its end. */
+static void test_two_kits(void) {
+    printf("two kits: 32 voices; the old kit's sound plays on under the new one's hit\n");
+    int a[16], b[16];
+    for (int i = 0; i < 16; i++) { a[i] = load_sine(SR, SR, 440); pad_init(i, a[i]); }
+    sendf(SMP_PAD_TUNE, SMP_PAD0 + 15, SMP_HZ(0));
+    settle();
+    sendf(SMP_PAD_HIT, SMP_PAD0 + 15, 1.0);
+    float *x = render(MS(200));
+    float before = peak(x, MS(50), MS(200)); free(x);
+    for (int i = 0; i < 16; i++) { b[i] = load_sine(SR, SR, 1500); pad_init(SMP_KIT + i, b[i]); }
+    x = render(MS(200));
+    CHECK(fabsf(peak(x, 0, MS(200)) - before) < before * 0.05f, "making the other kit ready is heard: %.3f, was %.3f", peak(x, 0, MS(200)), before);
+    CHECK(fabs(freq(x, MS(20), MS(180)) - 440) < 3, "the first kit's pitch");
+    free(x);
+    sendf(SMP_PAD_HIT, SMP_PAD0 + SMP_KIT + 15, 1.0);
+    x = render(MS(200));
+    printf("  one kit %.3f, both %.3f\n", before, peak(x, MS(50), MS(200)));
+    CHECK(peak(x, MS(50), MS(200)) > before * 1.6f, "both are heard");
+    free(x);
+    x = render(MS(600));                    /* 1.2 s: the old one has ended, the new one sounds until 1.4 s */
+    x = (free(x), render(MS(100)));
+    CHECK(fabs(freq(x, MS(20), MS(90)) - 1500) < 20 && fabsf(peak(x, MS(20), MS(90)) - before) < before * 0.1f, "the new kit alone at the end: %.0f Hz", freq(x, MS(20), MS(90)));
+    free(x);
+    for (int i = 0; i < 16; i++) { pse_sample_unload(a[i]); pse_sample_unload(b[i]); }
+    settle();
+}
+
 static void test_restart(void) {
     printf("an engine that stops forgets its samples\n");
     int p = load_sine(SR, SR, 440);
@@ -370,7 +399,7 @@ int main(int argc, char **argv) {
     test_retrigger();
     test_swap();
     test_threads();
-    test_restart();
+    test_two_kits(); test_restart();
     cost();
     pse_stop();
     printf("%d checks, %d failed\n", checks, fails);

@@ -21,7 +21,8 @@
 #define SAMPLER_RECIPES_H
 
 #define SMP_BUS 6                   /* one of 4..7, the buses the room places: 4 drums, 5 bass, 7 the looked-at drum voice; 6 was kept for a lead */
-#define SMP_PAD0 80                 /* synths 80..95: the sixteen pads (pse_start allows 96 synths) */
+#define SMP_PAD0 80                 /* synths 80..95: the sixteen pads (pse_start allows 112 synths) */
+#define SMP_KIT 16                  /* synths 96..111: the same pads of the other kit, which is made ready while this one plays */
 
 /* synth, bus, preset */
 #define SMP_PAD_INIT   "i%div1y%dif8uv0w7p%dww4a1,,1,1A0,1,0,1,15,0f440,0Z"

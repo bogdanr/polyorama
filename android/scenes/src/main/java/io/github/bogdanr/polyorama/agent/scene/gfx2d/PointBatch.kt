@@ -23,6 +23,7 @@ class PointBatch(val max: Int) {
     private var uSize = 0
     private var uRest = 0
     private var uAir = 0
+    private val airs = FloatArray(3 * AIRS)
 
     fun created() {
         prog = Gl.program(VS, FS)
@@ -41,8 +42,8 @@ class PointBatch(val max: Int) {
 
     fun begin() { count = 0 }
 
-    /** Draws the points [size] design px across, each between [rest] and [air] (ARGB) by its third number. */
-    fun draw(v: LineBatch.View, size: Float, rest: Int, air: Int) {
+    /** Draws the points [size] design px across, each by its third number, `k + up`: [rest]'s colour (ARGB) lying (up = 0), one of the three [air] colours, `k`, and larger the higher it flies (up towards 1); under zero, the same as the dim trail of a point. */
+    fun draw(v: LineBatch.View, size: Float, rest: Int, air: IntArray) {
         val n = minOf(count, max)
         if (n == 0 || prog == 0) return
         buf.clear(); buf.put(data, 0, n * 3); buf.flip()
@@ -51,7 +52,8 @@ class PointBatch(val max: Int) {
         glUniform3f(uView, v.scale, v.offX, v.offY)
         glUniform1f(uSize, maxOf(1.5f, size * v.scale))
         glUniform3f(uRest, (rest shr 16 and 255) / 255f, (rest shr 8 and 255) / 255f, (rest and 255) / 255f)
-        glUniform3f(uAir, (air shr 16 and 255) / 255f, (air shr 8 and 255) / 255f, (air and 255) / 255f)
+        for (k in 0 until AIRS) { val c = air[k % air.size]; airs[3 * k] = (c shr 16 and 255) / 255f; airs[3 * k + 1] = (c shr 8 and 255) / 255f; airs[3 * k + 2] = (c and 255) / 255f }
+        glUniform3fv(uAir, AIRS, airs, 0)
         glBindVertexArray(vao)
         glBindBuffer(GL_ARRAY_BUFFER, vbo)
         glBufferData(GL_ARRAY_BUFFER, max * 12, null, GL_STREAM_DRAW)
@@ -67,18 +69,23 @@ class PointBatch(val max: Int) {
     }
 
     companion object {
+        const val AIRS = 3
         const val VS = """#version 300 es
 layout(location = 0) in vec3 a_p;
 uniform vec2 u_res;
 uniform vec3 u_view;
 uniform float u_size;
 uniform vec3 u_rest;
-uniform vec3 u_air;
+uniform vec3 u_air[3];
 flat out lowp vec3 v_col;
 void main() {
     vec2 p = a_p.xy * u_view.x + u_view.yz;
-    v_col = mix(u_rest, u_air, clamp(a_p.z, 0.0, 1.0));
-    gl_PointSize = u_size;
+    float t = abs(a_p.z);
+    int k = int(min(t, 2.5));
+    float up = clamp(fract(t) * 1.02, 0.0, 1.0);
+    bool trail = a_p.z < 0.0;
+    v_col = mix(u_rest, u_air[k], min(1.0, up * 3.0)) * (trail ? 0.45 : 1.0);
+    gl_PointSize = u_size * (trail ? 0.8 : 1.0 + 0.55 * up);
     gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
 }"""
 

@@ -264,8 +264,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             "travellers" to 30,
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
             "archeology" to 30,
-            // VMS-1: every motion is designed for 30 (plan VMS-1 v1, 6.8).
-            "vms" to 30, "sampler" to 30,
+            // VMS-1: every motion is designed for 30 (plan VMS-1 v1, 6.8); only its sand asks for 60 (VmsDraw.wantFps).
+            "vms" to 60, "sampler" to 30,
             // The stereo test card (plan stereo-test-card v1): its swinging dots step visibly below 60.
             "stereo" to 60,
             // Solids: slow turning lines; 30 is smooth and cheap.

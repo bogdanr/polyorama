@@ -70,7 +70,7 @@ class VmsCanvas {
     /** The grains' side in design px, and their colour at rest and in the air. */
     var grainSize = 3f
     var grainRest = Design.TEXT
-    var grainAir = Design.BRIGHT
+    val grainAir = IntArray(3) { Design.BRIGHT }
     private val view = LineBatch.View()
     private var labelsNow = ArrayList<VmsLabel>()
     private var handlesNow = ArrayList<VmsHandle>()
@@ -281,7 +281,7 @@ class VmsCanvas {
 
     companion object {
         /** The most grains a picture may draw. */
-        const val GRAINS = 9000
+        const val GRAINS = 12_000
         /** Dimmed below this, the picture's words are not written at all ([dimSoFar]). */
         const val WORDS_GONE = 0.25f
         /** Where a handle's hint ring goes ([handle]): chosen for it, above, below, left or right of it, on the side its name is not, or nowhere. */

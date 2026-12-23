@@ -57,7 +57,23 @@ class SamplerStore(private val dir: File) {
         tmp.writeText(text)
         if (!tmp.renameTo(kitFile(name))) tmp.delete()
     }
-    fun dropKit(name: String) { if (name != HOME && NAME.matches(name)) kitFile(name).delete() }
+    fun dropKit(name: String) { if (name != HOME && NAME.matches(name)) { kitFile(name).delete(); lockFile(name).delete() } }
+
+    private fun lockFile(name: String) = File(kitDir, "$name.lock")
+    /** A locked kit stays as it was made: what a person changes on its pads goes into a copy ([copyOf]). The home's own never is. */
+    fun lock(name: String, on: Boolean) { if (name != HOME && NAME.matches(name) && kitFile(name).isFile) { if (on) lockFile(name).createNewFile() else lockFile(name).delete() } }
+    fun locked(): Set<String> = kitDir.list()?.filter { it.endsWith(".lock") }?.map { it.removeSuffix(".lock") }?.toSet() ?: emptySet()
+
+    /**
+     * The name a changed copy of kit [name] gets: "electro-a-2" and so on. With [COPIES] of them the one left alone the
+     * longest gives way, so a room full of children does not fill the shelf; never one that a song plays ([wanted]).
+     */
+    fun copyOf(name: String, wanted: () -> Set<String> = { emptySet() }): String {
+        val stem = name.take(29)
+        val there = (2..99).map { "$stem-$it" }.filter { kitFile(it).isFile }
+        if (there.size >= COPIES) { val keep = wanted(); there.filter { it !in keep }.minByOrNull { kitFile(it).lastModified() }?.let { return it } }
+        return (2..99).map { "$stem-$it" }.firstOrNull { it !in there } ?: there.minByOrNull { kitFile(it).lastModified() }!!
+    }
 
     /** Every take any kit uses. */
     fun used(): Set<String> = kits().flatMap { k -> kit(k)?.lines()?.mapNotNull { it.split(' ').getOrNull(1)?.takeIf { id -> ID.matches(id) } } ?: emptyList() }.toSet()
@@ -73,6 +89,8 @@ class SamplerStore(private val dir: File) {
         val NAME = Regex("[a-z0-9][a-z0-9-]{0,31}")
         /** The home's own kit: what is recorded goes here. */
         const val HOME = "home"
+        /** So many changed copies are kept of a locked kit. */
+        const val COPIES = 4
     }
 }
 
@@ -106,7 +124,7 @@ class SamplerEngine(private val port: SynthPort) {
         /** The pad has something to show (a take here, or a shape from the device that is heard). */
         val full: Boolean get() = take != null || shape !== SoundShape.EMPTY
         internal var preset = -1                  // the loaded sample, as the engine knows it
-        internal var voiced = false               // the pad's synth exists in the engine
+        internal val made = BooleanArray(2)       // the pad's synth exists in the engine, in either kit's voices
         internal var bent = false                 // a step has played it higher or lower: each hit says its pitch from then on
         // what was sent for a time to come, first the first: hits (how hard), and let-gos (under 0)
         private val ahead = ArrayDeque<Pair<Long, Float>>()
@@ -165,6 +183,9 @@ class SamplerEngine(private val port: SynthPort) {
     }
 
     val pads = Array(PADS) { Pad(it) }
+    /** The engine has the pads' voices twice ([SamplerVoice.PAD0]): the kit that plays has these, the next one is made ready in the others. */
+    @Volatile private var bank = 0
+    private fun own(pad: Int) = if (pad < 0) pad else pad + PADS * bank
     @Volatile var store: SamplerStore? = null
     /** Counts every change of what is on the pads: whoever shows the kit elsewhere watches it. */
     @Volatile var revision = 0
@@ -177,7 +198,9 @@ class SamplerEngine(private val port: SynthPort) {
     /** A freshly started engine knows none of the samples: the bus is set up and every pad loaded again. */
     fun init() {
         engine++
-        for (p in pads) { p.preset = -1; p.voiced = false; p.bent = false; p.forget() }
+        for (p in pads) { p.preset = -1; p.made.fill(false); p.bent = false; p.forget() }
+        left = null
+        ready?.let { ready = null; prepare(it.name) }
         deckPreset = -1; deckVoiced = false
         port.send(SamplerVoice.busLevel(BUS_LEVEL))
         for (p in pads) if (p.take != null) reload(p.index)
@@ -186,14 +209,14 @@ class SamplerEngine(private val port: SynthPort) {
     /** The kit a device kept ([SamplerStore.kit]); pads are loaded if the engine runs. */
     fun open(s: SamplerStore) {
         store = s
-        kit = s.current
+        kit = s.current; relist()
         s.kit(kit)?.let { read(it) }
         for (p in pads) if (p.take != null) reload(p.index)
     }
 
     /** Everything another instrument's sampler holds, for one that takes its place (its engine is [init]ed after). */
     fun adopt(o: SamplerEngine) {
-        store = o.store; onError = o.onError; mic = o.mic; kit = o.kit
+        store = o.store; onError = o.onError; mic = o.mic; kit = o.kit; kits = o.kits; locks = o.locks
         for (i in pads.indices) { val a = pads[i]; val b = o.pads[i]; a.take = b.take; a.cut = b.cut; a.level = b.level; a.tune = b.tune; a.name = b.name; a.shape = b.shape }
         revision++
     }
@@ -213,13 +236,13 @@ class SamplerEngine(private val port: SynthPort) {
     fun level(pad: Int, level: Float) {
         val p = pads.getOrNull(pad) ?: return
         p.level = level.coerceIn(0f, 1f); changed()
-        if (p.voiced) port.send(SamplerVoice.level(pad, p.level))
+        if (p.made[bank]) port.send(SamplerVoice.level(own(pad), p.level))
     }
 
     fun tune(pad: Int, semitones: Float) {
         val p = pads.getOrNull(pad) ?: return
         p.tune = semitones.coerceIn(-TUNE_MOST, TUNE_MOST); changed()
-        if (p.voiced) port.send(SamplerVoice.tune(pad, p.tune))
+        if (p.made[bank]) port.send(SamplerVoice.tune(own(pad), p.tune))
     }
 
     fun clear(pad: Int) {
@@ -228,7 +251,7 @@ class SamplerEngine(private val port: SynthPort) {
         changed()
         val old = p.preset
         p.preset = -1
-        if (old >= 0) { port.send(SamplerVoice.off(pad)); work.execute { Thread.sleep(40); port.unloadSample(old) } }
+        if (old >= 0) { port.send(SamplerVoice.off(own(pad))); work.execute { Thread.sleep(40); port.unloadSample(old) } }
     }
 
     /** Two pads change places. */
@@ -241,7 +264,25 @@ class SamplerEngine(private val port: SynthPort) {
         changed(); reload(a); reload(b)
     }
 
-    private fun changed() { revision++; val s = store ?: return; val text = text(); val name = kit; work.execute { runCatching { s.kit(name, text) } } }
+    private fun changed() {
+        revision++
+        val s = store ?: return
+        // (a kit that is locked stays as it is: from here on the pads are a copy of it)
+        if (kit in locks) { kit = s.copyOf(kit) { wanted?.invoke() ?: emptySet() }; if (kit !in kits) kits = (kits + kit).let { listOf(SamplerStore.HOME) + (it - SamplerStore.HOME).sorted() } }
+        val text = text(); val name = kit
+        work.execute { runCatching { s.kit(name, text); if (s.current != name) s.current = name } }
+    }
+
+    /** The kits that something else counts on (the songs): a copy of theirs is not written over. */
+    @Volatile var wanted: (() -> Set<String>)? = null
+
+    /** The kits this device has, in the order they are walked ([SamplerStore.kits]), and those that are locked. */
+    @Volatile var kits: List<String> = emptyList()
+        private set
+    @Volatile private var locks: Set<String> = emptySet()
+    fun relist() { val s = store ?: return; kits = s.kits(); locks = s.locked() }
+    fun lock(name: String, on: Boolean) { store?.lock(name, on); relist() }
+    fun isLocked(name: String) = name in locks
 
     /** The name of the kit on the pads. */
     @Volatile var kit = SamplerStore.HOME
@@ -251,29 +292,126 @@ class SamplerEngine(private val port: SynthPort) {
     fun openKit(name: String) {
         val s = store ?: return
         if (!SamplerStore.NAME.matches(name) || name == kit) return
+        unready()
         silence()
         val olds = pads.map { it.preset }
         kit = name; s.current = name
         val text = s.kit(name)
+        relist()
+        if (name !in kits) kits = kits + name
         if (text != null) read(text) else { for (p in pads) { p.take = null; p.shape = SoundShape.EMPTY; p.name = ""; p.cut = Cut(); p.level = 1f; p.tune = 0f }; revision++ }
         for (p in pads) { p.hitAt = NEVER; if (p.take != null) reload(p.index) else { p.preset = -1 } }
         // the samples of the kit that left: freed once the new ones are in their place
         work.execute { Thread.sleep(60); for ((i, old) in olds.withIndex()) if (old >= 0 && pads[i].preset != old) port.unloadSample(old) }
     }
 
-    /** The next kit ([by] 1) or the one before (-1), round the device's kits; returns its name. */
-    fun stepKit(by: Int): String {
-        val all = store?.kits() ?: return kit
-        if (all.size < 2) return kit
-        openKit(all[Math.floorMod(all.indexOf(kit).coerceAtLeast(0) + by, all.size)])
-        return kit
+    // ---- the next kit, made ready while this one plays ----
+
+    /** A kit being made ready: its pads, and how many of them are. */
+    private class Ready(val name: String) {
+        val pads = Array(PADS) { Pad(it) }
+        @Volatile var count = 0
+        @Volatile var done = false
+        /** It has the pads now: its samples are theirs. */
+        @Volatile var taken = false
     }
+    @Volatile private var ready: Ready? = null
+    /** The kit that is being made ready, or is; how many of its pads are; its pads. */
+    val coming: String? get() = ready?.name
+    val comingCount: Int get() = ready?.count ?: 0
+    val comingPads: Array<Pad>? get() = ready?.pads
+    fun isReady(name: String) = ready?.let { it.name == name && it.done } == true
+    /** The samples of the kit that left, sounding to their ends in the voices it had; and when those are quiet at the latest. */
+    @Volatile private var left: IntArray? = null
+    @Volatile private var leftUntil = 0L
+
+    /** Loads kit [name] into the voices that rest: nothing of it is heard before [turn]. Another one that was being made ready is given up. */
+    fun prepare(name: String) {
+        val s = store ?: return
+        if (ready?.name == name) return
+        unready()
+        if (name == kit || !SamplerStore.NAME.matches(name)) return
+        val r = Ready(name)
+        ready = r
+        val from = engine
+        work.execute {
+            runCatching {
+                s.kit(name)?.let { read(it, r.pads) }
+                // (the creatures first: they are what is looked at while the knob turns)
+                for (p in r.pads) {
+                    if (ready !== r) return@execute give(r)
+                    val take = p.take
+                    val sound = take?.let { s.get(it) }
+                    if (sound != null) {
+                        val c = Slice.render(sound.mono(), 1, sound.rate, p.cut)
+                        p.shape = SoundShape.of(c.pcm, c.rate)
+                        if (from == engine) p.preset = port.loadSample(c.pcm, c.frames, 1, c.rate, c.loopEnd)
+                    } else if (take != null) onError?.invoke(p.index, "take $take is missing")
+                    r.count++
+                }
+                hush()                                   // these voices are free only once the kit that had them is quiet
+                if (ready !== r || from != engine) return@execute give(r)
+                val b = 1 - bank
+                for (p in r.pads) if (p.preset >= 0) {
+                    val v = p.index + PADS * b
+                    if (!pads[p.index].made[b]) { port.send(SamplerVoice.init(v, p.preset)); pads[p.index].made[b] = true } else port.send(SamplerVoice.sample(v, p.preset))
+                    port.send(SamplerVoice.level(v, p.level)); port.send(SamplerVoice.tune(v, p.tune))
+                }
+                r.done = true
+                if (ready !== r && !r.taken) give(r)     // (given up in this very moment)
+            }.onFailure { onError?.invoke(-1, "kit $name: $it"); if (ready === r) ready = null; if (!r.taken) give(r) }
+        }
+    }
+
+    /** What was made ready is not wanted any more. */
+    fun unready() { val r = ready ?: return; ready = null; if (r.done) work.execute { give(r) } }
+    private fun give(r: Ready) { for (p in r.pads) if (p.preset >= 0) { port.unloadSample(p.preset); p.preset = -1 } }
+
+    /** Ends what the kit that left still sounds, and frees its samples. On the loading thread. */
+    private fun hush() {
+        val old = left ?: return
+        left = null
+        val b = 1 - bank
+        for ((i, preset) in old.withIndex()) if (preset >= 0) port.send(SamplerVoice.off(i + PADS * b))
+        Thread.sleep(40)
+        for (preset in old) if (preset >= 0) port.unloadSample(preset)
+    }
+
+    /**
+     * The kit that is ready has the pads from engine time [atMs] on (-1 = now): what is struck after this is its own.
+     * What the old one still sounds plays to its end; only what is held or goes round ends there. False: none is ready.
+     */
+    fun turn(atMs: Long = -1): Boolean {
+        val r = ready?.takeIf { it.done } ?: return false
+        r.taken = true
+        val now = port.nowMs()
+        val at = if (atMs < 0) now else atMs
+        var longest = 0L
+        for (p in pads) if (p.preset >= 0) { if (p.cut.mode == PadMode.ONCE) longest = maxOf(longest, p.playMs.toLong()) else port.sendAt(at, SamplerVoice.off(own(p.index))) }
+        left = IntArray(PADS) { pads[it].preset }; leftUntil = at + minOf(longest, TAIL_MOST_MS) + 100
+        for ((i, n) in r.pads.withIndex()) {
+            val p = pads[i]
+            p.forget(); p.hitAt = NEVER; p.offAt = NEVER; p.bent = false
+            p.take = n.take; p.cut = n.cut; p.level = n.level; p.tune = n.tune; p.name = n.name; p.shape = n.shape; p.preset = n.preset
+        }
+        bank = 1 - bank
+        kit = r.name; ready = null
+        if (kit !in kits) relist()
+        revision++
+        val s = store; val name = kit
+        work.execute { runCatching { s?.current = name } }
+        return true
+    }
+
+    /** Now and then: the samples of a kit that left go once it is quiet. */
+    fun tidy() { if (left != null && port.nowMs() > leftUntil && ready == null) work.execute { if (port.nowMs() > leftUntil) hush() } }
 
     /** Renders the pad's cut and gives it to the engine, on the loading thread. */
     private fun reload(pad: Int) {
         val at = engine
         work.execute {
             val p = pads[pad]
+            val b = bank
             val take = p.take
             val cut = p.cut
             if (take == null) { if (p.shape !== SoundShape.EMPTY && store != null) p.shape = SoundShape.EMPTY; return@execute }
@@ -287,9 +425,10 @@ class SamplerEngine(private val port: SynthPort) {
             val preset = port.loadSample(r.pcm, r.frames, 1, r.rate, r.loopEnd)
             if (preset < 0) return@execute                                   // no engine here (a mirror, a test): the shape is all
             if (at != engine) return@execute
+            if (b != bank) { port.unloadSample(preset); return@execute }     // another kit has the pads by now
             val old = p.preset
-            if (!p.voiced) { port.send(SamplerVoice.init(pad, preset)); p.voiced = true } else port.send(SamplerVoice.sample(pad, preset))
-            port.send(SamplerVoice.level(pad, p.level)); port.send(SamplerVoice.tune(pad, p.tune))
+            if (!p.made[b]) { port.send(SamplerVoice.init(own(pad), preset)); p.made[b] = true } else port.send(SamplerVoice.sample(own(pad), preset))
+            port.send(SamplerVoice.level(own(pad), p.level)); port.send(SamplerVoice.tune(own(pad), p.tune))
             p.preset = preset
             if (old >= 0) { Thread.sleep(40); port.unloadSample(old) }       // after the pad's voice has turned to the new one
         }
@@ -559,7 +698,7 @@ class SamplerEngine(private val port: SynthPort) {
         if (bend != 0f) p.bent = true
         if (p.preset < 0) return
         // (once a step has bent the pad every hit says its pitch: what was sent for later may reach the engine after what is sent now)
-        val w = (if (p.bent) SamplerVoice.tune(pad, p.tune + bend) else "") + SamplerVoice.hit(pad, v)
+        val w = (if (p.bent) SamplerVoice.tune(own(pad), p.tune + bend) else "") + SamplerVoice.hit(own(pad), v)
         if (atMs >= 0) port.sendAt(atMs, w) else port.send(w)
     }
 
@@ -568,7 +707,7 @@ class SamplerEngine(private val port: SynthPort) {
         val p = pads.getOrNull(pad) ?: return
         if (!p.full) return
         p.send(atMs, -1f)
-        if (p.preset >= 0) port.sendAt(atMs, SamplerVoice.off(pad))
+        if (p.preset >= 0) port.sendAt(atMs, SamplerVoice.off(own(pad)))
     }
 
     /** Pad let go: ends a sound that is held or goes round; one that plays once plays on. */
@@ -577,10 +716,10 @@ class SamplerEngine(private val port: SynthPort) {
         p.arrive(port.heardMs())
         if (p.cut.mode == PadMode.ONCE || p.hitAt == NEVER || p.offAt != NEVER) return
         p.offAt = port.heardMs()
-        if (p.preset >= 0) port.send(SamplerVoice.off(pad))
+        if (p.preset >= 0) port.send(SamplerVoice.off(own(pad)))
     }
 
-    fun silence() { for (p in pads) { p.forget(); if (p.preset >= 0 && sounding(p, port.heardMs())) port.send(SamplerVoice.off(p.index)); p.offAt = port.heardMs() } }
+    fun silence() { for (p in pads) { p.forget(); if (p.preset >= 0 && sounding(p, port.heardMs())) port.send(SamplerVoice.off(own(p.index))); p.offAt = port.heardMs() } }
 
     private fun sounding(p: Pad, now: Long): Boolean {
         if (p.hitAt == NEVER || now < p.hitAt) return false
@@ -630,9 +769,11 @@ class SamplerEngine(private val port: SynthPort) {
     }
 
     /** Takes a kit as [text] wrote it; lines it does not understand are left out. Loads nothing by itself. */
-    fun read(text: String) {
+    fun read(text: String) { if (read(text, pads)) revision++ }
+
+    private fun read(text: String, pads: Array<Pad>): Boolean {
         val lines = text.lines()
-        if (lines.firstOrNull()?.startsWith("sampler ") != true) return
+        if (lines.firstOrNull()?.startsWith("sampler ") != true) return false
         for (p in pads) { p.take = null; p.shape = SoundShape.EMPTY; p.name = ""; p.cut = Cut(); p.level = 1f; p.tune = 0f }
         for (l in lines.drop(1)) {
             val f = l.split(' ', limit = 10)
@@ -644,29 +785,39 @@ class SamplerEngine(private val port: SynthPort) {
             p.level = (f[7].toFloatOrNull() ?: 1f).coerceIn(0f, 1f); p.tune = (f[8].toFloatOrNull() ?: 0f).coerceIn(-TUNE_MOST, TUNE_MOST)
             p.name = f.getOrElse(9) { "" }.take(NAME_MOST)
         }
-        revision++
+        return true
     }
 
     /** The takes the kit uses. */
     fun takes(): Set<String> = pads.mapNotNull { it.take }.toSet()
 
     /** [pad]'s shape and how it plays, for a device that follows this one ([SHAPE_BYTES] bytes). */
-    fun saveShape(o: java.io.DataOutputStream, pad: Int) {
-        val p = pads[pad]
+    fun saveShape(o: java.io.DataOutputStream, pad: Int) = saveShape(o, pads[pad])
+    fun saveShape(o: java.io.DataOutputStream, p: Pad) {
         o.writeBoolean(p.full); o.writeFloat(p.shape.seconds); o.writeFloat(p.tune); o.writeByte(p.cut.mode.ordinal)
         o.write(p.shape.pack())
     }
 
     /** What [saveShape] wrote, on a device that follows: the pad's creature. A pad whose take is here keeps its own. */
     fun restoreShape(i: java.io.DataInputStream, pad: Int) {
-        val full = i.readBoolean(); val seconds = i.readFloat(); val tune = i.readFloat(); val mode = PadMode.values().getOrElse(i.readUnsignedByte()) { PadMode.ONCE }
+        val n = Pad(pad); restoreShape(i, n)
+        takeShape(pad, n)
+    }
+
+    internal fun restoreShape(i: java.io.DataInputStream, p: Pad) {
+        val full = i.readBoolean(); val seconds = i.readFloat(); p.tune = i.readFloat(); p.cut = p.cut.copy(mode = PadMode.values().getOrElse(i.readUnsignedByte()) { PadMode.ONCE })
         val b = ByteArray(SoundShape.PACKED); i.readFully(b)
+        p.shape = if (full) SoundShape.unpack(b, seconds) else SoundShape.EMPTY
+    }
+
+    /** [pad] looks as [n] does from now on. */
+    internal fun takeShape(pad: Int, n: Pad) {
         val p = pads.getOrNull(pad) ?: return
         if (p.take != null && store != null) return
         val was = p.shape
-        if (!full) { if (was !== SoundShape.EMPTY) { p.shape = SoundShape.EMPTY; revision++ }; return }
-        if (was === SoundShape.EMPTY || was.seconds != seconds || !was.pack().contentEquals(b)) { p.shape = SoundShape.unpack(b, seconds); revision++ }
-        p.tune = tune; if (p.cut.mode != mode) p.cut = p.cut.copy(mode = mode)
+        if (n.shape === SoundShape.EMPTY) { if (was !== SoundShape.EMPTY) { p.shape = SoundShape.EMPTY; revision++ }; return }
+        if (was === SoundShape.EMPTY || was.seconds != n.shape.seconds || !was.pack().contentEquals(n.shape.pack())) { p.shape = n.shape; revision++ }
+        p.tune = n.tune; if (p.cut.mode != n.cut.mode) p.cut = p.cut.copy(mode = n.cut.mode)
     }
 
     /** A hit another device made: when, and how hard, so this one's creature moves with the sound. */
@@ -692,6 +843,8 @@ class SamplerEngine(private val port: SynthPort) {
         const val SCRAP_MS = 90
         const val FAR_BINS = 240
         const val FINE_MS = 1500L
+        /** A sound of a kit that left is heard at most this long. */
+        const val TAIL_MOST_MS = 12_000L
         const val SHAPE_BYTES = 1 + 4 + 4 + 1 + SoundShape.PACKED
     }
 }

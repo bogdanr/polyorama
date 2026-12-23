@@ -53,6 +53,12 @@ class SamplerBeat(private val port: SynthPort, private val clock: VmsClock, priv
     override fun putPick(playing: Int, queued: Int) { synchronized(lock) { slot = playing.coerceIn(0, slots.size - 1); this.queued = queued.coerceIn(-1, slots.size - 1) } }
     private fun turn() { val q = queued; if (q >= 0) { slot = q; queued = -1 } }
 
+    /** Told at each bar line, before its first step is struck, when it is heard: another kit may take the pads there. Under the beat's lock. */
+    @Volatile var atBar: ((atMs: Long) -> Unit)? = null
+
+    /** The kit gives way at [atMs]: what the beat still owes its sounds (their ends) is sent now, while they are its. */
+    fun handOver(atMs: Long) = synchronized(lock) { for (p in offAt.indices) { val t = offAt[p]; if (t == OPEN) end(p, atMs) else if (t != 0L) end(p, t) } }
+
     // ---- by hand -----------------------------------------------------------------------------
 
     fun muted(pad: Int) = muted[pad]
@@ -124,7 +130,7 @@ class SamplerBeat(private val port: SynthPort, private val clock: VmsClock, priv
         clock.advance(reader, now, VmsClock.AHEAD_MS) { step, at ->
             val s = (step % SamplePattern.STEPS).toInt()
             synchronized(lock) {
-                if (s == 0) { turn(); for (p in offAt.indices) if (offAt[p] == OPEN && pattern.silent(p)) end(p, at) }
+                if (s == 0) { atBar?.invoke(at); turn(); for (p in offAt.indices) if (offAt[p] == OPEN && pattern.silent(p)) end(p, at) }
                 val bar = step / SamplePattern.STEPS
                 for (p in 0 until SamplePattern.PADS)
                     if (pattern.tier(p, s) != 0 && !muted[p] && played[p] != step && pattern.bars(p, s).sounds(bar, p * 16 + s)) strike(p, s, at)

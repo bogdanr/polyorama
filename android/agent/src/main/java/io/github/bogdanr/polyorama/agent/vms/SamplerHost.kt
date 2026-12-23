@@ -23,6 +23,7 @@ import java.io.File
  *   POST /api/sampler?do=chop&pad=    the pad's take, cut where its sounds begin, over the pads from this one on
  *   POST /api/sampler?do=clear|hit|off&pad=   [velocity=1..127]      do=swap&pad=&to=
  *   POST /api/sampler?do=kit&name=            that kit on the pads (a new name: an empty kit); do=dropkit&name= forgets one
+ *   POST /api/sampler?do=lock&name=&on=1|0    that kit stays as it is: what is changed on its pads goes into a copy of it
  *   POST /api/sampler?do=rec&pad=&on=1|0      a hold on the pad begins / ends: the room's sound in between is its take
  *
  * While VMS-1 runs in the room, the wall that is heard does it (a call made elsewhere is passed on to it): its kit is
@@ -71,11 +72,12 @@ object SamplerHost {
         if (e.store == null) e.open(s)
         if (m == "GET") return VmsSongsHost.Out(200, (Json.write(listing(e)) + "\n").toByteArray())
         if (m != "POST") return bad(405, "GET or POST")
-        val what = q["do"] ?: return bad(400, "do=put|set|chop|clear|swap|hit|off|kit|dropkit")
+        val what = q["do"] ?: return bad(400, "do=put|set|chop|clear|swap|hit|off|kit|dropkit|lock")
         // kits: do=kit&name= puts that kit on the pads (a new name is an empty kit); do=dropkit&name= forgets one
-        if (what == "kit" || what == "dropkit") {
+        if (what == "kit" || what == "dropkit" || what == "lock") {
             val name = q["name"]?.takeIf { SamplerStore.NAME.matches(it) } ?: return bad(400, "name: small letters, digits, dashes")
-            if (what == "kit") e.openKit(name) else { if (name == e.kit) return bad(409, "that kit is on the pads"); s.dropKit(name) }
+            if (what == "lock") { if (name !in s.kits()) return bad(404, "no such kit"); e.lock(name, q["on"] != "0") }
+            else if (what == "kit") e.openKit(name) else { if (name == e.kit) return bad(409, "that kit is on the pads"); s.dropKit(name); e.relist() }
             e.settle(6000)
             return VmsSongsHost.Out(200, (Json.write(listing(e)) + "\n").toByteArray())
         }
@@ -138,7 +140,7 @@ object SamplerHost {
     }
 
     private fun listing(e: SamplerEngine): Map<String, Any?> = linkedMapOf(
-        "running" to VmsHost.active, "kit" to e.kit, "kits" to (e.store?.kits() ?: emptyList<String>()), "revision" to e.revision, "microphone" to SamplerRec.source, "recording" to e.recPad,
+        "running" to VmsHost.active, "kit" to e.kit, "kits" to (e.store?.kits() ?: emptyList<String>()), "locked" to (e.store?.locked()?.sorted() ?: emptyList<String>()), "revision" to e.revision, "microphone" to SamplerRec.source, "recording" to e.recPad,
         // what the engine holds of them right now (nothing while it does not run)
         "loaded_bytes" to (if (io.github.bogdanr.polyorama.synth.Synth.running) io.github.bogdanr.polyorama.synth.Synth.sampleBytes else 0),
         "pads" to e.pads.map { p ->

@@ -79,8 +79,8 @@ class DeckState {
     var recording = -1f
     /** No sound on the machine yet. */
     var empty = false
-    /** A pad controller's numbers beside what its knobs and pads move. */
-    var hints = true
+    /** A pad controller's numbers stand beside what its knobs and pads move ([TapeDeck.clues]): the reels are smaller and higher, so that the marks' numbers have their place under them. */
+    var hints = false
     /** 0 = the creature has not unrolled yet (it sits beside the machine, a strand of it on the reel) .. 1 = all tape. */
     var unrolled = 1f
 }
@@ -137,9 +137,10 @@ object TapeDeck {
         val gy = ty - rr                                                             // the rollers stand on the tape
 
         // ---- the reels ----
-        val cy = y + h * 0.33f
-        val lx = mx - u * 0.50f; val rx = mx + u * 0.50f
-        val big = u * 0.215f; val hub = u * 0.062f
+        val cy = y + h * (if (s.hints) 0.265f else 0.33f)
+        val apart = u * (if (s.hints) 0.43f else 0.50f)
+        val lx = mx - apart; val rx = mx + apart
+        val big = u * (if (s.hints) 0.155f else 0.215f); val hub = u * 0.062f
         // (the sound reads from left to right, as every sound drawn does: so the tape runs from the right reel, which
         // holds what is to come, to the left one, which takes up what was heard)
         val taken = if (s.reel >= 0f) s.reel else s.head
@@ -240,7 +241,7 @@ object TapeDeck {
             ink.line(bx, ty - amp * 1.2f, bx, ty + amp * 1.2f, wd, c)
             ink.line(bx, ty - amp * 1.2f, bx + inward, ty - amp * 1.2f, wd, c); ink.line(bx, ty + amp * 1.2f, bx + inward, ty + amp * 1.2f, wd, c)
             // (its place in the take, over the tape and clear of the head)
-            ink.text(String.format(java.util.Locale.ROOT, "%.2f", t * o.seconds), bx, ty - amp * 1.2f - text * 0.35f, text, if (s.held == mark) WHITE else DIM, 1)
+            ink.text(String.format(java.util.Locale.ROOT, "%.2f", t * o.seconds), if (s.hints) bx.coerceIn(mx - u * 0.585f, mx + u * 0.585f) else bx, ty - amp * 1.2f - text * 0.35f, text, if (s.held == mark) WHITE else DIM, 1)
         }
         // a loop: the tape's end is joined to its beginning, round under the run
         if (s.mode == PadMode.LOOP) {
@@ -292,10 +293,10 @@ object TapeDeck {
 
         // ---- the creature of what stays, on the machine, watching its tape ----
         val pose = CreaturePose().apply { awake = 1f; level = s.level; playhead = -1f; time = s.turns }
-        if (!s.empty) Creature.draw(shape, pose, mx, cy, u * (0.175f + 0.07f * (1f - s.unrolled)), stroke, ink, colour)
+        if (!s.empty) Creature.draw(shape, pose, mx, y + h * (if (s.hints) 0.35f else 0.33f), u * (0.175f + 0.07f * (1f - s.unrolled)), stroke, ink, colour)
 
         // ---- the meter: a window with a scale and a needle ----
-        val vx = mx - u * 0.63f; val vy = y + h * 0.905f; val vr = u * 0.07f
+        val vx = mx - u * (if (s.hints) 0.61f else 0.63f); val vy = y + h * 0.905f; val vr = u * 0.07f
         box(ink, vx - vr * 1.25f, vy - vr * 1.0f, vx + vr * 1.25f, vy + vr * 0.3f, vr * 0.15f, thin, DIM)
         for (k in 0..6) { val a = PI_F * (1.2f + 0.6f * k / 6f); ink.line(vx + cos(a) * vr * 0.78f, vy + sin(a) * vr * 0.78f, vx + cos(a) * vr * 0.9f, vy + sin(a) * vr * 0.9f, thin * 0.8f, if (k == 6) ALERT else DIM) }
         val na = PI_F * (1.2f + 0.6f * s.level.coerceIn(0f, 1f))
@@ -306,7 +307,7 @@ object TapeDeck {
         for (k in -2..2) { val a = PI_F * (1.5f + k * 0.2f); ink.line(dx + cos(a) * vr * 0.7f, dy + sin(a) * vr * 0.7f, dx + cos(a) * vr * 0.82f, dy + sin(a) * vr * 0.82f, thin * 0.8f, DIM) }
         val da = PI_F * (1.5f + (s.tune / 24f).coerceIn(-1f, 1f) * 0.8f)
         ink.line(dx, dy, dx + cos(da) * vr * 0.5f, dy + sin(da) * vr * 0.5f, stroke, WHITE)
-        if (s.tune != 0f) ink.text((if (s.tune > 0) "+" else "") + (if (s.tune == Math.rint(s.tune.toDouble()).toFloat()) s.tune.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", s.tune)), dx + vr * 1.0f, dy + text * 0.35f, text, WHITE, 0)
+        if (s.tune != 0f) ink.text((if (s.tune > 0) "+" else "") + (if (s.tune == Math.rint(s.tune.toDouble()).toFloat()) s.tune.toInt().toString() else String.format(java.util.Locale.ROOT, "%.1f", s.tune)), if (s.hints) dx - vr * 0.95f else dx + vr * 1.0f, dy + text * 0.35f, text, WHITE, if (s.hints) 2 else 0)
     }
 
     /** A knob's or a pad's number in a ring. */
@@ -343,13 +344,17 @@ object TapeDeck {
         fun at(t: Float) = (x0 + (x1 - x0) * (0.5f + (t - s.head) / span * dir).coerceIn(0.04f, 0.96f))
         var a = at(s.start); var b = at(s.end)
         if (abs(a - b) < r * 5f) { val m = (a + b) / 2; val left = if (a <= b) -1f else 1f; a = m + left * r * 2.5f; b = m - left * r * 2.5f }
+        // (an end that lies at the roller keeps its numbers clear of the tape that comes down there)
+        val most = u * 0.62f - r * 2.3f
+        a = a.coerceIn(mx - most, mx + most); b = b.coerceIn(mx - most, mx + most)
+        if (abs(a - b) < r * 4.6f) { if (a < b) { if (a > mx) a = b - r * 4.6f else b = a + r * 4.6f } else { if (b > mx) b = a - r * 4.6f else a = b + r * 4.6f } }
         val my = ty - amp * 1.2f - text * 1.25f - r * 1.2f
         chip(ink, 3, a - r * 1.1f, my, r, text, s.held == 1); chip(ink, 5, a + r * 1.1f, my, r, text, s.held == 1)
         chip(ink, 4, b - r * 1.1f, my, r, text, s.held == 2); chip(ink, 6, b + r * 1.1f, my, r, text, s.held == 2)
-        // 8 by the meter (how loud the pad is), 2 by the speed
-        val vx = mx - u * 0.63f; val vy = y + h * 0.905f; val vr = u * 0.07f
-        chip(ink, 8, vx, vy - vr * 1.0f - r * 1.3f, r, text)
-        chip(ink, 2, mx + u * 0.63f, vy - vr * 0.35f - vr * 0.82f - r * 1.25f, r, text)
+        // 8 by the meter (how loud the pad is), 2 by the speed: outside of them, where no mark comes
+        val vx = mx - u * 0.61f; val vy = y + h * 0.905f; val vr = u * 0.07f
+        chip(ink, 8, vx - vr * 1.25f - r * 1.25f, vy - vr * 0.35f, r, text)
+        chip(ink, 2, mx + u * 0.63f + vr * 0.95f + r * 1.15f, vy - vr * 0.35f, r, text)
         // the pads: 1 play, 2 backwards, 3 once / held / round, 4 whole again, 5 it begins here, 6 it ends here
         val ly = vy - vr * 0.2f
         val g = r * 0.62f

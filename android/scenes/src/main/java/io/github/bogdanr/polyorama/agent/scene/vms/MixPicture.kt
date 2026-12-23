@@ -14,10 +14,10 @@ import kotlin.math.sin
 
 /**
  * The room's loudspeakers as the Mix picture draws them from above (pad layout plan VP6): the angle of each in
- * degrees, 0 = front centre, positive = to the right, ±180 = behind. The subwoofer is not among them: what is low
- * comes from it wherever a machine stands.
+ * degrees, 0 = front centre, positive = to the right, ±180 = behind. The subwoofer is not among them ([sub]: there is
+ * one): what is low comes from it wherever a machine stands.
  */
-class VmsRoom(val speakers: List<Float>)
+class VmsRoom(val speakers: List<Float>, val sub: Boolean = false)
 
 /**
  * The Mix, Session's own picture (pad layout plan VP6): on the left a channel for every machine, in the order of the

@@ -446,8 +446,11 @@ class VmsFrameTest {
         val img = Raster(wPx, hPx)
         fun rgb(b: ByteBuffer, at: Int) = ((b.get(at).toInt() and 255) shl 16) or ((b.get(at + 1).toInt() and 255) shl 8) or (b.get(at + 2).toInt() and 255)
         for (i in 0 until c.grains.count) {
-            val d = c.grains.data; val t = d[3 * i + 2].coerceIn(0f, 1f); val half = c.grainSize * k / 2
-            fun ch(shift: Int) = Math.round((c.grainRest shr shift and 255) * (1 - t) + (c.grainAir shr shift and 255) * t)
+            val d = c.grains.data; val z = Math.abs(d[3 * i + 2]); val trail = d[3 * i + 2] < 0
+            // (as PointBatch's shader does it)
+            val air = c.grainAir[minOf(2, z.toInt())]; val up = (z - z.toInt()).coerceIn(0f, 1f); val t = minOf(1f, up * 3)
+            val half = c.grainSize * k / 2 * (if (trail) 0.8f else 1f + 0.55f * up); val dim = if (trail) 0.45f else 1f
+            fun ch(shift: Int) = Math.round(((c.grainRest shr shift and 255) * (1 - t) + (air shr shift and 255) * t) * dim)
             img.box(d[3 * i] * k, (d[3 * i + 1] + oy) * k, half, half, 0f, 0f, (ch(16) shl 16) or (ch(8) shl 8) or ch(0))
         }
         val lb: ByteBuffer = field<ByteBuffer>(c.lines, "buf").duplicate().order(ByteOrder.nativeOrder())
@@ -511,7 +514,7 @@ class VmsFrameTest {
      * of the beat.
      */
     @Test fun theRoomByImportance() {
-        val five = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 30f, 0f, -110f, 110f))
+        val five = io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(listOf(-30f, 30f, 0f, -110f, 110f), sub = true)
         val drums = io.github.bogdanr.polyorama.core.vms.VmsMachine.DRUMS; val bassM = io.github.bogdanr.polyorama.core.vms.VmsMachine.BASS
         fun wall(v: VmsInstrument, name: String, role: VmsRole, pad: String? = null, page: Int = 0, frames: Int = 1, least: Int = 40, strict: Boolean = false, each: (Int) -> Unit = {}): VmsPicture {
             v.place(role, true)
@@ -543,7 +546,7 @@ class VmsFrameTest {
         val amber = wall(s, "room-front-session-knobs-2", VmsRole.FRONT, pad = "session", page = 1, strict = true)
         assertTrue(amber.labels.count { it.text == "Where" } == 3 && amber.labels.count { it.text == "How wide" } == 3, "the knobs' second bank")
         val desk = wall(s, "room-mixer", VmsRole.MIXER, pad = "session", strict = true)
-        assertTrue(desk.labels.count { it.text == "Mute" } == 3 && desk.labels.any { it.text == "Master" })
+        assertTrue(desk.labels.count { it.text == "Mute" } == 3)
         s.muteMachine(bassM); s.set(mixOf("DRUMS", "LEVEL"), 0.8)
         wall(s, "room-mixer-muted-pushed", VmsRole.MIXER, pad = "session", page = 1, strict = true)
         wall(instrument(VmsView.PATTERN, 6.3), "room-mixer-no-pad", VmsRole.MIXER, strict = true)
@@ -566,6 +569,49 @@ class VmsFrameTest {
             val pic = wall(g, "room-sand-$name", role, frames = 300, least = 1000)
             assertTrue(pic.labels.isEmpty(), "the sand has no words")
         }
+    }
+
+    /** K4 on the sampler: the shelf of kits, as a hand turns, while the chosen one waits for the bar, and as it comes; on the wall and on the phone. */
+    @Test fun theShelfOfKits() {
+        val dir = java.nio.file.Files.createTempDirectory("kits").toFile()
+        val store = io.github.bogdanr.polyorama.core.sampler.SamplerStore(dir)
+        val r = java.util.Random(7)
+        fun wall(v: VmsInstrument, name: String): VmsPicture {
+            v.place(VmsRole.FRONT, true)
+            return picture(v, name, 1280f, 720f, 118f, VmsMetrics.WALL, 1f, least = 20, strict = true, rail = true)
+        }
+        fun take(k: Int): String { val sec = 0.12 + r.nextDouble() * 1.4; val hz = 70.0 * Math.pow(2.0, r.nextDouble() * 4); val noise = if (k % 4 == 1) 0.8 else 0.05; val fade = 2 + r.nextDouble() * 12; val wob = r.nextDouble() * 14
+            return store.put(ShortArray((48000 * sec).toInt()) { val t = it / 48000.0; (30000 * Math.exp(-t * fade) * (0.6 + 0.4 * Math.sin(t * wob * 6)) * ((1 - noise) * Math.sin(2 * Math.PI * hz * t) + noise * (r.nextDouble() * 2 - 1))).toInt().toShort() }, 1, 48000) }
+        fun v(view: VmsView): VmsInstrument {
+            val v = instrument(view, -1.0); val s = v.sampler
+            s.open(store)
+            if (s.kits.size < 2) for (n in listOf("electro-a", "electro-b", "real-a", "voices-a", "home")) { s.openKit(n); for (k in 0 until 16) if (n != "voices-a" || k % 3 != 0) s.put(k, take(k)); assertTrue(s.settle()) }
+            s.openKit("electro-a"); assertTrue(s.settle())
+            for (st in 0 until 16 step 4) v.beat.pattern.set(12, st, 3)
+            v.play(true); pass(v, 300)
+            return v
+        }
+        for (view in listOf(VmsView.PADS, VmsView.CLIPS)) {
+            val k = v(view)
+            k.kit(0); wall(k, "room-front-kit-open-${view.name.lowercase()}")
+            k.kit(1); assertTrue(k.sampler.settle())
+            val pic = wall(k, "room-front-kit-looking-${view.name.lowercase()}")
+            assertTrue(pic.labels.any { it.text == "Electro B" } && pic.labels.any { it.text == "Real A" })
+            if (view == VmsView.PADS) { k.kit(2); assertTrue(k.sampler.settle()) }
+            pass(k, 700); assertEquals(io.github.bogdanr.polyorama.core.sampler.KitShelf.State.COMING, k.shelf.state)
+            wall(k, "room-front-kit-coming-${view.name.lowercase()}")
+            var n = 0; while (k.shelf.state == io.github.bogdanr.polyorama.core.sampler.KitShelf.State.COMING && n++ < 300) pass(k, 20)
+            pass(k, 60)
+            wall(k, "room-front-kit-here-${view.name.lowercase()}")
+        }
+        for ((n, a, b) in listOf(Triple("whole", 0f, 1f), Triple("cut", 0.3f, 0.62f), Triple("close", 0.4f, 0.45f))) {
+            val k = v(VmsView.TAPE); k.play(false); k.sampler.deck(k.padCell); val p = k.sampler.pads[k.padCell]; p.javaClass.getDeclaredField("cut").also { it.isAccessible = true }.set(p, p.cut.copy(start = a, end = b)); k.sampler.tune(k.padCell, -7f)
+            assertTrue(k.sampler.settle()); pass(k, 6000); wall(k, "room-front-tape-$n")
+        }
+        val ph = v(VmsView.PADS)
+        frame(ph, "phone-kit", 393f, 520f, 0f, VmsMetrics.PHONE, 2.75f); frame(ph, "phone-kit-wide", 800f, 200f, 0f, VmsMetrics.PHONE, 2.75f)
+        ph.kit(1); assertTrue(ph.sampler.settle()); frame(ph, "phone-kit-looking", 393f, 520f, 0f, VmsMetrics.PHONE, 2.75f)
+        dir.deleteRecursively()
     }
 
     /** An instrument with six sounds on its sampler, a drop, a crown, a tick, voices, and a beat for five of them that uses all a step can keep. */

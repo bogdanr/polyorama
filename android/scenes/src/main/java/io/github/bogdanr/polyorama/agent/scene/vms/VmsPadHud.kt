@@ -135,8 +135,8 @@ class VmsPadHud {
             now - bannerAt < Surface.BANNER_MS -> padsSay(v, v.bank).replaceFirstChar { it.uppercase() }
             else -> ""
         }
-        // at rest: how to ask for the instructions (the first thing to go on a wall with no room for it)
-        val ask = if (say.isEmpty() && ring < 0f) said("pad_v_help_hint") else ""
+        // at rest: how to ask for the instructions, on the tape machine how to leave it (the first thing to go on a wall with no room for it)
+        val ask = if (say.isEmpty() && ring < 0f) said(if (tape(v)) "pad_v_tape_out_${v.bank}" else "pad_v_help_hint") else ""
         val marks = (if (ring >= 0f) RING_ROOM else 0f) + (if (!accent.isNaN()) ACCENT_ROOM else 0f)
         val need = if (say.isEmpty() && ring < 0f) 0f else width(say, body) + marks + SAY_GAP
         // the pads: their mirror, the mode

@@ -197,6 +197,13 @@ interface SurfaceTarget {
     /** The person stepped to [mode] with `<` or `>` (pads still held were let go first). */
     fun modeChanged(mode: Int) {}
 
+    /**
+     * True = in [mode], `<` or `>` now is a way out of something the second knob bank opened (VMS-1's tape machine), not a
+     * step to another mode: the knobs count as the first bank's from then on ([pageChanged] follows), until the pad's own
+     * KNOB BANK has been back to it.
+     */
+    fun arrowLeaves(mode: Int): Boolean = false
+
     /** True = pad [i] also closes the help sheet (PD8 help: the remote's Back), and still plays. */
     fun closesHelp(mode: Int, bank: Int, i: Int): Boolean = false
 

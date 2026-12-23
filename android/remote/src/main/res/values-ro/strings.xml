@@ -585,6 +585,7 @@
     <string name="vms_songs_bin_hint">Atinge o melodie ca s-o aduci înapoi</string>
     <string name="vms_sampler">Sampler</string>
     <string name="vms_pads">Sunete</string>
+    <string name="vms_my_sounds">Sunetele mele</string>
     <string name="vms_tape">Bandă</string>
     <string name="vms_sampler_not_kept">Înregistrarea nu a fost păstrată pe perete</string>
 </resources>

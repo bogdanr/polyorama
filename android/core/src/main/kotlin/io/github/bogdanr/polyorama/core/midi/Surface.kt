@@ -42,6 +42,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             releaseAll()
             closeHelp()   // the sheet was the old target's
             field?.let { modeOf[it.id] = mode }
+            if (knobsLeft) { knobsLeft = false; knobBank = 1 }
+            leftFrom = -1; leftWas = false
             field = t
             mode = t?.let { modeOf[it.id] }?.coerceIn(0, maxOf(0, t.modes().size - 1)) ?: 0
             t?.let { pendingJump.remove(it.id) }?.let { k -> t.modes().indexOf(k).takeIf { it >= 0 }?.let { mode = it } }
@@ -93,6 +95,30 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     /** The mode (and its time) before `<`'s step, taken back when `<` turns out to be held for the menu; -1 = none. */
     private var menuFrom = -1
     private var menuFromAt = 0L
+
+    /**
+     * The knobs count as the first bank's although the pad's KNOB BANK is lit: an arrow left what that bank had opened
+     * ([SurfaceTarget.arrowLeaves]). Over when a knob of the first bank turns (the button was pressed) or the mode changes.
+     */
+    private var knobsLeft = false
+    /** The arrow held now was such a way out, and what the knobs' bank was before; -1 = it was not. Taken back when the press becomes the help or the menu. */
+    private var leftFrom = -1
+
+    private fun page(t: SurfaceTarget, to: Int) { knobBank = to; knobBankAt = clock(); t.pageChanged(mode, to) }
+
+    /** What the arrow left is opened again. */
+    private fun unleave(t: SurfaceTarget): Boolean {
+        if (leftFrom < 0) return false
+        val to = leftFrom; leftFrom = -1; knobsLeft = false
+        page(t, to)
+        return true
+    }
+
+    /** Another mode: the knobs are on the bank the pad's button says again. */
+    private fun knobsAsLit(t: SurfaceTarget) { leftWas = knobsLeft; if (knobsLeft) { knobsLeft = false; page(t, 1) } }
+    /** An arrow's step taken back finds the knobs as they were: still off what they had left. */
+    private var leftWas = false
+    private fun knobsAsBefore(t: SurfaceTarget) { if (leftWas) { leftWas = false; knobsLeft = true; page(t, 0) } }
 
     /** `<` and `>` held: since when. */
     private val arrows = HashMap<String, Long>()
@@ -155,13 +181,15 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
     }
 
     /**
-     * [kb]: the knob bank its number belongs to (the SMC-PAD's KNOB BANK sends CC 38-45 for the same knobs). It is the
+     * [sent]: the knob bank its number belongs to (the SMC-PAD's KNOB BANK sends CC 38-45 for the same knobs). It is the
      * page of the target's knobs from this message on, the one that only says where the knob stands included.
      */
-    private fun knob(t: SurfaceTarget, e: ControllerProfile.Element, v: Int, kb: Int = 0) {
+    private fun knob(t: SurfaceTarget, e: ControllerProfile.Element, v: Int, sent: Int = 0) {
         val i = e.slot
-        if (kb != knobBank) { knobBank = kb; knobBankAt = clock(); t.pageChanged(mode, kb) }
-        val key = if (kb == 0) e.id else "${e.id}@$kb"
+        val key = if (sent == 0) e.id else "${e.id}@$sent"
+        if (sent == 0) knobsLeft = false
+        val kb = if (knobsLeft) 0 else sent
+        if (kb != knobBank) page(t, kb)
         val stepped = t.knobSteps(mode, kb, i) > 1
         val units: Int = if (e.mode == ControllerProfile.KnobMode.RELATIVE) {
             if (v in 1..63) v else if (v in 65..127) v - 128 else 0
@@ -223,7 +251,8 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         if (e != MenuHold.Event.CANCEL) {
             val t = target; val from = menuFrom
             menuFrom = -1
-            if (t != null && from >= 0 && from != mode) { releaseHeld(t); mode = from; modeAt = menuFromAt; t.modeChanged(mode) }
+            if (t != null) unleave(t)
+            if (t != null && from >= 0 && from != mode) { releaseHeld(t); mode = from; modeAt = menuFromAt; knobsAsBefore(t); t.modeChanged(mode) }
         }
         if (e == MenuHold.Event.GO) closeHelp()
         onMenu?.invoke(e)
@@ -243,8 +272,9 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             if (other != null && now - other <= CHORD_MS && !chorded) {
                 chorded = true
                 menu.reset(); menuFrom = -1             // the help, not the menu
-                if (modes > 1) {
-                    if (stepFrom >= 0 && stepFrom != mode) { releaseHeld(t); mode = stepFrom; modeAt = stepFromAt; t.modeChanged(mode) }
+                if (unleave(t)) stepFrom = -1
+                else if (modes > 1) {
+                    if (stepFrom >= 0 && stepFrom != mode) { releaseHeld(t); mode = stepFrom; modeAt = stepFromAt; knobsAsBefore(t); t.modeChanged(mode) }
                 } else if (waiting != null) waiting = null
                 stepFrom = -1
                 toggleHelp()
@@ -252,12 +282,20 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
             }
             val forMenu = id == MenuHold.ROLE
             if (forMenu) { menu.down(); menuFrom = -1 }
-            if (modes > 1) {
+            leftFrom = -1
+            if (modes > 1 && t.arrowLeaves(mode)) {
+                stepFrom = -1
+                releaseHeld(t)
+                leftFrom = knobBank
+                knobsLeft = knobsLeft || knobBank == 1
+                page(t, 0)
+            } else if (modes > 1) {
                 stepFrom = mode; stepFromAt = modeAt
                 if (forMenu) { menuFrom = mode; menuFromAt = modeAt }
                 releaseHeld(t)
                 mode = Math.floorMod(mode + if (id == "next") 1 else -1, modes)
                 modeAt = now
+                knobsAsLit(t)
                 t.modeChanged(mode)
             } else if (!forMenu) {
                 // a target's own arrow (the remote's walls) waits for its partner: a chord must not move the wall
@@ -348,6 +386,7 @@ class Surface(val profile: ControllerProfile, private val clock: () -> Long) {
         releaseHeld(t)
         mode = m
         modeAt = clock()
+        knobsAsLit(t)
         t.modeChanged(mode)
         return true
     }

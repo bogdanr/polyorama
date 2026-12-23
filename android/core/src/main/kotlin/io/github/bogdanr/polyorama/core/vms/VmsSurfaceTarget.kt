@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.vms
 
+import io.github.bogdanr.polyorama.core.sampler.KitShelf
 import io.github.bogdanr.polyorama.core.sampler.PadMode
 import io.github.bogdanr.polyorama.core.sampler.SamplerEngine
 import io.github.bogdanr.polyorama.core.midi.Surface
@@ -30,6 +31,8 @@ import io.github.bogdanr.polyorama.core.midi.SurfaceView
  * (Volume, Level, Tune, Where, Width, Tempo, Swing) and PAD BANK 2 its steps; on bank 2 they cut the picked sound,
  * PAD BANK 1 still plays the sounds and PAD BANK 2 has the machine's own keys ([deckKey]). While a step is held, K2 is
  * its loudness, K3 its pitch, K4 how often it is struck in its time, K5 in which bars it sounds and K6 its length.
+ * While none is held, K4 is another kit ([KitShelf]): turned, the wall shows each kit's creatures; the one it rests on
+ * takes the pads on the next bar line. The beat stays: a step is the pad's, not the sound's.
  *
  * **Session** is the mixer: each row of pads and the two knobs beside it are an instrument's channel. A tap on a
  * pattern plays it from the next bar (an empty one first gets a copy of the one playing); a tap on the one that plays
@@ -98,6 +101,8 @@ class VmsSurfaceTarget(
         object Loud : K("pad_v_loudness")
         /** One thing ([SamplerBeat.What]) of the sampler's step that is held, [least]..[most]; [units] of the knob's 127 to the next. */
         class Clip(val what: Int, val least: Int, val most: Int, val units: Int, label: String) : K(label)
+        /** Another kit on the sampler's pads ([KitShelf]). */
+        object Kit : K("pad_v_kit")
         /** The room's volume: everything that is heard, as the remote's K1. */
         object Room : K("pad_v_room_volume")
         /** The tape machine: one of [SamplerEngine.Edit]; a whole turn of the knob moves it by [span] ([SamplerEngine.Edit.UNIT] = all), in steps of [step]. */
@@ -136,6 +141,9 @@ class VmsSurfaceTarget(
     private var bank = 0
     /** The tape machine's knobs: what of a turn is not yet a whole step, by knob. */
     private val deckTurn = HashMap<Int, Double>()
+    /** What of K4's turn is not yet a whole kit; and when a step was last let go, or its knob turned on after that: K4 is then still the step's hand, not one that wants another kit. */
+    private var kitTurn = 0.0
+    private var stepHandAt = Long.MIN_VALUE / 2
     /** The tape machine: its Play pad is down; Rec is held and records. */
     private var deckPlaying = false
     private var deckRec = false
@@ -202,6 +210,9 @@ class VmsSurfaceTarget(
 
     /** Nothing is held any more. (Whether Rec's press was the eraser's hand is kept: its release may come in another mode.) */
     private fun forget() { instrument()?.let { v -> for (cell in sampleHeld) v.sampleOff(cell) }; steps.clear(); drumHeld.clear(); sampleHeld.clear(); bassHeld.clear(); recHeld = false; binning = -1; pressed = 0.0 }
+
+    /** The tape machine is open: `<` and `>` go back to what the pads do beside it, the sounds or the picked sound's steps (owner 2026-12-23: "once in the tape machine I don't know how to get quickly to the sounds or the pattern"). */
+    override fun arrowLeaves(mode: Int): Boolean = mode(mode) == Mode.SAMPLER && instrument()?.view == VmsView.TAPE
 
     override fun wantsMode(): String? = wanted.also { wanted = null }
 
@@ -343,6 +354,7 @@ class VmsSurfaceTarget(
         if (m.machine != null && bank == 1) {
             val s = stepOfPad(i)
             val h = steps.remove(s)
+            if (h != null) stepHandAt = clock()
             // (only what is still there is silenced: the beat, Record or another hand may have changed the step meanwhile)
             if (h != null && !h.done) {
                 if (m == Mode.DRUMS) { if (v.drums.pattern.level(VOICES[h.voice], s) != 0) v.step(VOICES[h.voice], s, 0) }
@@ -479,7 +491,20 @@ class VmsSurfaceTarget(
                 val all = (deckTurn[i] ?: 0.0) + delta / 127.0 * k.span
                 val by = (all / k.step).toInt() * k.step
                 deckTurn[i] = all - by
-                if (by != 0) v.sampleEdit(k.what, by)
+                if (by != 0) {
+                    val kit = v.sampler.kit
+                    v.sampleEdit(k.what, by)
+                    // (a kit that is locked stays as it was made: what is changed is a copy of it from here on)
+                    if (v.sampler.kit != kit) say("pad_v_kit_copied")
+                }
+            }
+            K.Kit -> {
+                if (clock() - stepHandAt < STEP_HAND_MS) { stepHandAt = clock(); return }
+                // (the first turn only opens the shelf: a knob that is brushed changes nothing)
+                if (!v.shelf.open) { kitTurn = 0.0; v.kit(0); return }
+                kitTurn += delta
+                val by = (kitTurn / KIT_UNITS).toInt()
+                if (by != 0) { kitTurn -= by * KIT_UNITS; v.kit(by) }
             }
             is K.Handle -> {
                 val f = k.f
@@ -505,7 +530,7 @@ class VmsSurfaceTarget(
         val v = instrument() ?: return Double.NaN
         return when (val k = knobsOf(mode(mode), page).getOrNull(i)) {
             is K.Handle -> valueOf(v, k.f)
-            is K.Deck, is K.Clip -> Double.NaN
+            is K.Deck, is K.Clip, K.Kit -> Double.NaN
             K.Voice -> v.drums.voice.ordinal / (VOICES.size - 1.0)
             K.Room -> roomVolume().let { if (it < 0) Double.NaN else roomBase(it) }
             K.Loud -> steps.entries.lastOrNull()?.let { (s, h) -> v.drums.pattern.level(VOICES[h.voice], s) / 127.0 } ?: Double.NaN
@@ -523,12 +548,12 @@ class VmsSurfaceTarget(
         // The machine's knobs are counted, not placed: the device that is heard has the cut, not this one, so there is no
         // value to stand at; and a knob that has stopped counting at its end still moves a counted handle (the SMC-PAD's
         // knobs stop at 0 and 127: read as places, they turned one way only, owner 2026-12-21).
-        is K.Deck, is K.Clip -> 128
+        is K.Deck, is K.Clip, K.Kit -> 128
         K.Loud, K.Room, null -> 0
     }
 
     override fun knobStepUnits(mode: Int, page: Int, i: Int): Int =
-        when (knobsOf(mode(mode), page).getOrNull(i)) { K.Pitch -> PITCH_UNITS; is K.Deck, is K.Clip -> 1; else -> Surface.STEP_UNITS }
+        when (knobsOf(mode(mode), page).getOrNull(i)) { K.Pitch -> PITCH_UNITS; is K.Deck, is K.Clip, K.Kit -> 1; else -> Surface.STEP_UNITS }
 
     override fun knobs(mode: Int, page: Int): List<SurfaceView.Knob> {
         val v = instrument()
@@ -622,11 +647,12 @@ class VmsSurfaceTarget(
         }
         val playing = v?.clock?.playing == true
         val canUndo = v?.history?.canUndo == true
+        val out = if (arrowLeaves(mode)) (if (bank == 1) "pad_v_to_steps" else "pad_v_to_sounds") else null
         return SurfaceView(
             pads = pads, knobs = knobs(mode, page),
             buttons = linkedMapOf(
-                "prev" to SurfaceView.Button(names[Math.floorMod(mode - 1, names.size)]),
-                "next" to SurfaceView.Button(names[Math.floorMod(mode + 1, names.size)]),
+                "prev" to SurfaceView.Button(out ?: names[Math.floorMod(mode - 1, names.size)]),
+                "next" to SurfaceView.Button(out ?: names[Math.floorMod(mode + 1, names.size)]),
                 "play" to SurfaceView.Button(if (playing) "pad_s_play_stop" else "pad_s_play", playing),
                 "stop" to SurfaceView.Button(if (playing) "pad_s_stop" else "pad_s_undo", playing || canUndo),
                 "record" to SurfaceView.Button("pad_s_record", v?.clock?.recording == true),
@@ -639,6 +665,7 @@ class VmsSurfaceTarget(
     private fun knobView(v: VmsInstrument, k: K): SurfaceView.Knob = when (k) {
         is K.Handle -> SurfaceView.Knob(k.label, valueOf(v, k.f), v.text(k.f) + if (k.f == VmsFocus.Tempo) " bpm" else "", k.steps, VmsFocus.WALK.indexOf(k.f))
         is K.Deck -> SurfaceView.Knob(k.label)
+        K.Kit -> v.shelf.let { s -> SurfaceView.Knob(k.label, if (s.names.size < 2) Double.NaN else (if (s.open) s.at else s.names.indexOf(s.playing).coerceAtLeast(0)) / (s.names.size - 1.0), KitShelf.title(if (s.open) s.name else s.playing)) }
         is K.Clip -> SurfaceView.Knob(k.label, steps.entries.lastOrNull()?.let { (s, h) -> (v.beat.value(h.voice, s, k.what) - k.least) / (k.most - k.least).toDouble() } ?: Double.NaN, steps.entries.lastOrNull()?.let { (s, h) -> clipText(v, h.voice, s, k.what) } ?: "")
         K.Voice -> SurfaceView.Knob(k.label, v.drums.voice.ordinal / (VOICES.size - 1.0), v.drums.voice.label, VOICES.size, VmsFocus.WALK.indexOf(VmsFocus.Voice))
         K.Room -> roomVolume().let { SurfaceView.Knob(k.label, if (it < 0) Double.NaN else roomBase(it), if (it < 0) "" else "${Math.round(roomBase(it) * 100)} %") }
@@ -877,8 +904,8 @@ class VmsSurfaceTarget(
         private val MIX_1: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.LEVEL), bass(BassParam.CUTOFF), mix(VmsMachine.DRUMS, MixParam.LEVEL), null).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.LEVEL) }
         private val MIX_2: List<K?> = listOf(K.Room, null, null, null, mix(VmsMachine.BASS, MixParam.WHERE), mix(VmsMachine.BASS, MixParam.WIDTH),
             mix(VmsMachine.DRUMS, MixParam.WHERE), mix(VmsMachine.DRUMS, MixParam.WIDTH)).toMutableList().also { it[2] = mix(VmsMachine.SAMPLER, MixParam.WHERE); it[3] = mix(VmsMachine.SAMPLER, MixParam.WIDTH) }
-        /** The sampler's beat: its volume where every volume is, the picked sound's level and tune where a drum voice's are, its place in the room, the tempo and the swing. */
-        private val SAMPLER_1: List<K?> = listOf(mix(VmsMachine.SAMPLER, MixParam.LEVEL), K.Deck(SamplerEngine.Edit.LEVEL, SamplerEngine.Edit.UNIT, "vms_level"), K.Deck(SamplerEngine.Edit.TUNE, 4800, "vms_tune", 100), null,
+        /** The sampler's beat: its volume where every volume is, the picked sound's level and tune where a drum voice's are, another kit, its place in the room, the tempo and the swing. */
+        private val SAMPLER_1: List<K?> = listOf(mix(VmsMachine.SAMPLER, MixParam.LEVEL), K.Deck(SamplerEngine.Edit.LEVEL, SamplerEngine.Edit.UNIT, "vms_level"), K.Deck(SamplerEngine.Edit.TUNE, 4800, "vms_tune", 100), K.Kit,
             mix(VmsMachine.SAMPLER, MixParam.WHERE), mix(VmsMachine.SAMPLER, MixParam.WIDTH), TEMPO, SWING)
         /** What K2 to K6 are while a step of the sampler is held. */
         private val CLIP: List<K> = listOf(K.Clip(SamplerBeat.What.TIER, 1, 3, 10, "pad_v_loudness"), K.Clip(SamplerBeat.What.TUNE, -SamplePattern.TUNE_MOST, SamplePattern.TUNE_MOST, 5, "pad_v_pitch"),
@@ -893,6 +920,9 @@ class VmsSurfaceTarget(
         // (K7: a turn and a half of tape for the knob's whole way, so that from wherever the knob stands it reaches both ends
         // of the take; at half a take a turn it stopped in the middle, owner 2026-12-21)
         const val DECK_PLAY = 0; const val DECK_REVERSE = 1; const val DECK_MODE = 2; const val DECK_WHOLE = 3; const val DECK_START_HERE = 4; const val DECK_END_HERE = 5
+        /** K4 goes to the next kit when it has turned this many of its 127 units; and it is a step's hand still for this long after the step was let go. */
+        const val KIT_UNITS = 8
+        const val STEP_HAND_MS = 700L
         /** [VmsInstrument.padMode] of the sampler. */
         const val SAMPLER_MODE = 4
 

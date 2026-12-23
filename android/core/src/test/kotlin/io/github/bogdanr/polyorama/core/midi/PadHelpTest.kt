@@ -27,6 +27,40 @@ class PadHelpTest {
         override fun closesHelp(mode: Int, bank: Int, i: Int) = i == 4
     }
 
+    /** As VMS-1's tape machine: in mode 2 the second knob bank opens something, and an arrow leaves it. */
+    private class Tape(private val f: Fake = Fake(3)) : SurfaceTarget by f {
+        var open = false
+        val turned = ArrayList<Int>()
+        override fun pageChanged(mode: Int, page: Int) { open = mode == 2 && page == 1 }
+        override fun arrowLeaves(mode: Int) = open
+        override fun knob(mode: Int, page: Int, i: Int, delta: Double) { turned += page }
+    }
+
+    @Test
+    fun anArrowLeavesWhatTheSecondKnobBankOpened() {
+        val t = Tape(); val s = surface(t).watched()
+        fun arrow(n: Int) { s.cc(n, 127); now += 60; s.cc(n, 0); now += 1000 }
+        arrow(25); assertEquals(2, s.mode)
+        s.cc(38, 10); s.cc(38, 20); assertTrue(t.open)
+        for (n in listOf(25, 26)) {
+            arrow(n)
+            assertFalse(t.open); assertEquals(2, s.mode, "the way out is no step to another mode")
+            // KNOB BANK is still lit: its knobs are the first bank's now, and open nothing
+            t.turned.clear(); s.cc(38, 30); s.cc(38, 40); assertFalse(t.open); assertEquals(setOf(0), t.turned.toSet())
+            // the button pressed twice: opened again
+            s.cc(30, 5); s.cc(30, 9); assertFalse(t.open); s.cc(38, 50); assertTrue(t.open)
+        }
+        // both arrows are the help, and take the way out back
+        s.prev(true); now += 40; s.next(true); assertTrue(s.helpOpen); assertTrue(t.open); assertEquals(2, s.mode)
+        s.next(false); s.prev(false); s.closeHelp(); now += 1000
+        // out, then the help: still out; then a real step, and back
+        arrow(26); s.prev(true); now += 40; s.next(true); assertTrue(s.helpOpen); assertFalse(t.open); assertEquals(2, s.mode)
+        s.next(false); s.prev(false); s.closeHelp(); now += 1000
+        s.cc(38, 60); assertFalse(t.open)
+        arrow(26); assertEquals(0, s.mode)
+        assertEquals(1, s.knobBank, "another mode has the bank the button shows")
+    }
+
     private fun surface(t: SurfaceTarget) = Surface(profile) { now }.also { it.target = t }
     private val events = ArrayList<Surface.HelpEvent>()
     private fun Surface.watched() = also { it.onHelp = { e -> events += e } }

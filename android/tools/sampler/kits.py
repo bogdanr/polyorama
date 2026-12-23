@@ -101,12 +101,14 @@ def push(wall, kits):
         quiet = min(r["loud_dbfs"] for r in rows)
         target = max(quiet, -16.0)                      # every pad as loud as this, or as loud as it can be
         post("do=kit&name=" + kit)
+        post("do=lock&on=0&name=" + kit)             # (a locked one would be copied instead)
         for r in rows:
             k = r["pad"] - 1
             cell = (3 - k // 4) * 4 + k % 4              # a pad controller's pad 1 is bottom left
             post("do=put&pad=%d&name=%s" % (cell, urllib.parse.quote(r["label"])), open(os.path.join(d, "%02d.wav" % r["pad"]), "rb").read())
             level = min(1.0, 10 ** ((target - r["loud_dbfs"]) / 20))
             post("do=set&pad=%d&normalise=0&level=%.3f" % (cell, level))
+        post("do=lock&on=1&name=" + kit)             # it stays so: what is changed on a wall goes into a copy
         print("pushed", kit, "to", wall, "(pads evened to %.1f dBFS)" % target)
 
 

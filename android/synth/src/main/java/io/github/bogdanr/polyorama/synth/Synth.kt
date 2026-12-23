@@ -16,7 +16,7 @@ object Synth {
     data class Config(
         val output: Int = SynthNative.OUT_AAUDIO,
         val maxOscs: Int = 512,
-        val maxVoices: Int = 64,
+        val maxVoices: Int = 96,
         val reverb: Boolean = true,
         val chorus: Boolean = true,
         val echo: Boolean = true,

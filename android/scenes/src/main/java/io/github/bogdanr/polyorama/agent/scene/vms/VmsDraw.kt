@@ -88,10 +88,33 @@ class VmsDraw : SceneDraw {
         val ox = (w - fw * k) / 2
         val oy = (h - fh * k) / 2
         for (l in picture.labels) text.draw(l.text, ox + l.x * k, oy + (l.y + top) * k, Math.round(l.size * k), l.color, l.align, w, h)
-        return picture.labels.size
+        // (what counts is that something is on the wall: the sand has no words, and counted by them its wall was taken for an
+        // empty one and drawn five times a second, owner 2026-12-23: "super slow")
+        sand = role?.sand == true; pace.frame(sand)
+        return picture.labels.size + picture.drawn
+    }
+
+    private var sand = false
+    /** Everything moves at 30 frames a second; the sand, which is all movement, at 60 where the wall can. */
+    override val wantFps: Int get() = if (sand && pace.fast) FPS_SAND else FPS
+    private val pace = SandPace()
+
+    /** Falls back to 30 frames a second on a wall that does not keep 60: an even 30 is smoother than an uneven 45. */
+    private class SandPace {
+        var fast = true
+            private set
+        private var last = 0L; private var slow = 0f
+        fun frame(on: Boolean) {
+            val t = System.nanoTime(); val dt = (t - last) / 1e9f; last = t
+            if (!on || !fast || dt > 0.5f) { slow = 0f; return }
+            slow = (slow + (if (dt > 1 / 48f) dt else -2 * dt)).coerceAtLeast(0f)
+            if (slow > 1.5f) { fast = false; SceneHost.current.log("vms: the sand at 30 frames a second, this wall does not keep 60") }
+        }
     }
 
     companion object {
+        const val FPS = 30
+        const val FPS_SAND = 60
         /** Height of the rail on top and its text's baseline, in design px (the rest of its layout: [VmsPicture]'s RAIL_ constants). */
         const val RAIL = 118f
         /** The room a wall beside the front keeps on top for its own line (the machine in hand, the picture's name), and that line's baseline. */

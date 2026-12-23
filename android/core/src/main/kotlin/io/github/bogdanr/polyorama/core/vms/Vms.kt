@@ -205,6 +205,8 @@ object VmsOp {
     const val CLIP_DRAG = 52
     /** The pattern leaves the sampler's pad a out for now, or plays it again. */
     const val CLIP_MUTE = 53
+    /** A hand turns a kits along the sampler's shelf ([io.github.bogdanr.polyorama.core.sampler.KitShelf]; 0 = only looks); b = 1: past an end round to the other. */
+    const val KIT = 54
 }
 
 /** What the instrument is doing right now. */
@@ -255,6 +257,11 @@ class VmsInstrument(private val port: SynthPort) {
     val sampler = io.github.bogdanr.polyorama.core.sampler.SamplerEngine(port)
     /** The sampler's patterns. */
     val beat = SamplerBeat(port, clock, sampler)
+    /** Choosing another kit for the sampler. */
+    val shelf = io.github.bogdanr.polyorama.core.sampler.KitShelf(sampler, port)
+    private fun turnKit(atMs: Long) { beat.handOver(if (atMs < 0) port.nowMs() else atMs); sampler.turn(atMs) }
+    init { sampler.wanted = { songs?.let { s -> s.listing().mapNotNull { x -> s.text(x.place)?.let { KIT_IN_SONG.find(it)?.groupValues?.get(1) } }.toSet() } ?: emptySet() } }
+    init { beat.atBar = { at -> if (sampler.recPad < 0) shelf.bar(at, ::turnKit) } }
     /** Machine [m]'s eight patterns. */
     fun slotsOf(m: VmsMachine): VmsSlots = when (m) { VmsMachine.DRUMS -> drums; VmsMachine.BASS -> bass; VmsMachine.SAMPLER -> beat }
     private val rate = port.sampleRate.takeIf { it > 0 } ?: 48000
@@ -542,7 +549,7 @@ class VmsInstrument(private val port: SynthPort) {
     private fun remember(op: Int, a: Int, b: Int) {
         val key: Long = when (op) {
             VmsOp.SHOW, VmsOp.FOCUS, VmsOp.PLAY, VmsOp.UNDO, VmsOp.REDO, VmsOp.NOTE_OFF, VmsOp.NOTE_BACK, VmsOp.CLEAR_RELEASE,
-            VmsOp.HOLD, VmsOp.CLEAR_HOLD, VmsOp.MUTE, VmsOp.SLOT, VmsOp.MACHINE_MUTE, VmsOp.PAD, VmsOp.CLIP_MUTE, VmsOp.SAMPLE_REC, VmsOp.SAMPLE_EDIT -> return
+            VmsOp.HOLD, VmsOp.CLEAR_HOLD, VmsOp.MUTE, VmsOp.SLOT, VmsOp.MACHINE_MUTE, VmsOp.PAD, VmsOp.CLIP_MUTE, VmsOp.SAMPLE_REC, VmsOp.SAMPLE_EDIT, VmsOp.KIT -> return
             // (a song that goes back to how it was loaded is an edit when it does, on the bar line: [songSettle])
             VmsOp.SONG_LOAD, VmsOp.SONG_NEW, VmsOp.SONG_BACK, VmsOp.SONG_BIN -> return
             VmsOp.RECORD -> { if (a == 0) history.close(); return }
@@ -648,6 +655,7 @@ class VmsInstrument(private val port: SynthPort) {
                 clipTo(a, s); clipRow = a; clipAt = s
             }
             VmsOp.CLIP_MUTE -> if (a in 0 until SAMPLER_PADS) { padCell = a; beat.toggleMute(a) }
+            VmsOp.KIT -> shelf.browse(a, b and 1 != 0, heard())
             VmsOp.LINE_STEP -> doLineStep(a, b and 0x7F, b shr 8)
             VmsOp.LINE_PITCH -> doLinePitch(a, b > 0)
             VmsOp.CLEAR -> when (VmsMachine.values().getOrNull(a)) {
@@ -926,6 +934,9 @@ class VmsInstrument(private val port: SynthPort) {
     private var recOwn = false
     /** A pad (the cursor's) on the tape machine: [what] of [io.github.bogdanr.polyorama.core.sampler.SamplerEngine.Edit], moved by [delta]. */
     fun sampleEdit(what: Int, delta: Int = 0, pad: Int = padCell) { if (pad in 0 until SAMPLER_PADS) act(VmsOp.SAMPLE_EDIT, pad or (what shl 8), delta.coerceIn(-32767, 32767)) }
+
+    /** A hand turns [by] kits along the sampler's shelf; 0 only opens it. [round]: past the last comes the first. */
+    fun kit(by: Int, round: Boolean = false) = act(VmsOp.KIT, by.coerceIn(-100, 100), flag(round))
 
     /**
      * The tape machine is open (a pad controller opens it with its knobs' second bank). The cursor's pad is the one on it.
@@ -1305,7 +1316,7 @@ class VmsInstrument(private val port: SynthPort) {
         act(op, place or (if (empty) SONG_EMPTY_BIT else 0) or (id ushr 16 and 0xFF shl SONG_ID_SHIFT), id and 0xFFFF)
 
     /** Nothing waits for the bar line any more. */
-    private fun songUnqueue() { turning = null; drums.atBar = null; songQueued = -1 }
+    private fun songUnqueue() { turning = null; drums.atBar = null; songQueued = -1; if (!shelf.open) sampler.unready() }
 
     private fun doSongLoad(place: Int, id: Int) {
         val s = songs
@@ -1321,7 +1332,7 @@ class VmsInstrument(private val port: SynthPort) {
 
     /** [t] takes the instrument over: on the next bar line while the beat runs (the kit's pump says when), at once when it stands still. */
     private fun songQueue(t: Turn) {
-        if (clock.playing) { turning = t; drums.atBar = ::songBar; songQueued = t.place }
+        if (clock.playing) { turning = t; drums.atBar = ::songBar; songQueued = t.place; t.session.kit?.let { k -> if (heard() && k != sampler.kit && k in sampler.kits) sampler.prepare(k) } }
         else { songUnqueue(); songSettle(songTurn(t, -1, -1)) }
     }
 
@@ -1359,7 +1370,7 @@ class VmsInstrument(private val port: SynthPort) {
         val t = s.turn
         bass.unsnapshot(s.rest, s.atMs); bass.putPick(t.session.bassSlot, -1)
         beat.unsnapshot(s.rest); beat.putPick(t.session.samplerSlot, -1)
-        kitOf(t.session)
+        t.session.kit?.let { k -> if (heard() && sampler.store?.kits()?.contains(k) == true) shelf.song(k, s.atMs, ::turnKit) }
         if (!t.back) pushes.fill(0.0)
         unmix(s.rest, s.atMs)
         if (t.back) s.before?.let { history.edited(it) }
@@ -1642,6 +1653,7 @@ class VmsInstrument(private val port: SynthPort) {
         if (keyed != 0L && port.nowMs() >= keyed) { padKeyUntil = 0; sampler.off(padCell) }
         // (a wall that is not the one heard has no takes: what is on the machine comes with the state, [SamplerEngine.restoreDeck])
         if (heard()) { if (view.own == VmsMachine.SAMPLER) { sampler.deck(padCell); sampler.deckTick(deckOpen) } else if (sampler.deckPad >= 0) sampler.deck(-1) }
+        if (heard() && sampler.recPad < 0) shelf.tick(clock.playing, ::turnKit)
         val c = clearing
         if (c != NOTHING) {
             val t = uptime()
@@ -1704,7 +1716,7 @@ class VmsInstrument(private val port: SynthPort) {
                 val up = if (k == Key.UP) 1 else -1
                 when (f) {
                     // (past the page's top or foot is the kit before or the next one: the device that is heard has them)
-                    VmsFocus.Pads -> { val to = padCell - up * 4; if (to in 0 until SAMPLER_PADS) padCell = to else if (repeat == 0 && heard()) sampler.stepKit(-up) }
+                    VmsFocus.Pads -> { val to = padCell - up * 4; if (shelf.open) { if (repeat == 0) shelf.browse(-up, true, heard()) } else if (to in 0 until SAMPLER_PADS) padCell = to else if (repeat == 0) shelf.browse(-up, true, heard()) }
                     // the next creature that has a sound or a row
                     VmsFocus.Clips -> { var c = padCell - up; while (c in 0 until SAMPLER_PADS && !sampler.pads[c].full && beat.pattern.silent(c)) c -= up; if (c in 0 until SAMPLER_PADS) padCell = c }
                     VmsFocus.Transport, VmsFocus.Record, VmsFocus.Tempo, VmsFocus.Slot -> clock.tempo(clock.bpm + up * if (repeat > 6) 5 else 1)
@@ -1864,8 +1876,8 @@ class VmsInstrument(private val port: SynthPort) {
         // the sampler: the cursor's pad, and two pads' creatures with each state, in turn
         // (what is on the pads is told by one number, so a change of it is a change of the state; the creatures
         // themselves go only with a state that is sent, [spare] given, so the same state is the same bytes)
-        o.writeByte(padCell); o.writeInt(sampler.revision)
-        if (spare >= 0) { o.writeByte(SHAPES_A_STATE); repeat(SHAPES_A_STATE) { val k = Math.floorMod(shapeTurn++, SAMPLER_PADS); o.writeByte(k); sampler.saveShape(o, k) }; sampler.saveDeck(o) } else { o.writeByte(0); o.writeByte(0) }
+        o.writeByte(padCell); o.writeInt(sampler.revision); shelf.save(o)
+        if (spare >= 0) { o.writeByte(SHAPES_A_STATE); repeat(SHAPES_A_STATE) { val k = Math.floorMod(shapeTurn++, SAMPLER_PADS); o.writeByte(k); sampler.saveShape(o, k) }; sampler.saveDeck(o); shelf.saveNames(o) } else { o.writeByte(0); o.writeByte(0); o.writeShort(0); o.writeByte(0) }
         // The slots that do not play travel one at a time ([spare]), so a device that joins late, or missed a copy, has them all within a few states.
         if (spare in 0 until DrumEngine.SLOTS) { o.writeByte(spare + 1); o.write(drums.slots[spare].bytes()); bass.slots[spare].save(o); beat.slots[spare].save(o) } else o.writeByte(0)
     }
@@ -1906,9 +1918,9 @@ class VmsInstrument(private val port: SynthPort) {
         for (m in mutes.indices) mutes[m] = off and (1 shl m) != 0
         mixOut()
         padMode = (i.readUnsignedByte() - 1).coerceIn(-1, PAD_MAX); padPage = i.readUnsignedByte().coerceIn(0, PAD_MAX); padBank = i.readUnsignedByte().coerceIn(0, PAD_MAX)
-        padCell = i.readUnsignedByte().coerceIn(0, SAMPLER_PADS - 1); i.readInt()
+        padCell = i.readUnsignedByte().coerceIn(0, SAMPLER_PADS - 1); i.readInt(); shelf.restore(i)
         repeat(i.readUnsignedByte()) { sampler.restoreShape(i, i.readUnsignedByte()) }
-        sampler.restoreDeck(i)
+        sampler.restoreDeck(i); shelf.restoreNames(i)
         val spare = i.readUnsignedByte() - 1
         if (spare in 0 until DrumEngine.SLOTS) {
             val b = ByteArray(DrumPattern.BYTES); i.readFully(b)
@@ -1972,9 +1984,10 @@ class VmsInstrument(private val port: SynthPort) {
          * and each machine's place in the mix (VP6), the pad's mode and its knobs' and pads' banks (VP4), how hard a held
          * bass note is pressed (VP7), which song plays and which waits (VP3). 4: the sampler's picture, its cursor and a
          * pad's creature (plan sampler v1). 5: the sampler is a machine as the others: its patterns, its place in the mix,
-         * the sound on its tape machine.
+         * the sound on its tape machine. 6: the shelf of its kits.
          */
-        const val STATE_VERSION = 5
+        const val STATE_VERSION = 6
+        private val KIT_IN_SONG = Regex("\"kit\"\\s*:\\s*\"([^\"]+)\"")
         const val SAMPLER_PADS = io.github.bogdanr.polyorama.core.sampler.SamplerEngine.PADS
         /** How many pads' creatures travel with a state: all sixteen are across in eight. */
         private const val SHAPES_A_STATE = 2

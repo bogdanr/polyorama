@@ -62,7 +62,7 @@ class SheetsTest {
         assertEquals(s1 to s2, knobs("pad_v_songs", 0))
         // the sampler: the beat's knobs, and after KNOB BANK the tape machine's
         val (p1, p2) = knobs("pad_v_sampler", 0)
-        assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "", "", "", "vms_tempo", "vms_swing"), p1)
+        assertEquals(listOf("pad_v_volume", "vms_level", "vms_tune", "pad_v_kit", "", "", "vms_tempo", "vms_swing"), p1)
         assertEquals("", p2[0], "the volume stays where it is"); assertTrue(p2.drop(1).any { it.isNotEmpty() }, p2.toString())
     }
 

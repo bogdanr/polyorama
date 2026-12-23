@@ -166,7 +166,7 @@ object VmsHost : VmsFeed {
         BassPicture.HINT_PLAYING to R.string.vms_hint_record_playing, BassPicture.HINT_STOPPED to R.string.vms_hint_record_stopped,
             "Swing" to R.string.vms_swing, VmsPicture.HINT_SLOT_PLAYING to R.string.vms_hint_slot_playing,
             VmsPicture.HINT_SLOT_STOPPED to R.string.vms_hint_slot_stopped, VmsPicture.HINT_SLOT_EMPTY to R.string.vms_hint_slot_empty,
-        "Sampler" to R.string.scene_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape,
+        "Sampler" to R.string.scene_sampler, "Pads" to R.string.vms_pads, "Tape" to R.string.vms_tape, "My sounds" to R.string.vms_my_sounds,
         // pad layout plan VP3 and VP6: the Mix and the Songs
         "Mute" to R.string.vms_mute, "Master" to R.string.vms_master, "Sine" to R.string.vms_sine, "Hiss" to R.string.vms_hiss, "Pitch falls" to R.string.vms_pitch_falls,
         "Only the top" to R.string.vms_only_top, "A recording" to R.string.vms_recording,
@@ -212,7 +212,7 @@ object VmsHost : VmsFeed {
     /** The speakers the instrument is heard through ([speakerAngles]), as the Mix draws the room; null with fewer than two. */
     override fun room(): io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom? {
         val a = speakerAngles
-        if (a !== roomOf) { roomOf = a; roomNow = if (a.size >= 2) io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(a.map { it.toFloat() }) else null }
+        if (a !== roomOf) { roomOf = a; roomNow = if (a.size >= 2) io.github.bogdanr.polyorama.agent.scene.vms.VmsRoom(a.map { it.toFloat() }, subwoofer) else null }
         return roomNow
     }
 
@@ -363,6 +363,8 @@ object VmsHost : VmsFeed {
             VmsLink.Role.SEEKING -> null
         }
         val heard = heardUnit
+        // (before the angles: whoever draws the room makes it anew when those are another list)
+        subwoofer = heard != null && svc.roomAudio.setup(room)?.speakers?.any { it.on && it.ch.isLfe && it.feed?.unit == heard } == true
         speakerAngles = (if (heard == null) null else svc.roomAudio.setup(room)?.speakers?.filter { it.on && !it.ch.isLfe && it.feed?.unit == heard }?.map { it.az })
             ?.takeIf { it.size >= 2 } ?: emptyList()
         placeSound()
@@ -414,6 +416,8 @@ object VmsHost : VmsFeed {
      */
     @Volatile var speakerAngles: List<Double> = emptyList()
         private set
+    /** There is a subwoofer beside them. */
+    @Volatile private var subwoofer = false
 
     /** How many speakers a machine's sound can be placed between: 1 = none to choose from ([VmsSurfaceTarget]'s knobs). */
     fun speakers(): Int = if (running) speakerAngles.size.coerceAtLeast(1) else 1

@@ -128,9 +128,9 @@ class SamplerEngineTest {
         assertFalse(e.pads[0].full)
         e.put(5, beep, "beep"); assertTrue(e.settle())
         assertEquals(listOf("home", "drums-a"), s.kits())
-        assertEquals("home", e.stepKit(1)); assertTrue(e.settle())
+        e.prepare("home"); assertTrue(e.settle()); assertEquals("beep", e.pads[5].name, "it waits"); assertTrue(e.turn()); assertEquals("home", e.kit)
         assertEquals("kick", e.pads[0].name); assertFalse(e.pads[5].full)
-        assertEquals("drums-a", e.stepKit(-1)); assertTrue(e.settle())
+        e.prepare("drums-a"); assertTrue(e.settle()); assertTrue(e.turn()); assertEquals("drums-a", e.kit); assertTrue(e.settle())
         assertEquals("beep", e.pads[5].name)
         assertEquals(setOf(kick, beep), s.used())
         // what left the pads left the engine too

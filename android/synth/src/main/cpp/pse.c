@@ -260,7 +260,7 @@ pse_config pse_default_config(void) {
     memset(&c, 0, sizeof c);
     c.output = PSE_OUT_AAUDIO;
     c.max_oscs = 512;
-    c.max_voices = 64;
+    c.max_voices = 96;
     c.reverb = 1;
     c.chorus = 1;
     c.echo = 1;
@@ -655,7 +655,7 @@ int pse_start(const pse_config *cfg) {
     for (int b=0; b<4; ++b) atomic_store(&bus_written[b], 0);
     /* Four instrument buses (4..7), isolated from existing apps on 0..3. */
     c.max_buses = 12;
-    c.max_synths = 96;      /* AMY's own 64 are all spoken for; 80..95 are the sampler's pads */
+    c.max_synths = 112;     /* AMY's own 64 are all spoken for; 80..111 are the sampler's pads, two kits of sixteen */
     c.platform.multicore = 0;
     c.platform.multithread = 0;
     if (cfg->max_oscs > 0) c.max_oscs = (uint16_t)cfg->max_oscs;
