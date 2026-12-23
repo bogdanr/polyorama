@@ -34,6 +34,12 @@ interface World {
     val air: List<Swarm> get() = emptyList()
     /** Who lives here ([Stage]). */
     val cast: List<Role> get() = emptyList()
+    /** Who comes up to the room from far off now and then ([Guest]), on foot and through the air. */
+    val guests: List<Guest> get() = emptyList()
+    val flyers: List<Flyer> get() = emptyList()
+    val visitors: List<Visitor> get() = guests + flyers
+    /** Everyone who may be seen here: what a wall needs painted. */
+    val everyone: List<Role> get() = cast + guests.flatMap { g -> g.party.map { it.role } } + flyers.map { it.role } + (if (era == TimeMachine.Era.DINOSAURS) listOf(Prowler.role) else emptyList())
     /** The height of the ground a walker of [lane] stands on at world x (heights). */
     fun ground(lane: Lane, s: Slice, x: Double): Double = 0.0
 

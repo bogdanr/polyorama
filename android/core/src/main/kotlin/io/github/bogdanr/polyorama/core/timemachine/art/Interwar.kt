@@ -60,6 +60,22 @@ object Interwar : World {
      * chimneys, the fair's wheel turning, trams on the far bank, now and then a biplane; in the park
      * the gas lamps, people out for the evening and a horse cab trotting round.
      */
+    /** A cab draws up by the box, close enough to hear the horse; and a daring pilot loops over the roofs. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Cab, 0.86, color = WARM)), at = 21.0, every = 160.0, cry = Cry.CAB, aside = -0.42, about = "cab", strides = 0.80, far = 4.0, farY = 0.10, come = 14.0, along = 3.0, hold = 10.0, on = 10.0, go = 13.0,
+            haze = 0xFF0A1020.toInt(), act = { Ease.pulse(it, 1.0, 2.0, 5.5, 6.5) }),
+    )
+    override val flyers = listOf(
+        Flyer(Biplane, 0.23, at = 96.0, every = 160.0, lenS = 30.0, cry = Cry.PLANE, about = "plane", tellS = 19.0, standAt = 12.0, haze = 0xFF0A1020.toInt(), clear = 0.0, lane = Lane.NEAR,
+            path = { u ->
+                // in from far off, a loop right ahead, and away
+                val v = 0.46; val r = 0.19; val turn = 2 * kotlin.math.PI * r / v; val at = 12.0
+                val n = Ease.smooth(0.0, 10.0, u) * (1 - Ease.smooth(19.0, 30.0, u)); val g = 0.20 + 0.80 * n
+                val a = ((u - at) / turn).coerceIn(0.0, 1.0) * 2 * kotlin.math.PI
+                val straight = if (u < at) u - at else maxOf(0.0, u - at - turn)
+                Triple(straight * v * (0.45 + 0.55 * g) + r * kotlin.math.sin(a), 0.42 + 0.30 * (1 - n) + r * (1 - kotlin.math.cos(a)), g) },
+            beat = { it }),
+    )
     override val cast: List<Role> =
         HOUSES.mapIndexed { i, (at, style) -> prop(Panes("panes-1930-$i", Bucharest.front(style), 300L + i, LIGHT, 0xFFFFE0A8.toInt(), 0.3, dark = 0.12), at, Bucharest.front(style).h, ROW - 0.003) } +
         HOUSES.mapNotNull { (at, style) -> Bucharest.chimney(style)?.let { (cx, cy) -> prop(TownSmoke, at, 0.16, ROW + cy, shift = cx) } } +

@@ -11,11 +11,13 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.opengl.EGL14
+import android.opengl.GLES30
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.mood.MoodEngine
 import io.github.bogdanr.polyorama.core.scene.Scenes
+import io.github.bogdanr.polyorama.core.timemachine.Prowl
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
 import io.github.bogdanr.polyorama.core.timemachine.LabTour
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachineFacts
@@ -302,8 +304,12 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         val toA = if (to.ready) f.toWorld * to.shown else 0.0
         // The laboratory's machines: winding up before a launch from it; on its tour once the machine has arrived in it.
         val cue = f.sinceArrival - LabTour.FIRST_S
-        if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake, f.charge, -1.0); drawn++ }
-        else if (toA > 0.003) { world(to, s, tS, toA.toFloat(), bright, f.settle, f.shake, 0.0, cue); drawn++ }
+        // who is by the room stays while the machine winds up: the world left goes on as it was
+        if (f.sinceArrival > 0) { stay = trip; stayDid = TimeMachine.did(s.pace) }
+        val left = stay?.takeIf { it.to == trip.from && it != trip }
+        fun prowl(of: TimeMachine.Trip, did: TimeMachine.Did?) = Prowl.at(of, s.seed, did, tS - (of.startMs - s.t0Ms) / 1000.0)
+        if (fromA > 0.003) { world(from!!, s, tS, fromA.toFloat() , bright, 1.0, f.shake, f.charge, -1.0, left?.let { tS - (it.startMs - s.t0Ms) / 1000.0 - it.arriveS } ?: -1.0, left?.let { prowl(it, stayDid) }); drawn++ }
+        else if (toA > 0.003) { world(to, s, tS, toA.toFloat(), bright, f.settle, f.shake, 0.0, cue, f.sinceArrival, prowl(trip, TimeMachine.did(s.pace))); drawn++ }
         if (f.tunnel > 0.003) {
             if (drawn > 0) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE) }
             tunnel(s, tS, f, trip, bright, w, h)
@@ -315,6 +321,10 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         drawn += fact(s, f, trip, w, h)
         return drawn
     }
+
+    /** The trip that brought the machine where it stands, and what the room did on it. */
+    private var stay: TimeMachine.Trip? = null
+    private var stayDid: TimeMachine.Did? = null
 
     // ---- the worlds -------------------------------------------------------------------------------
 
@@ -335,8 +345,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         set.slice = Slice(x0, wide, total, 16, 16, 7L + era * 1000L)
         // The puppets' parts, each at the biggest size any of its roles shows it at on this wall.
         val sizes = LinkedHashMap<io.github.bogdanr.polyorama.core.timemachine.art.Puppet, Double>()
-        for (r in wd.cast) sizes[r.puppet] = maxOf(sizes[r.puppet] ?: 0.0, r.size * h / r.puppet.height)
-        val sheet = if (sizes.isEmpty()) null else Sheet.fit(sizes.map { it.key to it.value.coerceAtMost(260.0) })
+        for (r in wd.everyone) sizes[r.puppet] = maxOf(sizes[r.puppet] ?: 0.0, r.size * h / r.puppet.height)
+        val sheet = if (sizes.isEmpty()) null else if (wd.visitors.isEmpty()) Sheet.fit(sizes.map { it.key to it.value.coerceAtMost(260.0) }) else Sheet.close(sizes.map { it.key to it.value })
         set.sheet = sheet
         // Files of older builds are of no use any more.
         if (!cleaned) {
@@ -481,7 +491,10 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
         private var prog = 0
         private var vao = 0
         private var vbo = 0
-        private val buf = ByteBuffer.allocateDirect(MAX * 6 * STRIDE * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        // written as a plain array and handed over at once: a direct buffer's put, one float at a time, was a third of the frame on the walls' processors
+        private val data = FloatArray(MAX * 4 * STRIDE)
+        private var at = 0
+        private val buf = ByteBuffer.allocateDirect(MAX * 4 * STRIDE * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         private val pose = io.github.bogdanr.polyorama.core.timemachine.art.Puppet.Pose()
         private var n = 0
         private var sheet: Sheet? = null
@@ -491,21 +504,27 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
 
         fun created(program: (String, String) -> Int) {
             prog = program(PVS, PFS)
-            val ids = IntArray(2)
-            glGenVertexArrays(1, ids, 0); glGenBuffers(1, ids, 1)
+            val ids = IntArray(3)
+            glGenVertexArrays(1, ids, 0); glGenBuffers(2, ids, 1)
             vao = ids[0]; vbo = ids[1]
             glBindVertexArray(vao)
             glBindBuffer(GL_ARRAY_BUFFER, vbo)
-            glBufferData(GL_ARRAY_BUFFER, MAX * 6 * STRIDE * 4, null, GL_STREAM_DRAW)
+            glBufferData(GL_ARRAY_BUFFER, MAX * 4 * STRIDE * 4, null, GL_STREAM_DRAW)
             glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, false, STRIDE * 4, 0)
             glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, false, STRIDE * 4, 16)
             glEnableVertexAttribArray(2); glVertexAttribPointer(2, 4, GL_FLOAT, false, STRIDE * 4, 32)
+            // two triangles a quad, the same for all
+            val idx = ByteBuffer.allocateDirect(MAX * 6 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+            for (q in 0 until MAX) for (c in intArrayOf(0, 1, 2, 1, 3, 2)) idx.put((q * 4 + c).toShort())
+            idx.flip()
+            glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ids[2])
+            glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, MAX * 6 * 2, idx, GLES30.GL_STATIC_DRAW)
             glBindVertexArray(0)
         }
 
         fun begin(sheet: Sheet, s: SceneSnap, w: Int, h: Int, horizon: Double) {
             this.sheet = sheet; snap = s; tw = w; th = h; this.horizon = horizon
-            buf.clear(); n = 0
+            buf.clear(); n = 0; at = 0
         }
 
         /** One creature, seen through the view ([pan] wall widths, [zoom]) of its lane; [k] = the world's strength. */
@@ -520,17 +539,21 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
             var x = a.x
             val mid = cx * hpw
             x += totalH * Math.round((mid - x) / totalH)
-            val scale = a.role.size / a.role.puppet.height
-            if (abs(x - mid) > s.span * hpw / 2 * zoom + a.role.size * 4 + 0.3) return
-            val dir = a.role.dir
+            val scale = a.size / a.role.puppet.height
+            if (abs(x - mid) > s.span * hpw / 2 * zoom + a.size * 4 + 0.3) return
+            val dir = a.dir
             a.pose(pose)
+            if (a.tilt != 0.0) pose.turn(a.tilt)
             // the light on its own colours, and the air in front of it (the sheet is premultiplied)
-            val c = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount.toFloat()
+            val c = a.role.color; val hz = a.haze; val ha = a.air.toFloat()
             val al = a.alpha.toFloat()
             val r = Color.red(c) / 255f * (1 - ha) * k * al; val hr = Color.red(hz) / 255f * ha * k * al
             val g = Color.green(c) / 255f * (1 - ha) * k * al; val hg = Color.green(hz) / 255f * ha * k * al
             val b = Color.blue(c) / 255f * (1 - ha) * k * al; val hb = Color.blue(hz) / 255f * ha * k * al
             val sw = sheet!!.width.toFloat(); val sh = sheet!!.height.toFloat()
+            // where its feet are, in clip space
+            val ox = (((cx + (x / hpw - pan - cx) * zoom) - s.x0) / s.span * 2 - 1).toFloat()
+            val oy = ((horizon + (a.y - horizon) * zoom) * 2 - 1).toFloat()
             for (i in 0 until pose.n) {
                 if (n >= MAX) return
                 val cell = cells[pose.part[i]]
@@ -540,28 +563,33 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
                 val pk = pose.k[i]
                 if (pk <= 0.004f) continue
                 val cover = if (a.role.puppet.parts[pose.part[i]].light) 0f else al * pk
-                fun put(px: Float, py: Float) {
-                    val u = (px - cell.ox) / cell.scale
-                    val v = (cell.oy - py) / cell.scale
-                    val wx = x + dir * (m[o] * u + m[o + 2] * v + m[o + 4]) * scale       // heights along the room
-                    val wy = a.y + (m[o + 1] * u + m[o + 3] * v + m[o + 5]) * scale
-                    val xs = cx + (wx / hpw - pan - cx) * zoom                                // on the wall, through the view
-                    val ys = horizon + (wy - horizon) * zoom
-                    buf.put(((xs - s.x0) / s.span * 2 - 1).toFloat()).put((ys * 2 - 1).toFloat())
-                    buf.put((cell.x + px) / sw).put((cell.y + py) / sh)
-                    buf.put(r * pk).put(g * pk).put(b * pk).put(cover)
-                    buf.put(hr * pk).put(hg * pk).put(hb * pk).put(0f)
+                // the part's cell seen on the wall: its corner and its two edges, in clip space
+                val iu = 1 / cell.scale; val kx = (2 * zoom / hpw / s.span * scale * dir).toFloat(); val ky = (2 * zoom * scale).toFloat()
+                val m0 = m[o]; val m1 = m[o + 1]; val m2 = m[o + 2]; val m3 = m[o + 3]
+                val u0 = -cell.ox * iu; val v0 = cell.oy * iu
+                val bx = ox + kx * (m0 * u0 + m2 * v0 + m[o + 4]); val by = oy + ky * (m1 * u0 + m3 * v0 + m[o + 5])
+                val ux = kx * m0 * cell.w * iu; val uy = ky * m1 * cell.w * iu
+                val wx = -kx * m2 * cell.h * iu; val wy = -ky * m3 * cell.h * iu
+                // not in this picture
+                if (bx + minOf(0f, ux) + minOf(0f, wx) > 1f || bx + maxOf(0f, ux) + maxOf(0f, wx) < -1f || by + minOf(0f, uy) + minOf(0f, wy) > 1f || by + maxOf(0f, uy) + maxOf(0f, wy) < -1f) continue
+                val tx = cell.x / sw; val ty = cell.y / sh; val tw = cell.w / sw; val th = cell.h / sh
+                val d = data; var q = at
+                for (c in 0 until 4) {
+                    val cu = c and 1; val cv = c shr 1
+                    d[q] = bx + cu * ux + cv * wx; d[q + 1] = by + cu * uy + cv * wy
+                    d[q + 2] = tx + cu * tw; d[q + 3] = ty + cv * th
+                    d[q + 4] = r * pk; d[q + 5] = g * pk; d[q + 6] = b * pk; d[q + 7] = cover
+                    d[q + 8] = hr * pk; d[q + 9] = hg * pk; d[q + 10] = hb * pk; d[q + 11] = 0f
+                    q += STRIDE
                 }
-                val cw = cell.w.toFloat(); val ch = cell.h.toFloat()
-                put(0f, 0f); put(cw, 0f); put(0f, ch)
-                put(cw, 0f); put(cw, ch); put(0f, ch)
+                at = q
                 n++
             }
         }
 
         fun draw(tex: Int) {
             if (n == 0 || prog == 0) return
-            buf.flip()
+            buf.put(data, 0, at); buf.flip()
             glUseProgram(prog)
             glActiveTexture(GL_TEXTURE1)
             glBindTexture(GL_TEXTURE_2D, tex)
@@ -570,8 +598,8 @@ class TimeMachineDraw(private val ctx: Context) : SceneDraw {
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
             glBindVertexArray(vao)
             glBindBuffer(GL_ARRAY_BUFFER, vbo)
-            glBufferSubData(GL_ARRAY_BUFFER, 0, n * 6 * STRIDE * 4, buf)
-            glDrawArrays(GL_TRIANGLES, 0, n * 6)
+            glBufferSubData(GL_ARRAY_BUFFER, 0, n * 4 * STRIDE * 4, buf)
+            GLES30.glDrawElements(GL_TRIANGLES, n * 6, GLES30.GL_UNSIGNED_SHORT, 0)
             glBindVertexArray(0)
             glActiveTexture(GL_TEXTURE0)
         }
@@ -744,7 +772,7 @@ void main() {
 
     private fun yaw(s: SceneSnap): Double = cabin(s).yaw
 
-    private fun world(set: LayerSet, s: SceneSnap, tS: Double, alpha: Float, bright: Float, settle: Double, shake: Double, charge: Double, cue: Double) {
+    private fun world(set: LayerSet, s: SceneSnap, tS: Double, alpha: Float, bright: Float, settle: Double, shake: Double, charge: Double, cue: Double, visit: Double, prowl: Pair<Prowl, Double>?) {
         val wd = set.world
         val sky = wd.sky
         // The view: a slow sway of the whole room, the machine's last drift as it comes to rest
@@ -779,11 +807,11 @@ void main() {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         // who is about: behind the grove first
-        val actors = if (set.sheetTex != 0 && set.slice != null) Stage.actors(wd, s.seed, tS, set.slice!!, charge, cue) else emptyList()
+        val actors = if (set.sheetTex != 0 && set.slice != null) Stage.actors(wd, s.seed, tS, set.slice!!, charge, cue, visit, hero(s) / s.total * set.slice!!.totalH, prowl) else emptyList()
         val k = alpha * bright
         if (actors.isNotEmpty()) {
             puppets.begin(set.sheet!!, s, Gl.targetW, Gl.targetH, sky.horizon)
-            for (a in actors) if (a.role.lane != Lane.NEAR) puppets.add(a, pan(PLATE_DEPTH), zoom(PLATE_DEPTH), k)
+            for (a in actors) if (a.lane != Lane.NEAR) { val d = if (a.depth >= 0) a.depth else PLATE_DEPTH; puppets.add(a, pan(d), zoom(d), k) }
             puppets.draw(set.sheetTex)
             glBindVertexArray(vao)
         }
@@ -800,10 +828,10 @@ void main() {
         glUniform1i(loc(p, "u_tex"), 1)
         for (i in FAR until wd.layers.size) {
             val l = wd.layers[i]
-            if (i == wd.layers.size - 1 && actors.any { it.role.lane == Lane.NEAR }) {
+            if (i == wd.layers.size - 1 && actors.any { it.lane == Lane.NEAR }) {
                 val d = (wd.layers[i - 1].depth + l.depth) / 2
                 puppets.begin(set.sheet!!, s, Gl.targetW, Gl.targetH, sky.horizon)
-                for (a in actors) if (a.role.lane == Lane.NEAR) puppets.add(a, pan(d), zoom(d), k)
+                for (a in actors) if (a.lane == Lane.NEAR) { val e = if (a.depth >= 0) a.depth else d; puppets.add(a, pan(e), zoom(e), k) }
                 puppets.draw(set.sheetTex)
                 glBindVertexArray(vao)
                 glUseProgram(p)

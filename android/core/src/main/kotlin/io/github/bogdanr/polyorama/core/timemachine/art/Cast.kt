@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.core.timemachine.art
 
 import io.github.bogdanr.polyorama.core.scene.Events
+import io.github.bogdanr.polyorama.core.timemachine.Prowl
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -62,7 +63,15 @@ class Role(
 enum class Lane { SKY, SHORE, NEAR }
 
 /** A creature at one moment: its feet (or middle, for a flyer) in the world (heights), its pose, how much of it is there. */
-class Actor(val role: Role, val x: Double, val y: Double, val phase: Double, val t: Double, val mood: Double, val alpha: Double, val how: Halt? = null) {
+class Actor(
+    val role: Role, val x: Double, val y: Double, val phase: Double, val t: Double, val mood: Double, val alpha: Double, val how: Halt? = null,
+    // one that comes and goes ([Guest]) is not always of its role's size, in its lane or its air
+    val size: Double = role.size, val dir: Double = role.dir, val air: Double = role.hazeAmount, val haze: Int = role.haze, val lane: Lane = role.lane,
+    /** How deep in the picture it is (a [Layer]'s depth): negative = its lane's. */
+    val depth: Double = -1.0,
+    /** Turned about its middle (radians, nose up): a flyer climbing, or upside down in its loop. */
+    val tilt: Double = 0.0,
+) {
     /** Fills [out] with its parts as they are now. */
     fun pose(out: Puppet.Pose) {
         out.stand = how?.stand ?: 0.0; out.push = how?.push ?: 0.0; out.since = how?.since ?: -1.0; out.ready = how?.ready ?: 0.0
@@ -71,7 +80,19 @@ class Actor(val role: Role, val x: Double, val y: Double, val phase: Double, val
 }
 
 object Stage {
-    private fun wrap(a: Double, b: Double) = a - b * Math.floor(a / b)
+    internal fun wrap(a: Double, b: Double) = a - b * Math.floor(a / b)
+
+    /**
+     * Someone walking up from far off ([size] = of its role's size): behind the trees while its feet are higher than
+     * [before], in front of them below. There it is drawn in both lanes for a moment, so no trunk pops off it.
+     */
+    internal fun passing(out: MutableList<Actor>, r: Role, x: Double, y: Double, phase: Double, t: Double, mood: Double, alpha: Double, how: Halt, size: Double, dir: Double, air: Double, haze: Int, before: Double) {
+        val front = Ease.smooth(before + 0.012, before - 0.012, y)
+        val depth = 0.12 + 0.70 * size
+        fun one(l: Lane, k: Double) { if (k > 0.004) out += Actor(r, x, y, phase, t, mood, alpha * k, how, r.size * size, dir, air, haze, l, depth) }
+        if (front < 0.996) one(Lane.SHORE, 1.0)
+        one(Lane.NEAR, front)
+    }
 
     /** How many strides a second [r]'s walker takes at its speed (0 for what does not walk). */
     fun cadence(r: Role): Double = if (r.puppet.stride <= 0) 0.0 else abs(r.speed) / (r.puppet.stride * r.size / r.puppet.height)
@@ -108,9 +129,24 @@ object Stage {
     /**
      * Everyone of [world]'s cast who is somewhere in the room at show second [t]. x is given
      * within one turn of the room (0..totalH); the caller draws a creature near each of its walls.
+     * [visit] = seconds since the machine arrived here (negative: no guests), [ahead] = where the way ahead is along
+     * the room (heights), [prowl] = what goes round the box and how far into it.
      */
-    fun actors(world: World, seed: Long, t: Double, s: Slice, charge: Double = 0.0, cue: Double = -1.0): List<Actor> {
+    fun actors(world: World, seed: Long, t: Double, s: Slice, charge: Double = 0.0, cue: Double = -1.0, visit: Double = -1.0, ahead: Double = s.totalH / 2, prowl: Pair<Prowl, Double>? = null): List<Actor> {
         val out = ArrayList<Actor>()
+        cast(out, world, seed, t, s, charge, cue)
+        val come = ArrayList<Actor>()
+        if (visit > 0) {
+            for (g in world.guests) g.actors(come, seed, visit, s, ahead)
+            for (f in world.flyers) f.actors(come, seed, visit, s, ahead)
+        }
+        prowl?.let { (p, at) -> Prowler.actors(come, p, at, s, ahead) }
+        // a guest is behind those whose feet are lower in the picture, and before the rest
+        for (a in come) out.add(out.indexOfLast { it.lane == a.lane && it.y >= a.y } + 1, a)
+        return out
+    }
+
+    private fun cast(out: MutableList<Actor>, world: World, seed: Long, t: Double, s: Slice, charge: Double, cue: Double) {
         for ((i, r) in world.cast.withIndex()) {
             val scale = r.size / r.puppet.height
             val walks = r.puppet.stride > 0
@@ -155,7 +191,6 @@ object Stage {
                 else out += Actor(r, x, r.y + r.sway * 0.05 * sin(u * 0.35), u * 0.5, t, 1.0, alpha)
             }
         }
-        return out
     }
 }
 
@@ -208,6 +243,19 @@ class Sheet(puppets: List<Pair<Puppet, Double>>, val width: Int = 1024) {
     }
 
     companion object {
+        /**
+         * The sheet of a world some of whose puppets come close (px per unit each would like): up to 16 MB of it, the
+         * biggest made less sharp first, so the small ones never pay for a guest as big as the wall.
+         */
+        fun close(puppets: List<Pair<Puppet, Double>>): Sheet {
+            var cap = puppets.maxOf { it.second }
+            while (cap > 120) {
+                val s = Sheet(puppets.map { it.first to minOf(it.second, cap) }, 2048)
+                if (s.height <= 2048 && s.fits) return s
+                cap *= 0.94
+            }
+            return fit(puppets)
+        }
         const val PAD = 3
         /** The tallest sheet a wall's GPU takes as one texture (and the widest). */
         const val MAX = 4096

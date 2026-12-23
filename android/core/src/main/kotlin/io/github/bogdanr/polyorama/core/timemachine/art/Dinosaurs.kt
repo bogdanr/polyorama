@@ -84,8 +84,14 @@ object Dinosaurs : World {
         Role(Pterosaur, Lane.SKY, 0.060, -0.048, start = 0.07, y = 0.69, color = SUNLIT, haze = HAZE, hazeAmount = 0.30),
         Role(Pterosaur, Lane.SKY, 0.110, 0.062, start = 0.60, y = 0.66, color = SUNLIT, haze = HAZE, hazeAmount = 0.12),
         Role(Pterosaur, Lane.SKY, 0.040, 0.030, start = 0.85, y = 0.86, color = SUNLIT, haze = HAZE, hazeAmount = 0.40),
-        Role(Triceratops, Lane.NEAR, 0.30, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
-        Role(Triceratops, Lane.NEAR, 0.20, -0.10, color = SUNLIT, every = 70.0, reach = 6.0),
+    )
+
+    /** Between two rounds of the prowler (a round is [io.github.bogdanr.polyorama.core.timemachine.Prowl.EVERY_S]): a mother Triceratops with two young; a long-neck so tall that its head has to come down to look. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Triceratops, 0.62, color = SUNLIT), Guest.Member(Triceratops, 0.36, gap = 1.06, color = SUNLIT, late = 0.9), Guest.Member(Triceratops, 0.30, gap = 1.72, color = SUNLIT, late = 1.7)),
+            at = 98.0, every = 260.0, cry = Cry.TRICERATOPS, aside = -0.20, strides = 0.42, far = 5.0, farY = 0.226, come = 17.0, along = 8.0, hold = 9.0, on = 9.0, haze = 0xFF060A16.toInt(), act = { Ease.pulse(it, 1.6, 2.6, 5.4, 6.6) }),
+        Guest(listOf(Guest.Member(Sauropod, 1.62, color = SUNLIT)),
+            at = 176.0, every = 260.0, cry = Cry.SAUROPOD, aside = -1.15, strides = 0.30, far = 7.0, farY = 0.226, nearY = -0.02, come = 24.0, along = 2.0, hold = 20.0, on = 9.0, go = 20.0, haze = 0xFF060A16.toInt(), act = { 1.95 * Ease.pulse(it, 1.5, 6.5, 14.0, 18.5) }),
     )
 
     override fun ground(lane: Lane, s: Slice, x: Double): Double = when (lane) {

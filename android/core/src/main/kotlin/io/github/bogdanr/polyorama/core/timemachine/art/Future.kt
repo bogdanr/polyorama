@@ -87,6 +87,11 @@ object Future : World {
      * elevator's cars, the forest's light in the biome, the spire's beacon, the maglev, skiffs on
      * two lanes, lantern boats on the bay; on the promenade its garden lanterns and the people.
      */
+    /** The promenade's gardener, a robot on one ball: it sees the children, smiles, waves, and goes back to its flowers. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Gardener, 0.80)), at = 21.0, every = 150.0, cry = Cry.ROBOT, about = "robot", strides = 0.26, far = 4.0, farY = 0.10, come = 15.0, along = 2.5, hold = 13.0, on = 9.0, go = 14.0,
+            haze = 0xFF081420.toInt(), act = { Ease.pulse(it, 0.6, 2.2, 8.8, 10.4) }),
+    )
     override val cast: List<Role> =
         listOf(
             still(FarLaunch, PORT, 0.60, FAR_Y + 0.012, clock = true),

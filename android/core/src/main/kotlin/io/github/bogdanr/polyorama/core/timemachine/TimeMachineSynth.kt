@@ -1,7 +1,10 @@
 package io.github.bogdanr.polyorama.core.timemachine
 
 import io.github.bogdanr.polyorama.core.scene.Events
+import io.github.bogdanr.polyorama.core.scene.Rnd
+import io.github.bogdanr.polyorama.core.timemachine.art.Cry
 import io.github.bogdanr.polyorama.core.timemachine.art.StoneAge
+import io.github.bogdanr.polyorama.core.timemachine.art.Visitor
 import io.github.bogdanr.polyorama.core.timemachine.art.World
 import kotlin.math.PI
 import kotlin.math.abs
@@ -180,14 +183,16 @@ class TimeMachineSynth(val rate: Int = RATE) {
     ) : Voice(gain) {
         private val f = Svf()
         private val n = (lenS * inner).toInt().coerceAtLeast(1)
-        private var fc = coef(hz0); private var fcStep = 0.0
+        // damped this hard the filter turns unstable sooner than [coef] allows: a snap of the fire was a full-scale shriek at 12 kHz (heard by nobody but measured, 2026-12-23)
+        private val top = 0.85 * (sqrt(q * q + 4) - q)
+        private var fc = minOf(coef(hz0), top); private var fcStep = 0.0
         private val t1 = Osc(maxOf(toneHz0, 1.0)); private val t2 = Osc(maxOf(toneHz0 * 0.5, 1.0))
         override val done get() = age >= n
         override fun next(): Double {
             val u = age.toDouble() / n
             if (age and 63 == 0) {
                 val u1 = minOf(1.0, (age + 64).toDouble() / n)
-                fcStep = (coef(hz0 * (hz1 / hz0).pow(u1)) - fc) / 64
+                fcStep = (minOf(coef(hz0 * (hz1 / hz0).pow(u1)), top) - fc) / 64
                 if (toneHz0 > 0) { val hz = toneHz0 * (toneHz1 / toneHz0).pow(u); t1.tune(hz); t2.tune(hz * 0.5) }
             }
             age++
@@ -277,6 +282,8 @@ class TimeMachineSynth(val rate: Int = RATE) {
         init {
             var lp = 0.0
             for (k in buf.indices) { lp += (noise() - lp) * bright; buf[k] = lp }
+            // a string rings about its rest: what was left of the noise's mean pushed the loudspeaker's cone out and let it back, a thump under every tune
+            val mean = buf.average(); for (k in buf.indices) buf[k] -= mean
         }
         override val done get() = age > n
         override fun next(): Double {
@@ -481,6 +488,10 @@ class TimeMachineSynth(val rate: Int = RATE) {
         val world = worlds.getOrPut(era) { World.of(TimeMachine.ERAS[era]) }
         if (steady && playing && here > 0.5) worldEvents(TimeMachine.ERAS[era], world, seed, tS, t1S, wallX, total, near)
 
+        // ---- those who come up to the room
+        if (steady && playing && f1.sinceArrival > 0 && f0.fromWorld <= f0.toWorld) for (v in world.visitors)
+            visitor(v, seed, f1.sinceArrival - (sec1 - sec), f1.sinceArrival, wallX - wallAz / 360 * total, total, near)
+
         // ---- the prowler
         val a0 = sec - trip.arriveS; val a1 = sec1 - trip.arriveS
         var prowling: Prowl? = null
@@ -528,7 +539,7 @@ class TimeMachineSynth(val rate: Int = RATE) {
             val k = i.toDouble() / m
             gain += (want - gain) * 0.0008
             // the machine standing: a low hum that never quite keeps still (it fades as the world comes)
-            var x = 0.016 * (1 - 0.6 * w) * (hum[0].next() + 0.5 * hum[1].next() + 0.25 * hum[2].next()) * (1 + 0.3 * humSlow.next())
+            var x = 0.016 * (1 - w) * (hum[0].next() + 0.5 * hum[1].next() + 0.25 * hum[2].next()) * (1 + 0.3 * humSlow.next())
             var send = 0.0
 
             val ch = charge0 + (charge1 - charge0) * k
@@ -722,16 +733,15 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 }
                 TimeMachine.Era.INTERWAR -> {
                     room = 0.74; damp = 0.4
-                    // the town of 1930 far off, quieter than ours, and crickets in the grass
-                    windC = coef(160.0); windQ = 1.0; windG = 0.024
+                    // no engines yet: the leaves along the boulevard, and crickets in the grass
+                    windC = coef(1500.0 + 500 * gust); windQ = 1.4; windG = 0.014 * gust
                     crickG = 0.030 * smooth(sin(tw * 0.07) + 0.6, 0.0, 1.0)
                 }
                 TimeMachine.Era.HOME -> {
                     room = 0.76; damp = 0.35
                     // a big city at night: the hum of its traffic, a cricket now and then
-                    windC = coef(130.0 + 30 * gust); windQ = 0.9; windG = 0.040
+                    windC = coef(210.0 + 50 * gust); windQ = 1.0; windG = 0.024
                     wind2C = coef(600.0); wind2G = 0.008
-                    crickG = 0.014 * smooth(sin(tw * 0.07) + 0.3, 0.0, 1.0)
                 }
                 TimeMachine.Era.LAB -> {
                     room = 0.70; damp = 0.5; wetBed = 0.2
@@ -777,6 +787,127 @@ class TimeMachineSynth(val rate: Int = RATE) {
                 }
             }
             return s * w
+        }
+    }
+
+    /** Everything [v] is heard doing between [a0] and [a1] seconds after the arrival; [ahead] and [total] in walls. */
+    private fun visitor(v: Visitor, seed: Long, a0: Double, a1: Double, ahead: Double, total: Double, near: (Double) -> Double) {
+        val (k, u1) = v.round(a1) ?: return
+        val u0 = u1 - (a1 - a0)
+        val r = Rnd.unit(seed, 984L, k)
+        /** How loud it is on this wall [u] seconds into its visit: where it is, and how far off. */
+        fun at(u: Double): Double = near(ahead + v.place(seed, k) * total + v.dir(seed, k) * v.along(u) * 9 / 16) * v.near(u).pow(1.3)
+        val g = at(u1)
+        /** Once, [s] seconds after it has come to a stand. */
+        fun once(s: Double, fn: () -> Unit) { val w = v.standAt + s; if (u0 < w && u1 >= w && g > 0.04) fn() }
+        /** At each of [n] parts of its stride. */
+        fun tread(n: Int, fn: (Int) -> Unit) {
+            val q0 = floor(v.strides(maxOf(u0, 0.0)) * n + 1e-4); val q1 = floor(v.strides(u1) * n + 1e-4)
+            if (q1 > q0 && g > 0.04) fn(q1.toInt())
+        }
+        fun clop(g: Double, wait: Double, hz: Double) = add(Breath(0.24 * g, 0.055, hz, hz * 0.5, 0.7, 0.05, 230.0, 145.0, 0.2), wait, wet = 0.3)
+        fun snort(g: Double, wait: Double, hz: Double) = add(Breath(0.26 * g, 0.55, hz, hz * 0.45, 0.6, 0.15), wait, wet = 0.25)
+        when (v.cry) {
+            Cry.NONE -> {}
+            Cry.MAMMOTH -> {
+                // the snow under each foot: a creak and a crunch, hardly any weight in it
+                tread(4) { add(Breath(0.24 * g, 0.26, 1700.0, 600.0, 0.6, 0.25), wet = 0.2); add(Breath(0.10 * g, 0.09, 3200.0, 1800.0, 0.8, 0.1), 0.07, wet = 0.2) }
+                once(0.9) { snort(g, 0.0, 900.0) }
+                once(3.1) { add(Call(0.26 * g, 2.5, doubleArrayOf(0.0, 230.0, 0.18, 430.0 + 40 * r, 0.45, 560.0, 0.8, 520.0, 1.0, 340.0), vibHz = 6.5, vibDepth = 0.03, drive = 1.5, breath = 0.12,
+                    f1 = 900.0, f1b = 1350.0, f2 = 2400.0, q = 0.35, tremHz = 10.0, tremDepth = 0.2, attack = 0.08, release = 0.35), wet = 0.55) }
+                // the calf tries it too, and its voice breaks
+                once(6.3) { add(Call(0.24 * g, 0.9, doubleArrayOf(0.0, 560.0, 0.4, 930.0, 0.55, 760.0, 0.7, 1010.0, 1.0, 640.0), vibHz = 9.0, vibDepth = 0.03, drive = 1.2, breath = 0.2,
+                    f1 = 1500.0, f2 = 2900.0, q = 0.4, attack = 0.1, release = 0.3), wet = 0.5) }
+                once(9.8) { snort(0.8 * g, 0.0, 800.0) }
+            }
+            Cry.SAUROPOD -> {
+                tread(2) { add(Footfall(0.62 * g, true), wet = 0.2) }
+                // it hums as the neck comes down, sniffs, and hums again, content
+                once(1.6) { add(Call(0.42 * g, 3.6, doubleArrayOf(0.0, 92.0, 0.4, 138.0, 1.0, 104.0), vibHz = 3.0, vibDepth = 0.02, drive = 1.2, breath = 0.15, f1 = 320.0, f1b = 560.0, f2 = 950.0, q = 0.4,
+                    attack = 0.25, release = 0.45), wet = 0.5) }
+                for (n in 0..2) once(7.6 + 0.62 * n) { add(Breath(0.24 * g, 0.42, 700.0 + 120 * n, 1300.0, 0.7, 0.7), wet = 0.2) }
+                once(11.0) { add(Breath(0.34 * g, 1.7, 800.0, 260.0, 0.6, 0.15), wet = 0.25) }
+                once(14.5) { add(Call(0.34 * g, 2.6, doubleArrayOf(0.0, 128.0, 0.3, 165.0, 0.7, 150.0, 1.0, 112.0), vibHz = 4.0, vibDepth = 0.02, drive = 1.1, breath = 0.15, f1 = 480.0, f2 = 1000.0, q = 0.4,
+                    attack = 0.2, release = 0.45), wet = 0.55) }
+            }
+            Cry.TRICERATOPS -> {
+                tread(4) { add(Breath(0.20 * g, 0.16, 420.0, 160.0, 0.7, 0.08, 125.0, 80.0, 0.3), wet = 0.2) }
+                once(1.5) { snort(g, 0.0, 700.0); add(Call(0.26 * g, 0.9, doubleArrayOf(0.0, 150.0, 0.3, 190.0, 1.0, 120.0), drive = 1.6, breath = 0.3, f1 = 480.0, f2 = 1200.0, q = 0.4, tremHz = 26.0, tremDepth = 0.4, attack = 0.1, release = 0.4), 0.5, wet = 0.35) }
+                for ((n, w) in doubleArrayOf(3.0, 3.6, 5.2).withIndex()) once(w) { add(Call(0.15 * g, 0.28, doubleArrayOf(0.0, 520.0 + 90 * n, 0.4, 780.0 + 60 * n, 1.0, 560.0), drive = 1.0, breath = 0.2, f1 = 1200.0, f2 = 2400.0, q = 0.45, attack = 0.15, release = 0.4), wet = 0.3) }
+            }
+            Cry.AUROCHS -> {
+                tread(4) { clop(0.6 * g, 0.0, 1000.0) }
+                once(1.3) { snort(1.2 * g, 0.0, 1000.0) }
+                once(3.4) { add(Call(0.36 * g, 2.0, doubleArrayOf(0.0, 105.0, 0.25, 150.0, 0.75, 165.0, 1.0, 110.0), drive = 1.7, breath = 0.12, f1 = 380.0, f1b = 720.0, f2 = 1400.0, q = 0.35, attack = 0.12, release = 0.3), wet = 0.5) }
+                once(8.4) { snort(0.8 * g, 0.0, 850.0) }
+            }
+            Cry.KNIGHTS -> {
+                // three horses, never quite in step, and their harness
+                tread(4) { q -> clop(g, 0.0, 1900.0); clop(0.7 * g, 0.09 + 0.05 * r, 1700.0); clop(0.55 * g, 0.21, 2100.0)
+                    if (q % 2 == 0) add(Bell(3300.0 + 170 * (q % 3), 0.020 * g, 0.12, 0.8, ANVIL), 0.05, wet = 0.3) }
+                once(1.2) { add(Call(0.26 * g, 1.5, doubleArrayOf(0.0, 650.0, 0.15, 1200.0, 0.7, 820.0, 1.0, 480.0), vibHz = 11.0, vibDepth = 0.07, drive = 1.2, breath = 0.2, f1 = 1300.0, f2 = 2600.0, q = 0.4, attack = 0.06, release = 0.5), wet = 0.45) }
+                once(4.0) { snort(g, 0.0, 1400.0) }
+                // a horn before they ride on
+                once(5.4) { for ((n, hz) in doubleArrayOf(220.0, 330.0).withIndex()) add(Call(0.20 * g, if (n == 0) 0.35 else 1.3, doubleArrayOf(0.0, hz * 0.96, 0.12, hz, 1.0, hz), drive = 1.4, f1 = 800.0, f2 = 1500.0, q = 0.5, attack = 0.08, release = 0.3), 0.36 * n, wet = 0.7) }
+            }
+            Cry.CAB -> {
+                tread(4) { q -> clop(g, 0.0, 2000.0); if (q % 2 == 0) add(Bell(2650.0, 0.018 * g, 0.16, 0.8), 0.04, wet = 0.3) }
+                once(0.2) { add(Call(0.13 * g, 0.55, doubleArrayOf(0.0, 230.0, 0.5, 190.0, 1.0, 165.0), drive = 1.3, breath = 0.35, f1 = 620.0, f2 = 1100.0, q = 0.4, tremHz = 24.0, tremDepth = 0.6, attack = 0.1, release = 0.3), wet = 0.3) }
+                once(1.6) { snort(g, 0.0, 1400.0) }
+                once(4.2) { for (n in 0..1) add(Bell(1560.0, 0.07 * g, 0.9, 0.7), 0.30 * n, wet = 0.4) }
+            }
+            Cry.DONKEYS -> {
+                tread(4) { clop(0.5 * g, 0.0, 2300.0); clop(0.4 * g, 0.13, 2100.0) }
+                once(1.4) { for (n in 0 until 3) {
+                    add(Call(0.20 * g, 0.30, doubleArrayOf(0.0, 820.0, 0.6, 1050.0, 1.0, 900.0), drive = 1.3, breath = 0.45, f1 = 1400.0, f2 = 2600.0, q = 0.4, attack = 0.2, release = 0.3), n * 0.78, wet = 0.3)
+                    add(Call(0.28 * g, 0.42, doubleArrayOf(0.0, 330.0, 0.5, 380.0, 1.0, 300.0), drive = 1.6, breath = 0.15, f1 = 700.0, f2 = 1500.0, q = 0.35, tremHz = 18.0, tremDepth = 0.3, attack = 0.1, release = 0.3), n * 0.78 + 0.33, wet = 0.3)
+                } }
+            }
+            Cry.DOG -> {
+                // its tag tinkles as it trots; a small friendly woof, twice, and one more
+                tread(2) { q -> add(Bell(3900.0 + 260 * (q % 3), 0.020 * g, 0.10, 0.5, TICK), wet = 0.2) }
+                for (w in doubleArrayOf(1.5, 1.95, 6.5)) once(w) { add(Call(0.20 * g, 0.17, doubleArrayOf(0.0, 430.0, 0.3, 610.0, 1.0, 330.0), drive = 1.3, breath = 0.25, f1 = 950.0, f2 = 1900.0, q = 0.45, attack = 0.08, release = 0.5), wet = 0.25) }
+            }
+            Cry.ROBOT -> {
+                // its ball whirrs as it rolls
+                tread(3) { add(Call(0.030 * g, 1.6, doubleArrayOf(0.0, 240.0, 0.5, 262.0, 1.0, 240.0), vibHz = 9.0, vibDepth = 0.01, f1 = 700.0, q = 0.7, attack = 0.45, release = 0.5), wet = 0.3) }
+                fun sing(notes: DoubleArray, step: Double) { for ((n, hz) in notes.withIndex()) add(Call(0.12 * g, step * 1.25, doubleArrayOf(0.0, hz * 0.94, 0.25, hz, 1.0, hz * 1.01), vibHz = 7.0, vibDepth = 0.012, breath = 0.04, attack = 0.12, release = 0.45), n * step, wet = 0.45) }
+                // "oh?", then "hel-lo!", then a little tune as it goes
+                once(0.6) { sing(doubleArrayOf(622.3, 932.3), 0.13) }
+                once(2.3) { sing(doubleArrayOf(784.0, 1046.5, 1318.5), 0.19) }
+                once(5.6) { sing(doubleArrayOf(1046.5, 1174.7, 1568.0, 1318.5), 0.16) }
+                once(10.6) { sing(doubleArrayOf(1318.5, 1046.5, 784.0), 0.20) }
+            }
+            Cry.DRAGON -> {
+                // each beat of the wings pushes the air of the whole room
+                tread(1) { add(Breath(0.55 * g, 1.0, 420.0, 150.0, 0.6, 0.35), wet = 0.3); add(Breath(0.12 * g, 0.35, 1500.0, 700.0, 0.7, 0.3), 0.12, wet = 0.3) }
+                // it draws breath, and then the fire: a roar of air with a crackle in it
+                once(0.3) { add(Breath(0.34 * g, 2.0, 500.0, 1700.0, 0.6, 0.85), wet = 0.3) }
+                once(2.4) {
+                    add(Breath(0.70 * g, 3.9, 900.0, 380.0, 0.5, 0.10), wet = 0.35); add(Breath(0.24 * g, 3.4, 2600.0, 1500.0, 0.8, 0.12), wet = 0.3)
+                    add(Call(0.34 * g, 2.2, doubleArrayOf(0.0, 150.0, 0.2, 235.0, 0.7, 190.0, 1.0, 120.0), drive = 1.7, breath = 0.3, f1 = 620.0, f1b = 900.0, f2 = 1700.0, q = 0.35, tremHz = 27.0, tremDepth = 0.5, attack = 0.08, release = 0.4), wet = 0.5)
+                    for (n in 0 until 9) add(Breath(0.16 * g, 0.03, 4200.0, 2400.0, 1.0, 0.05), 0.3 + 0.33 * n + 0.1 * ((n * 0.618) % 1.0), wet = 0.3)
+                }
+                // far off again it calls once
+                once(13.5) { add(Call(0.5 * g, 1.9, doubleArrayOf(0.0, 300.0, 0.25, 520.0, 0.8, 410.0, 1.0, 260.0), vibHz = 7.0, vibDepth = 0.03, drive = 1.4, breath = 0.2, f1 = 1000.0, f2 = 2100.0, q = 0.4, attack = 0.12, release = 0.45), wet = 0.8) }
+            }
+            Cry.BARGE -> {
+                // the oars go in together to a drum, and the water runs off them
+                tread(1) { q ->
+                    add(Call(0.16 * g, 0.34, doubleArrayOf(0.0, 175.0, 1.0, 128.0), drive = 0.7, f1 = 420.0, q = 0.6, attack = 0.02, release = 0.9), wet = 0.4)
+                    add(Breath(0.17 * g, 0.55, 900.0, 420.0, 0.7, 0.2), 0.10, wet = 0.25)
+                    for (n in 0..2) add(Call(0.035 * g, 0.05, doubleArrayOf(0.0, 700.0 + 190 * ((q + n) % 4), 1.0, 1500.0), attack = 0.1, release = 0.6), 0.9 + 0.17 * n, wet = 0.2)
+                }
+            }
+            Cry.PLANE -> {
+                // the engine in short overlapping pieces; it labours up the loop, sings down it, and falls in pitch as it goes by
+                val q0 = floor(u0 / 0.25); val q1 = floor(u1 / 0.25)
+                if (q1 > q0 && g > 0.02) {
+                    val loop = ((u1 - v.standAt) / 2.6).coerceIn(0.0, 1.0)
+                    val hz = 96.0 * (1 + 0.10 * (1 - smooth(u1, 11.0, 17.0))) * (1 - 0.16 * sin(2 * PI * loop))
+                    add(Call(0.20 * g, 0.5, doubleArrayOf(0.0, hz, 1.0, hz), drive = 1.8, breath = 0.10, f1 = 480.0, f2 = 1250.0, q = 0.4, tremHz = 24.0, tremDepth = 0.45, attack = 0.5, release = 0.5), wet = 0.25)
+                }
+            }
         }
     }
 
@@ -968,6 +1099,8 @@ class TimeMachineSynth(val rate: Int = RATE) {
                         at += 1.26
                     }
                 }
+                // the tram's bell, two strokes, streets away
+                each(135, 34.0) { _, r, g -> for (k in 0..1) add(Bell(1180.0 + 60 * r, 0.05 * g, 0.7, 0.8), 0.28 * k, wet = 0.65) }
                 // a blackbird's evening song
                 each(134, 13.0) { _, r, g -> song(0.05 * g, 1800.0 + 900 * r, 5 + (r * 4).toInt(), r) }
             }

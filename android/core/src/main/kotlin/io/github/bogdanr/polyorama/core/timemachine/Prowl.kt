@@ -1,6 +1,7 @@
 package io.github.bogdanr.polyorama.core.timemachine
 
 import io.github.bogdanr.polyorama.core.scene.Rnd
+import io.github.bogdanr.polyorama.core.timemachine.art.Prowler
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -45,8 +46,7 @@ class Prowl(seed: Long, val round: Long = 0, val heardS: Double? = null, chasedS
         l += Step(SECOND_S, side * 16.0, 0.22, 1)
         // then round the side to the back, closer with each; a heavy walker is never a metronome
         for (k in 0 until ROUND_STEPS) {
-            val u = k / (ROUND_STEPS - 1.0)
-            l += Step(ROUND_S + k * ROUND_GAP + 0.09 * (Rnd.unit(seed, 961L + round, k.toLong()) - 0.5), side * (20 + 160 * ease(u)), 0.28 + 0.72 * u * u, k)
+            l += Step(ROUND_S + k * ROUND_GAP + 0.09 * (Rnd.unit(seed, 961L + round, k.toLong()) - 0.5), side * (180 - ROUND.drop(k + 1).sumOf { stepAz(it) }), ROUND[k], k)
         }
         val chased = this.chasedS
         if (chased != null) {
@@ -56,10 +56,15 @@ class Prowl(seed: Long, val round: Long = 0, val heardS: Double? = null, chasedS
                 val u = k / (LEAVE_STEPS - 1.0)
                 l += Step(leaveS + k * RUN_GAP, from.az + side * 50 * u, from.near * (1 - u) * (1 - u) + 0.05, k)
             }
-        } else for (k in 0 until LEAVE_STEPS) {
-            val u = k / (LEAVE_STEPS - 1.0)
-            // it goes on the way it was going: up the other side and off ahead
-            l += Step(leaveS + k * LEAVE_GAP + 0.08 * (Rnd.unit(seed, 971L + round, k.toLong()) - 0.5), side * (185 + 150 * u), 0.85 * (1 - u) * (1 - u) + 0.08, k)
+        } else {
+            var at = 180.0
+            for (k in 0 until LEAVE_STEPS) {
+                val u = k / (LEAVE_STEPS - 1.0)
+                val near = 0.92 * (1 - u) * (1 - u) + 0.08
+                // it goes on the way it was going: up the other side, and off among the trees
+                at += stepAz(near)
+                l += Step(leaveS + k * LEAVE_GAP + 0.08 * (Rnd.unit(seed, 971L + round, k.toLong()) - 0.5), side * at, near, k)
+            }
         }
     }
 
@@ -163,6 +168,11 @@ class Prowl(seed: Long, val round: Long = 0, val heardS: Double? = null, chasedS
             val then = did?.let { it.atS - trip.arriveS - AFTER_S - k * EVERY_S }
             return Prowl(seed xor trip.startMs, k, then?.takeIf { did.cue == TimeMachine.Cue.HEARD }, then?.takeIf { did.cue == TimeMachine.Cue.LIGHT }) to t
         }
+
+        /** How near each step round the room is: closer with each. */
+        private val ROUND = List(ROUND_STEPS) { k -> val u = k / (ROUND_STEPS - 1.0); 0.24 + 0.76 * ease(u) }
+        /** Degrees round a room of eight walls that one step takes it ([Prowler]: it is seen, so it goes as far as its legs do). */
+        private fun stepAz(near: Double) = 360 / (8 * 16.0 / 9) * Prowler.step(near)
 
         private fun ease(x: Double): Double { val t = x.coerceIn(0.0, 1.0); return 0.5 - 0.5 * cos(PI * t) }
 

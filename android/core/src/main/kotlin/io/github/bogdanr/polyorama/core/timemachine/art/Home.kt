@@ -63,6 +63,11 @@ object Home : World {
      * houses, cars on the far road, an airliner high up; in the park the lamps, and people: on foot,
      * running, with the dog, on a bicycle, on a scooter.
      */
+    /** Nothing frightens anybody at home: a neighbour out with the dog, who comes to say hello; later one goes by on a bicycle. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(DogWalker, 0.80, color = 0xFFF4F6FF.toInt())), at = 21.0, every = 170.0, cry = Cry.DOG, about = "dog", strides = 0.72, far = 3.5, farY = 0.10, come = 13.0, along = 3.0, hold = 12.0, on = 9.0, go = 13.0,
+            haze = 0xFF0A1020.toInt(), act = { Ease.pulse(it, 0.8, 1.8, 9.0, 10.5) }),
+    )
     override val cast: List<Role> =
         listOf(prop(DroneShow, ATHENAEUM, 0.50, 0.50)) +
         BLOCKS.mapIndexed { i, at -> prop(Panes("panes-2026-$i", Bucharest.BLOCK, 500L + i, WARM, COOL, 0.25, tv = true, dark = 0.30), at, Bucharest.BLOCK.h, CITY - 0.003) } +

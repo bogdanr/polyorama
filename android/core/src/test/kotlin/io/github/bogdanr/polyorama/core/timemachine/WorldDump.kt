@@ -387,20 +387,22 @@ class RoomShot {
             val g2 = img.createGraphics()
             val sl = Slice(x0 - margin * wallH, (1 + 2 * margin) * wallH, totalH, 16, 16, 7L + TimeMachine.ERAS.indexOf(world.era) * 1000L)
             // the laboratory's tour runs on the show's clock here (tm.seed = its cue); tm.charge = the machine winding up
-            val actors = Stage.actors(world, 7L, tSec, sl, (System.getProperty("tm.charge") ?: "0").toDouble(), tSec)
+            val actors = Stage.actors(world, 7L, tSec, sl, (System.getProperty("tm.charge") ?: "0").toDouble(), tSec,
+                (System.getProperty("tm.visit") ?: "-1").toDouble(), prowl = System.getProperty("tm.prowl")?.let { Prowl(7L, 0, System.getProperty("tm.heard")?.toDouble()) to it.toDouble() })
             fun creatures(near: Boolean) {
                 for (a in actors) {
-                    if ((a.role.lane == Lane.NEAR) != near) continue
+                    if ((a.lane == Lane.NEAR) != near) continue
                     var x = a.x
                     val mid = x0 + wallH / 2
                     x += totalH * Math.round((mid - x) / totalH)
-                    if (Math.abs(x - mid) > wallH / 2 + a.role.size * 4 + 0.3) continue
+                    if (Math.abs(x - mid) > wallH / 2 + a.size * 4 + 0.3) continue
                     val pz = Puppet.Pose()
                     a.pose(pz)
-                    val sc = (a.role.size / a.role.puppet.height * H).toFloat()
-                    val dirX = a.role.dir.toFloat()
+                    val sc = (a.size / a.role.puppet.height * H).toFloat()
+                    val dirX = a.dir.toFloat()
                     val ox = ((x - x0) / wallH * W).toFloat(); val oy = ((1 - a.y) * H).toFloat()
-                    val li = a.role.color; val hz = a.role.haze; val ha = a.role.hazeAmount
+                    val li = a.role.color; val hz = a.haze; val ha = a.air
+                    if (a.tilt != 0.0) pz.turn(a.tilt)
                     // parts that cover are painted together; a part that is light, or only half there, goes on by itself
                     var layer: AwtPainter? = null
                     fun flush(k: Double, light: Boolean) {

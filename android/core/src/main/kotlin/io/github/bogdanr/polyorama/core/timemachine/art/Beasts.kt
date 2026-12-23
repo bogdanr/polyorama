@@ -298,7 +298,7 @@ object Mammoth : Puppet("mammoth") {
     /** Its breath in the cold: a small cloud of steam, light on the dark. */
     private val breathShape = Body.outline(-0.16, 0.0, -0.10, 0.12, 0.04, 0.15, 0.16, 0.06, 0.15, -0.08, 0.0, -0.13, -0.12, -0.09)
     private val breath = light(breathShape) { p ->
-        p.lights { p.fill(breathShape, Ink.Linear(-0.12f, 0.12f, 0.12f, -0.12f, intArrayOf(0x70C8D8F8, 0x30A0B0D8), floatArrayOf(0f, 1f))) }
+        p.lights { p.fill(breathShape, Ink.Radial(0f, 0.01f, 0.155f, intArrayOf(0x60C8D8F8, 0x30A0B0D8, 0x00A0B0D8), floatArrayOf(0f, 0.5f, 1f))) }
     }
 
     private val TRUNK_REST = doubleArrayOf(0.12, 0.10, 0.16, 0.42)

@@ -91,6 +91,11 @@ object StoneAge : World {
     private val HERD = Stage.pace(AurochsCow, 0.082, 0.42)
     private val HUNT = Stage.pace(Hunter, 0.064, 0.78, -1)
 
+    /** Out of the dark, drawn by the fire: a wild bull and a cow. He lowers his horns, has a good look, and lets them be. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(AurochsBull, 0.66, color = MOONLIT), Guest.Member(AurochsCow, 0.52, gap = 0.95, color = MOONLIT, late = 1.4)),
+            at = 21.0, every = 150.0, cry = Cry.AUROCHS, way = -1, aside = -1.75, about = "aurochs", strides = 0.46, far = 4.5, farY = 0.105, come = 19.0, hold = 12.0, on = 4.0, haze = SHORE_HAZE.toInt(), act = { Ease.pulse(it, 2.0, 3.2, 7.4, 9.0) }),
+    )
     override val cast: List<Role> =
         // the camp ahead: the fire, round it the knapper, a boy, the wolf, a girl, the storyteller; the rack behind them
         listOf(

@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.core.timemachine.art
 import io.github.bogdanr.polyorama.core.timemachine.TimeMachine
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.math.max
 
 /** The short way round the room from [x] to [c]: how far apart, in heights. */
@@ -72,6 +73,13 @@ object IceAge : World {
         listOf(0.00 to 0.140, 0.04 to 0.120, 0.085 to 0.145, 0.12 to 0.080, 0.15 to 0.125, 0.52 to 0.135, 0.56 to 0.085).map { (at, size) ->
             Role(Mammoth, Lane.SHORE, size, 0.0105, start = at, color = 0xFFE0E8FF.toInt(), haze = 0xFF0A1628.toInt(), hazeAmount = 0.16)
         }
+
+    /** A mammoth and her calf come over the frozen lake up to the box; she takes their scent, the trunk goes up, she calls. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Mammoth, 0.93, color = 0xFFE8EEFF.toInt()), Guest.Member(Mammoth, 0.42, gap = 0.88, color = 0xFFF0F2FF.toInt(), late = 1.6)),
+            at = 21.0, every = 170.0, cry = Cry.MAMMOTH, aside = -0.22, about = "mammoth", strides = 0.40, far = 7.0, farY = 0.226, nearY = 0.012, come = 22.0, along = 3.0, hold = 13.0, on = 13.0, go = 18.0,
+            haze = 0xFF0A1628.toInt(), act = { Ease.pulse(it, 3.0, 4.6, 8.2, 10.0) }),
+    )
 
     /** The winter's air: snow coming down everywhere, a few big flakes right in front of the room, sparks off the camp's fire, a shooting star. */
     override val air = listOf(
@@ -352,6 +360,16 @@ object Egypt : World {
         // now and then, for a minute and a half, the king's barge goes up the river by torchlight, a skiff ahead of it and one behind
         Role(Barque, Lane.SKY, 0.150, 0.044, y = 0.150, color = 0xFFFFF4E8.toInt(), haze = 0xFF0E1220.toInt(), hazeAmount = 0.04, every = 300.0, reach = 3.9, sway = 0.04),
     )
+    /** The king's barge, close by the bank: it glides past behind the palms, its torches on the water; a boy with laden donkeys goes home along the path. */
+    override val flyers = listOf(
+        Flyer(Barque, 0.66, at = 18.0, every = 170.0, lenS = 62.0, cry = Cry.BARGE, about = "barge", tellS = 10.0, standAt = 30.0, color = 0xFFFFF4E8.toInt(), haze = 0xFF0E1220.toInt(), clear = 0.03, lane = Lane.SHORE, lean = 0.0,
+            path = { u -> val n = Ease.smooth(0.0, 24.0, u) * (1 - Ease.smooth(40.0, 62.0, u)); Triple(-2.6 + 0.085 * u, 0.185 - 0.075 * n + 0.004 * sin(u * 0.9), 0.24 + 0.76 * n) },
+            beat = { u -> 0.5 * u }),
+    )
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Fellah, 0.50, color = SUNLIT), Guest.Member(Donkey, 0.52, gap = 0.52, color = SUNLIT, late = 0.8), Guest.Member(Donkey, 0.48, gap = 1.12, color = SUNLIT, late = 1.6)),
+            at = 98.0, every = 170.0, cry = Cry.DONKEYS, about = "donkey", strides = 0.72, far = 4.0, farY = 0.105, come = 15.0, hold = 9.0, on = 10.0, go = 14.0, haze = 0xFF0E1220.toInt(), act = { Ease.pulse(it, 1.2, 2.2, 5.6, 6.8) }),
+    )
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar + 0.012 else 0.045
 
     private fun duneY(s: Slice, x: Double, salt: Long, base: Double, amp: Double) = base + amp * s.fbm(x, 0.6, salt, 2)
@@ -593,6 +611,17 @@ object Castle : World {
     } + listOf(0.40 to 0.70, 0.43 to -0.66, 0.80 to 0.73).map { (at, strides) ->
         Role(Villager, Lane.SHORE, 0.062, Stage.pace(Villager, 0.062, kotlin.math.abs(strides), if (strides < 0) -1 else 1), start = at, color = MOONLIT, haze = 0xFF0A1226.toInt(), hazeAmount = 0.12)
     }
+    /** Three knights ride up to the box by night; and over the roofs comes what every castle has a story about. */
+    override val guests = listOf(
+        Guest(listOf(Guest.Member(Rider, 0.98, color = MOONLIT), Guest.Member(Rider, 0.90, gap = 0.98, color = MOONLIT, late = 0.7), Guest.Member(Rider, 0.86, gap = 1.94, color = MOONLIT, late = 1.3)),
+            at = 82.0, every = 165.0, cry = Cry.KNIGHTS, about = "knight", strides = 0.62, far = 4.0, farY = 0.105, come = 15.0, along = 5.0, hold = 8.0, on = 9.0, go = 14.0, haze = 0xFF0A1226.toInt(), act = { Ease.pulse(it, 1.0, 2.0, 4.6, 5.8) }),
+    )
+    override val flyers = listOf(
+        Flyer(Dragon, 0.60, at = 17.0, every = 165.0, lenS = 36.0, cry = Cry.DRAGON, about = "dragon", tellS = 29.0, standAt = 14.6, haze = 0xFF0A1226.toInt(), clear = 0.06,
+            path = { u -> val n = Ease.smooth(1.0, 16.0, u) * (1 - Ease.smooth(20.0, 35.0, u)); val g = 0.10 + 0.90 * n * n
+                Triple(-5.05 + 0.12 * u + 2.1 * Ease.smooth(3.0, 15.0, u) + 3.4 * Ease.smooth(19.0, 36.0, u), 0.80 - 0.22 * n + 0.04 * sin(u * 0.45), g) },
+            beat = { u -> 0.62 * u }, act = { u -> Rig.mix(1.0, 0.12, maxOf(Ease.pulse(u, 6.5, 7.5, 9.5, 10.5), Ease.pulse(u, 27.0, 28.0, 31.0, 32.0))) + Ease.pulse(u, 14.6, 17.0, 20.2, 21.2) }, lean = 0.6),
+    )
     override fun ground(lane: Lane, s: Slice, x: Double) = if (lane == Lane.SHORE) sky.waterFar + 0.010 else 0.045
 
     private fun crag(s: Slice, x: Double): Double { val d = apart(s, x, s.totalH * KEEP); return 0.12 * exp(-d * d / 0.10) }

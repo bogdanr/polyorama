@@ -60,6 +60,11 @@ abstract class Puppet(val name: String) {
         /** This walk too, for one who goes along ([Puppet]s made of two). */
         fun like(o: Pose) { stand = o.stand; push = o.push; since = o.since; ready = o.ready }
         fun clear() { n = 0 }
+        /** All of it turned about (0, 0) ([Actor.tilt]). */
+        fun turn(r: Double) {
+            val c = cos(r).toFloat(); val s = sin(r).toFloat()
+            for (i in 0 until n) for (q in 0 until 3) { val o = i * 6 + q * 2; val x = m[o]; val y = m[o + 1]; m[o] = c * x - s * y; m[o + 1] = s * x + c * y }
+        }
         fun add(p: Int, f: Frame) {
             if (n >= part.size) return
             part[n] = p

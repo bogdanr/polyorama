@@ -939,14 +939,15 @@ internal class Aurochs(name: String, private val coat: Coat) : Puppet(name) {
         leg(farHind, back, XH - 0.04, JYH, cH - 0.5, -1.0)
         val swish = Beast.shake(Rig.now(t, 7.0, 1.6, salt + 3), 2.0)
         chain(out, back.at(-1.01, 1.38).turn(-PI / 2 - 0.10 - pitch), tail, tailLen) { i -> (if (i == 0) 0.0 else 0.08) + 0.08 * sin(sw - 1.5 - i * 0.9) + (0.28 + 0.25 * i) * swish }
+        // the neck forward from the high shoulder, the head hanging from it: they swing a beat after the shoulders;
+        // it comes out from under the withers (2026-12-23: over them its upper corner stuck out of the hump, seen as soon as a bull was a metre tall)
+        val bobN = Rig.vault(cF - 0.09); val bobH = Rig.vault(cF - 0.18)
+        val nk = front.at(0.86 - 0.12 * graze, 1.34 - 0.10 * graze).turn(-0.22 + 0.05 * bobN - 0.95 * graze)
+        out.add(neck, nk)
         out.add(hind, back.scale(1.0, 1.0 + 0.006 * breathe))
         out.add(fore, front.scale(1.0, 1.0 + 0.008 * breathe))
         leg(nearHind, back, XH + 0.04, JYH, cH, -1.0)
         leg(nearFront, front, XF + 0.04, JYF, cF, 1.0)
-        // the neck forward from the high shoulder, the head hanging from it: they swing a beat after the shoulders
-        val bobN = Rig.vault(cF - 0.09); val bobH = Rig.vault(cF - 0.18)
-        val nk = front.at(0.86, 1.36).turn(-0.22 + 0.05 * bobN - 0.95 * graze)
-        out.add(neck, nk)
         val chew = 0.03 * sin(t * 5.0) * graze.coerceIn(0.0, 1.0)
         val h = nk.at(0.48, 0.0).turn(-0.58 - 0.045 * bobH + 0.22 * graze + chew + 0.03 * Rig.drift(t, 5.0, salt + 4)).scale(1.25, 1.25)
         // the horns stay nearly upright as the head goes down

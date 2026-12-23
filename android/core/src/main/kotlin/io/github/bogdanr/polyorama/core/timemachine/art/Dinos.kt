@@ -98,14 +98,14 @@ internal fun limbLook(shape: Shape, hide: Hide, w: Double, len: Double, seed: Lo
 // ---- the dinosaurs' own drawing and walking tools (2026-12-01: "the animals do not look good, the animations are rather basic") ----
 
 /** A hide in the three tones of a drawn film: the light along the back, its own colour, the shade under it; the pale belly and the dark of its pattern. */
-private class Scales(val rim: Int, val mid: Int, val shadow: Int, val belly: Int, val mark: Int) {
+internal class Scales(val rim: Int, val mid: Int, val shadow: Int, val belly: Int, val mark: Int) {
     /** The same hide on the far side of the animal. */
     fun far(k: Double = 0.66) = Scales(Hue.shade(Hue.mix(rim, mid, 0.55), k + 0.12), Hue.shade(mid, k), Hue.shade(shadow, k), Hue.shade(belly, k), Hue.shade(mark, k))
     /** [col] where the part is lit, or in its shade. */
     fun ink(col: Int, dark: Boolean) = if (dark) Hue.mix(col, shadow, 0.62) else col
 }
 
-private object DinoCel {
+internal object DinoCel {
     fun f(v: Double) = v.toFloat()
     private const val K = 0.5523
 
@@ -249,6 +249,8 @@ private object DinoCel {
 object Tyrant : Puppet("tyrant") {
     override val height = 2.15
     override val stride = 2.3
+    /** It stands with one foot before the other, never on both at one spot. */
+    override val rest get() = 0.15
 
     private const val SALT = 0x7E1L
     private val COAT = Scales(0xFFFFF2C8.toInt(), 0xFFC2A04C.toInt(), 0xFF6E5428.toInt(), 0xFFECD49C.toInt(), 0xFF7A5420.toInt())
@@ -400,12 +402,12 @@ object Tyrant : Puppet("tyrant") {
 
     /** Where a foot's toe joint and hock are at [c] of its step, seen from the place under the hip. */
     private class Paw(val px: Double, val py: Double, val ax: Double, val ay: Double, val pitch: Double)
-    private fun paw(c: Double): Paw {
-        val f = Rig.step(c, stride, STANCE, lift = 0.24, ankle = 0.09, heel = 0.05, ball = 0.40, strike = 0.20, peel = 0.55)
+    private fun paw(c: Double, stand: Double): Paw {
+        val f = Rig.step(c, stride, STANCE, lift = 0.24, ankle = 0.09, heel = 0.05, ball = 0.40, strike = 0.20, peel = 0.55, stand = stand)
         // the lifted foot: toes down as it leaves the ground, soon level, toes up to land on the heel
-        val pitch = if (f.down) f.pitch else Rig.mix(-0.55, 0.20, Ease.inOut((Rig.frac(c) - STANCE) / (1 - STANCE) * 1.2))
+        val pitch = if (f.down) f.pitch else Rig.mix(-0.55, 0.20, Ease.inOut((Rig.frac(c) - STANCE) / (1 - STANCE) * 1.2)) * (1 - stand)
         // the metatarsus: leaning back as the foot lands, over the toes as it pushes off, folded behind as it lifts, swung through to land
-        val beta = Ease.keys(c, 0.0, 2.12, 0.30, 1.92, 0.66, 1.28, 0.80, 0.80, 0.93, 1.78)
+        val beta = Rig.mix(Ease.keys(c, 0.0, 2.12, 0.30, 1.92, 0.66, 1.28, 0.80, 0.80, 0.93, 1.78), 1.90, stand)
         return Paw(REST + f.x, f.y, REST + f.x + MT * cos(beta), f.y + MT * sin(beta), pitch)
     }
     private fun leg(out: Pose, l: Leg, hx: Double, hy: Double, w: Paw, dx: Double, dy: Double) {
@@ -429,7 +431,7 @@ object Tyrant : Puppet("tyrant") {
         val breath = Rig.breath(t, 4.2, SALT)
 
         // the hips sink as the weight lands on a foot and rise over the standing leg; the body pitches with it
-        val near = paw(phase); val far = paw(phase + 0.5)
+        val near = paw(phase, out.stand); val far = paw(phase + 0.5, out.stand)
         val bob = 0.055 * cos(TAU * (h - 0.66))
         val land = Ease.bell((h - 0.02) / 0.34)
         val pitch = -0.030 * cos(TAU * (h - 0.24)) + 0.085 * call - 0.045 * ant
@@ -611,7 +613,8 @@ object Sauropod : Puppet("sauropod") {
         }
 
         // the neck: now and then down to browse, or up high to look, easing in and out with a hold
-        val low = maxOf(Ease.smooth(0.62, 0.95, mood), Rig.nowAndThen(t, 47.0, 12.0, SALT + 3, 0.5))
+        // (over 1: right down, to somebody small)
+        val low = maxOf(Ease.smooth(0.62, 0.95, mood), Rig.nowAndThen(t, 47.0, 12.0, SALT + 3, 0.5)) + 1.25 * (mood - 1).coerceAtLeast(0.0)
         val high = maxOf(Ease.smooth(0.38, 0.05, mood), Rig.nowAndThen(t + 21.0, 59.0, 9.0, SALT + 4, 0.5)) * (1 - low)
         val nf = bodyF.at(1.56, 0.40)
         x = nf.tx.toDouble(); y = nf.ty.toDouble()

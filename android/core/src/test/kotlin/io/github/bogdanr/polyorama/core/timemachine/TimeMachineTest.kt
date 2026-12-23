@@ -382,22 +382,26 @@ class TimeMachineTest {
 
     @Test fun `every world teaches at least ten things, one at a time, in a different order each round`() {
         for ((era, facts) in TimeMachineFacts.BY_ERA) {
-            assertTrue(facts.size >= 10, era.key)
+            assertTrue(facts.count { it.of.isEmpty() } >= 10, era.key)
+            // whoever comes to the room has something told of it, and nothing is told of somebody who never comes
+            assertEquals(io.github.bogdanr.polyorama.core.timemachine.art.World.of(era).visitors.map { it.about }.filter { it.isNotEmpty() }.toSet(), facts.map { it.of }.filter { it.isNotEmpty() }.toSet(), era.key)
             for (f in facts) for (lang in listOf("ro", "en")) assertTrue(f.text(lang).length in 20..125, "${era.key}: ${f.text(lang)}")
             assertEquals(facts.size, facts.map { it.ro }.toSet().size)
         }
         val trip = tm.trip(def, params(TimeMachine.Era.EGYPT), 0L, PaceAnchor())
         val shown = TimeMachineFacts.between(trip, 7L, "ro", 0.0, 3600.0)
-        // none before the world has arrived and been named; then relaxed: 30 s to 80 s apart, never two at once
+        // none before the world has arrived and been named; then relaxed, never two at once; one told of a guest comes while the guest is on its way
         assertTrue(shown.first().atS >= trip.arriveS + 20)
         for ((a, b) in shown.zipWithNext()) {
             val gap = b.atS - a.atS
-            assertTrue(gap in 30.0..81.0 && a.atS + a.lenS < b.atS, "gap $gap")
+            assertTrue(gap in 20.0..200.0 && a.atS + a.lenS + 8 < b.atS, "gap $gap")
         }
         // every fact once in a round; the next round in another order
-        val n = TimeMachineFacts.BY_ERA.getValue(TimeMachine.Era.EGYPT).size
-        assertEquals((0 until n).toSet(), shown.take(n).map { it.index }.toSet())
-        assertTrue(shown.take(n).map { it.index } != shown.drop(n).take(n).map { it.index })
+        val own = shown.filter { it.fact.of.isEmpty() }
+        val n = TimeMachineFacts.BY_ERA.getValue(TimeMachine.Era.EGYPT).count { it.of.isEmpty() }
+        assertEquals(n, own.take(n).map { it.index }.toSet().size)
+        assertTrue(own.take(n).map { it.index } != own.drop(n).take(n).map { it.index })
+        assertTrue(shown.any { it.fact.of == "barge" } && shown.any { it.fact.of == "donkey" })
         assertTrue(shown.zipWithNext().none { (a, b) -> a.index == b.index })
         // another visit, another order; the same on every wall
         val again = TimeMachineFacts.between(tm.trip(def, params(TimeMachine.Era.EGYPT), 0L, PaceAnchor(5_000L, 4L, 0)), 7L, "ro", 0.0, 900.0)

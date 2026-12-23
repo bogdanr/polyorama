@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-23
+- en: Time machine: in every age somebody comes to you out of the distance, stops, looks at you, does something and goes on: a mammoth with its calf, an aurochs bull, a pharaoh's barge, a dragon that breathes fire, a biplane that loops the loop, a robot gardener that waves; and the giant of the dinosaurs is now seen, on the very steps you hear. New sounds for each, new things to learn about them, and the false thump under the old tunes is gone
+  ro: Mașina timpului: în fiecare epocă vine cineva din depărtare până la voi, se oprește, vă privește, face ceva și pleacă mai departe: un mamut cu puiul lui, un bour, barca faraonului, un dragon care scuipă foc, un avion care face lupinguri, un robot grădinar care vă face cu mâna; iar uriașul dinozaurilor se vede acum, chiar pe pașii pe care îi auziți. Sunete noi pentru fiecare, lucruri noi de aflat despre ei, iar bubuitul fals de sub melodiile vechi a dispărut
 - en: VMS-1: the women's voices of the starting songs stand in front of the music, in every drop, with new whispered words; the phone takes over sounds remade on the walls and no longer lists a song twice
   ro: VMS-1: vocile de femeie din melodiile de început stau în fața muzicii, în fiecare drop, cu vorbe noi șoptite; telefonul preia sunetele refăcute pe pereți și nu mai arată o melodie de două ori
 - en: The remote: a press no longer counts twice on a wall that had been started in two ways; a window opened and shut again at once
