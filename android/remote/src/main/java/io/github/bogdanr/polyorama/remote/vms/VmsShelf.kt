@@ -141,39 +141,56 @@ class VmsShelf(ctx: Context) {
 
     /**
      * Copies from the walls what the phone does not have or has older, on a thread of its own; [playing]: the phone's
-     * own song that plays, which is not changed under the hand. [changed] is told after each song or kit that came.
+     * own song that is open, which is not changed under the hand; when the walls binned it for one of the same name, that one's
+     * place is told to [instead]. [changed] is told after each song or kit that came.
      */
-    fun pull(at: String?, playing: () -> Int, changed: () -> Unit) {
+    fun pull(at: String?, playing: () -> Int, instead: (Int) -> Unit, changed: () -> Unit) {
         val s = songs ?: return
         if (!pulling.compareAndSet(false, true)) return
         Thread({
             try {
-                val wall = at ?: Net.bases().firstOrNull()
-                val o = wall?.let { Net.execAt(it, "GET", "/api/vms/songs") }?.takeIf { it.first in 200..299 }?.second
-                val list = o?.optJSONArray("songs")
+                // (alone, every wall is asked: a song may be on one of them only, and the one changed last is the one that counts)
+                if (at == null && Net.alts.isEmpty()) Net.discover()
+                val lists = (if (at != null) listOf(at) else Net.bases()).mapNotNull { w ->
+                    Net.execAt(w, "GET", "/api/vms/songs", connectMs = 1500, readMs = 4000).takeIf { it.first in 200..299 }?.second?.let { w to it } }
+                val newest = LinkedHashMap<Int, Pair<String, JSONObject>>()
+                for ((w, o) in lists) { val l = o.optJSONArray("songs") ?: continue
+                    for (i in 0 until l.length()) { val e = l.getJSONObject(i); val had = newest[e.optInt("id")]
+                        if (had == null || e.optLong("modified") > had.second.optLong("modified")) newest[e.optInt("id")] = w to e } }
+                // (what went to the bin there goes here too, unless it was changed here since: first, so its place is free for what came instead)
+                fun gone(open: Boolean) {
+                    for ((_, o) in lists) { val bin = o.optJSONArray("bin") ?: continue
+                        for (i in 0 until bin.length()) {
+                            val e = bin.getJSONObject(i); val id = e.optInt("id")
+                            if (id == 0) continue
+                            if (id == playing()) {
+                                val old = s.find(id)?.takeIf { open && it.modified <= e.optLong("at") } ?: continue
+                                instead(s.listing().firstOrNull { it.name == old.name && it.id != id && it.id in newest }?.place ?: continue)
+                                for (wait in 1..20) if (id == playing()) Thread.sleep(100)
+                            }
+                            if (id != playing() && s.takeBinned(id, e.optLong("at"))) changed()
+                        }
+                    }
+                }
+                gone(false)
                 val looked = HashSet<String>()
                 // (its kit before it: a song that can be touched sounds as it was made)
-                fun kitFor(text: String) { val k = kitOf(text) ?: return; if (looked.add(k) && (k == SamplerStore.HOME || k == WALLS || k !in sampler.kits() || k in sampler.locked()) && wall != null && kit(wall, if (k == WALLS) SamplerStore.HOME else k)) changed() }
-                for (i in 0 until (list?.length() ?: 0)) {
-                    val e = list!!.getJSONObject(i)
-                    val id = e.optInt("id"); val modified = e.optLong("modified")
+                fun kitFor(wall: String, text: String) { val k = kitOf(text) ?: return; if (looked.add(k) && (k == SamplerStore.HOME || k == WALLS || k !in sampler.kits() || k in sampler.locked()) && kit(wall, if (k == WALLS) SamplerStore.HOME else k)) changed() }
+                for ((id, from) in newest) {
+                    val (wall, e) = from
+                    val modified = e.optLong("modified")
                     val mine = s.find(id)
                     if (id == 0 || id == playing()) continue
-                    if (mine != null && modified <= mine.modified) { s.text(mine.place)?.let { kitFor(it) }; continue }
+                    if (mine != null && modified <= mine.modified) { s.text(mine.place)?.let { kitFor(wall, it) }; continue }
                     if (mine == null && s.binned().any { it.id == id && it.at >= modified }) continue
                     val text = Net.bytesAt(wall, "/api/vms/songs/file?id=$id")?.let { String(it) } ?: continue
-                    kitFor(text)
+                    kitFor(wall, text)
                     // (none of the phone's songs moves for it, least of all the one that plays)
                     val there = e.optInt("place")
                     val place = mine?.place ?: if (there in 0 until VmsSongs.PLACES && s.free(there)) there else (0 until VmsSongs.PLACES).firstOrNull { s.free(it) } ?: break
                     if (s.take(VmsSongs.Song(id, place, e.optString("name"), e.optInt("colour"), e.optBoolean("locked"), modified, e.optInt("tempo", 120)), own(text))) changed()
                 }
-                // (what went to the bin there goes here too, unless it was changed here since; the song under the hand stays till later)
-                val gone = o?.optJSONArray("bin")
-                for (i in 0 until (gone?.length() ?: 0)) {
-                    val e = gone!!.getJSONObject(i); val id = e.optInt("id")
-                    if (id != 0 && id != playing() && s.takeBinned(id, e.optLong("at"))) changed()
-                }
+                gone(true)
             } catch (e: Exception) { android.util.Log.w("vms", "from the walls: ${e.message}") } finally { pulling.set(false) }
         }, "vms-pull").apply { isDaemon = true; start() }
     }

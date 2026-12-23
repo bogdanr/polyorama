@@ -453,6 +453,7 @@ class VmsActivity : Activity() {
         super.onResume()
         if (!engine.start()) { android.widget.Toast.makeText(this, R.string.vms_audio_busy, android.widget.Toast.LENGTH_LONG).show(); finish(); return }
         resumed = true
+        engine.pull()
         gl?.onResume()
         android.view.Choreographer.getInstance().postFrameCallback(ticker)
     }
