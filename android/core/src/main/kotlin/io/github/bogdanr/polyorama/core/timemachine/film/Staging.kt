@@ -235,7 +235,7 @@ object Staging {
                     val round = ramp(t, Mystery.FIRE_BACK_S + 20, Mystery.FIRE_BACK_S + 22.5)
                     val off = ramp(t, Mystery.FIRE_BACK_S + 21.5, m.endS + 5.5)
                     val walks = u < 0.999 || round > 0.001
-                    who += Shown("wolf", if (walks) "walk" else "idle", lerp(1.0, 0.63, u) + 0.40 * off, 0.215, 0.17, dir = -1, turn = 180 * round, near = 0.86, fog = 0.03, key = 0.8 * fire,
+                    who += Shown("wolf", if (walks) "walk" else "idle", lerp(1.0, 0.63, u) + 0.40 * off, 0.215, 0.17, dir = -1, turn = 180 * round, near = 0.67, fog = 0.03, key = 0.8 * fire,
                         path = u * 0.66 + round * 0.08 + off * 0.71, look = 28 * ramp(t, Mystery.FIRE_BACK_S + 16, Mystery.FIRE_BACK_S + 18) * (1 - round))
                 }
                 return Mood(dim = 1 - 0.66 * dark, glow = 0.10 + 0.94 * fire + 0.35 * ramp(t, Mystery.FIRE_BACK_S, Mystery.FIRE_BACK_S + 1) * (1 - ramp(t, Mystery.FIRE_BACK_S + 1, Mystery.FIRE_BACK_S + 4)),
