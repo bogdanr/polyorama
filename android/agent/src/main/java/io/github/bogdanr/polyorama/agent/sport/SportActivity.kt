@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
@@ -27,10 +28,12 @@ import io.github.bogdanr.polyorama.agent.learn.WallKit
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Release
+import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.sport.ArmSignal
 import io.github.bogdanr.polyorama.core.sport.CoachFigure
 import io.github.bogdanr.polyorama.core.sport.CoachMoves
 import io.github.bogdanr.polyorama.core.sport.DoneSet
+import io.github.bogdanr.polyorama.core.sport.Counter
 import io.github.bogdanr.polyorama.core.sport.Exercise
 import io.github.bogdanr.polyorama.core.sport.Gear
 import io.github.bogdanr.polyorama.core.sport.Group
@@ -63,7 +66,7 @@ import kotlin.math.roundToInt
 class SportActivity : Activity() {
     private lateinit var view: SportView
 
-    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base, Lang.RO))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +84,9 @@ class SportActivity : Activity() {
         super.onResume()
         current = this
         KeyBus.attach(this)
+        // The room's remote is heard by every wall: while this screen is in front its keys are Sport's, never the menu's under it
+        // (2026-12-23: the arrows went to another wall and OK started things while somebody was choosing an exercise).
+        AgentService.instance?.cluster?.let { it.quietTarget(it.prefs.wall); it.setOverlay(Overlay.EXTERNAL) }
         view.resume()
         view.postInvalidateOnAnimation()
     }
@@ -135,14 +141,13 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     /** What the feed thread saw, handled on the drawing thread. */
     private val fromBody = ConcurrentLinkedQueue<Any>()
 
-    // Without fono (or for a child before the voice is released) what it would say is written instead.
-    @Volatile private var fono = false
+    /** The voice only repeats what is written: it may be late, not heard, or not there (owner 2026-12-23). */
     private var voiceOn = false
+    private var pictured = false
 
     // ---- the session -------------------------------------------------------------------------------
 
     private var who: Who? = null
-    private var cm = Float.NaN
     private var before = SportState(emptyList())
     private var plan: Plan? = null
     private var steps: List<Step> = emptyList()
@@ -151,6 +156,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private var begun = false
     private var activeFrom = 0L
     private val chosen = HashMap<Group, Level>()
+    /** The exercise he picked to begin with. */
+    private var first: Group? = null
     private var gear = Gear()
     private val done = ArrayList<DoneSet>()
     private val jumps = ArrayList<Int>()
@@ -160,7 +167,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private var pendingLeft = Float.NaN
 
     private val accent get() = who?.let { Design.accent(it.accent) } ?: Design.TEXT
-    private val statureM get() = (if (cm.isNaN()) who?.heightCm(System.currentTimeMillis())?.toFloat() ?: 170f else cm) / 100f
+    private val statureM get() = (body?.knownCm?.takeIf { !it.isNaN() } ?: who?.heightCm(System.currentTimeMillis())?.toFloat() ?: 170f) / 100f
 
     init { setBackgroundColor(Color.BLACK) }
 
@@ -186,7 +193,6 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         val s = AgentService.instance ?: return null
         svc = s
         body = SportBody(s).also { it.start() }
-        Thread({ fono = runCatching { s.entity.link() != null }.getOrDefault(false) }, "sport-voice").start()
         voiceOn = s.learn.releases().state(Pack.VOICE) == Release.RELEASED
         val a = asked; asked = null
         val p = s.sport.person(a)
@@ -199,10 +205,10 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         val s = svc ?: return
         val nowMs = System.currentTimeMillis()
         who = w
-        done.clear(); jumps.clear(); chosen.clear(); pending = null; begun = false; at = -1
+        done.clear(); jumps.clear(); chosen.clear(); pending = null; begun = false; at = -1; first = null
         voiceOn = w is Who.Adult || s.learn.releases().state(Pack.VOICE) == Release.RELEASED
         val b = body
-        if (b != null) { if (cm.isNaN()) cm = b.statureCm; b.choose(cm) }
+        b?.choose(w.heightCm(nowMs)?.toFloat() ?: Float.NaN)
         val all = s.sport.state(w)
         before = all
         gear = s.sport.gear()
@@ -234,7 +240,22 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     }
 
     private fun replan(jumpMm: Int) {
-        plan = Programme.plan(before, System.currentTimeMillis(), gear, jumpMm, chosen).also { steps = it.steps }
+        plan = Programme.plan(before, System.currentTimeMillis(), gear, jumpMm, chosen).from(first).also { steps = it.steps }
+        ahead()
+    }
+
+    /** The session's sentences recorded while he looks at it: fono takes one to three seconds for each, and a late one is skipped. */
+    private fun ahead() {
+        if (!voiceOn) return
+        val l = LinkedHashSet<String>()
+        l += roStr(R.string.sport_hop); l += roStr(R.string.sport_jumps_test)
+        for (st in steps) if (st is Step.Work) {
+            l += roStr(nameOf(st.ex)) + "."; l += roStr(cueOf(st.ex)); l += roStr(R.string.sport_next_is, roStr(nameOf(st.ex)).lowercase())
+            if (st.max && st.side == 0) { l += roStr(if (st.ex.stopShort) R.string.sport_go_max_short else R.string.sport_go_max); if (st.goal > 0) l += roStr(R.string.sport_goal_is, st.goal) }
+            if (st.side == 1) l += roStr(R.string.sport_other_leg)
+        }
+        l += roStr(R.string.sport_three_more); l += roStr(R.string.sport_last_one); l += roStr(R.string.sport_lost)
+        svc?.learn?.voice?.prefetch(l)
     }
 
     /** Nothing is written before something was done, and nothing at all for a guest. */
@@ -244,6 +265,9 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         if (!w.kept) return
         if (!begun) {
             begun = true
+            // Measured now, at work in front of the wall, not when a name was picked from wherever the remote was.
+            // The tallest he was seen: crouched, or under another number, he reads up to 27 cm less.
+            body?.takeIf { it.present(now()) }?.let { b -> listOf(b.statureCm, b.knownCm).filter { !it.isNaN() }.maxOrNull() }?.let { s.sport.confirmHeight(w, it.roundToInt()) }
             s.sport.log.add { SportRec.Begin(it, System.currentTimeMillis(), w.id, session, plan?.mode ?: Mode.PLAY) }
             for (e in chosen.values) s.sport.log.add { SportRec.Pick(it, System.currentTimeMillis(), w.id, session, e) }
         }
@@ -295,8 +319,6 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private fun roStr(res: Int, vararg a: Any): String = ro.getString(res, *a)
     private fun str(res: Int, vararg a: Any): String = context.getString(res, *a)
     private val saying get() = voiceOn && (svc?.learn?.voice?.busyUntil ?: 0L) > now()
-    /** Words on the wall only when nobody says them (Kinect guidelines, tenet 8). */
-    private val written get() = !fono || !voiceOn
 
     // ---- frames -----------------------------------------------------------------------------------
 
@@ -320,6 +342,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         c.scale(width / Design.W, height / Design.H)
         c.drawColor(Color.BLACK)
         stage.draw(c, now)
+        if (stage.eye) eye(c, now)
         kit.veil(c, 1 - WallKit.ease((now - stageAt) / Design.PAGE_MS.toFloat()))
         c.restore()
         if (now - touchedAt > IDLE_MS && body?.present(now) != true) exit()
@@ -337,7 +360,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             KeyEvent.KEYCODE_DPAD_UP -> { st.updown(1); true }
             KeyEvent.KEYCODE_DPAD_DOWN -> { st.updown(-1); true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (e.repeatCount == 0) st.ok(now)
+                if (e.repeatCount == 0) body.let { b -> if (b != null && b.stranger && st.eye) { b.accept(); sfx.ready() } else st.ok(now) }
                 true
             }
             KeyEvent.KEYCODE_BACK -> st.back()
@@ -347,6 +370,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
     private abstract inner class Stage {
         abstract val name: String
+        /** Does the wall show what the camera sees here? */
+        open val eye get() = true
         abstract fun draw(c: Canvas, now: Long)
         open fun enter() {}
         open fun leave() {}
@@ -354,6 +379,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         open fun updown(d: Int) {}
         open fun ok(now: Long) {}
         open fun back(): Boolean = false
+        /** Not seeing him now is worth saying. */
+        open fun needsHim(now: Long) = true
         open fun body(e: Any, now: Long) {}
     }
 
@@ -363,6 +390,69 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     }
 
     // ---- parts ------------------------------------------------------------------------------------
+
+    private val eyeBox = RectF()
+
+    /** The camera's own picture, small: him as it sees him, and in words whether it does. Whoever stands badly sees it at once. */
+    private fun eye(c: Canvas, now: Long) {
+        val b = body
+        if (b == null && !pictured) return
+        // Resting he may go for his weights or a glass of water: only the last seconds need him.
+        val here = (b?.present(now) ?: true) || !stage.needsHim(now)
+        if (b != null && !b.present(now) && here) return
+        val w = 144f; val h = 108f; val x0 = Design.W - Design.SAFE - w; val y0 = Design.SAFE - 12f
+        fun shape(u: IntArray, v: IntArray, me: Boolean, flip: Boolean) {
+            path.rewind()
+            for (i in u.indices) { val x = x0 + (if (flip) 640 - u[i] else u[i]) / 640f * w; val y = y0 + v[i] / 480f * h; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            path.close()
+            kit.fill.color = if (me) (if (who == null) Design.TEXT else accent) else Design.DIM
+            c.drawPath(path, kit.fill)
+        }
+        if (b != null) b.shapes(now, ::shape) else shape(MAN_U, MAN_V, true, false)
+        eyeBox.set(x0, y0, x0 + w, y0 + h)
+        kit.line.strokeWidth = 3f; kit.line.color = if (here) Design.DIM else Design.ALERT
+        c.drawRoundRect(eyeBox, 14f, 14f, kit.line)
+        kit.hint.color = if (here) Design.TEXT else Design.ALERT
+        kit.fitted(c, str(if (b?.stranger == true) R.string.sport_eye_other else if (!here) R.string.sport_eye_no else if (b?.cutTop == true) R.string.sport_eye_back else R.string.sport_eye_yes), minOf(x0 + w / 2, Design.W - 30f - (w + 60f) / 2), y0 + h + 32f, kit.hint, Design.BODY, w + 60f)
+    }
+
+    /** What the remote does here, along the bottom: 'h' ◀ ▶, 'v' ▲ ▼, 'o' OK, 'b' Back, each with its words. */
+    private fun keys(c: Canvas, vararg k: Pair<Char, Int>) {
+        val p = kit.small
+        p.textAlign = Paint.Align.LEFT; p.textSize = Design.BODY; p.color = Design.TEXT
+        val signs = k.map { (s, _) -> when (s) { 'o' -> "OK"; 'b' -> str(R.string.sport_key_back); else -> "" } }
+        val words = k.map { str(it.second) }
+        fun sign(i: Int) = if (signs[i].isEmpty()) 52f else p.measureText(signs[i]) + 28f
+        var x = 640f - (k.indices.sumOf { (sign(it) + 14f + p.measureText(words[it])).toDouble() }.toFloat() + 56f * (k.size - 1)) / 2
+        for (i in k.indices) {
+            val w = sign(i)
+            kit.line.strokeWidth = 3f; kit.line.color = Design.TEXT
+            when (k[i].first) {
+                'h' -> for (d in intArrayOf(-1, 1)) { val ax = x + 26f + d * 12f; c.drawLine(ax, KEYS_Y - 19f, ax + d * 9f, KEYS_Y - 10f, kit.line); c.drawLine(ax + d * 9f, KEYS_Y - 10f, ax, KEYS_Y - 1f, kit.line) }
+                'v' -> for (d in intArrayOf(-1, 1)) { val ax = x + 26f + d * 13f; c.drawLine(ax - 9f, KEYS_Y - 10f - d * 5f, ax, KEYS_Y - 10f + d * 5f, kit.line); c.drawLine(ax, KEYS_Y - 10f + d * 5f, ax + 9f, KEYS_Y - 10f - d * 5f, kit.line) }
+                else -> { eyeBox.set(x, KEYS_Y - 30f, x + w, KEYS_Y + 9f); c.drawRoundRect(eyeBox, 10f, 10f, kit.line); c.drawText(signs[i], x + 14f, KEYS_Y, p) }
+            }
+            c.drawText(words[i], x + w + 14f, KEYS_Y, p)
+            x += w + 14f + p.measureText(words[i]) + 56f
+        }
+        p.textAlign = Paint.Align.CENTER; p.textSize = Design.LABEL
+    }
+
+    /** The top left: what this screen is, and a word on it. */
+    private fun heading(c: Canvas, s: String, more: String, color: Int = accent) {
+        kit.titleLeft.color = color
+        kit.fitted(c, s, Design.SAFE, 92f, kit.titleLeft, Design.TITLE, 940f)
+        kit.small.color = Design.TEXT; kit.small.textAlign = Paint.Align.LEFT
+        kit.fitted(c, more, Design.SAFE, 142f, kit.small, Design.LABEL, 940f)
+        kit.small.textAlign = Paint.Align.CENTER
+    }
+
+    /** [s] in lines around [x] from [y] down, at most [max] wide. */
+    private fun lines(c: Canvas, s: String, x: Float, y: Float, max: Float, color: Int = Design.TEXT) {
+        kit.msg.textSize = 32f; kit.msg.color = color
+        for ((i, l) in kit.wrap(kit.msg, s, max).withIndex()) c.drawText(l, x, y + i * 40f, kit.msg)
+        kit.msg.textSize = Design.LABEL
+    }
 
     /** Paints the stick man: white, the far side dimmer, what works in the person's colour. */
     private inner class Painter : CoachFigure.Sink {
@@ -517,6 +607,51 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         }
     }
 
+    /**
+     * Choosing as in the lessons (owner 2026-12-23): walk under a card, and jump to choose it. Standing still only lights
+     * the card. The remote's word stays until the person walks to another card.
+     */
+    private inner class Hop(val centres: FloatArray) {
+        private var ln: io.github.bogdanr.polyorama.core.learn.body.Lanes? = null
+        private var keyed = false
+        private var up = 0f
+        private var shown = 0f
+        /** Came under another card (its index), or -1. */
+        var moved = -1
+            private set
+        /** ...and from another one, not on coming into view. */
+        var walked = false
+            private set
+        val at get() = if (keyed) -1 else if (body == null && pictured) 1.coerceAtMost(centres.size - 1) else ln?.focus ?: -1
+
+        fun key() { keyed = true }
+
+        /** The card jumped at, or -1. */
+        fun step(now: Long): Int {
+            moved = -1
+            val b = body ?: return -1
+            val x = b.px()
+            if (x.isNaN()) { ln?.lost(); b.jumped(); return -1 }
+            val m = b.pxPerM
+            val l = ln ?: io.github.bogdanr.polyorama.core.learn.body.Lanes(FloatArray(centres.size - 1) { (centres[it] + centres[it + 1]) / 2 / m }).also { ln = it; it.arm(now) }
+            val was = l.focus
+            l.move(x / m, b.crouching, now)
+            walked = was >= 0 && l.focus != was
+            if (l.focus != was) { if (walked) keyed = false; if (!keyed) moved = l.focus; touched() }
+            val t = b.jumped()
+            return if (t > 0 && !keyed) l.reach(t) else -1
+        }
+
+        /** The dot of their head, climbing to the bar at [top] under the card at [x]. */
+        fun meter(c: Canvas, x: Float, top: Float, col: Int, now: Long) {
+            val f = body?.rise ?: if (pictured) 0.3f else Float.NaN
+            if (at < 0 || f.isNaN() || body != null && ln?.ready(now) != true) { shown = 0f; up = 0f; return }
+            shown = if (body == null) 1f else minOf(1f, shown + 0.12f)
+            up += (f - up) * (if (body == null) 1f else 0.6f)
+            kit.reach(c, x, top, col, WallKit.ease(shown), up)
+        }
+    }
+
     private fun spread(n: Int): FloatArray {
         if (n == 1) return floatArrayOf(640f)
         val step = minOf(236f, (Design.W - 2 * (Design.SAFE + 96f)) / (n - 1))
@@ -532,15 +667,18 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private inner class Pick(val reassign: (() -> Unit)?) : Stage() {
         override val name = "who"
         private val all: List<Who?> = (svc?.sport?.people() ?: family).let { p ->
-            p + (if (reassign == null) listOf(Who.Guest(str(R.string.sport_guest))) else emptyList()) + (if (p.none { it is Who.Adult }) listOf(null) else emptyList())
+            p + (if (reassign == null) listOf(Who.Guest(str(R.string.sport_guest))) else emptyList()) + listOf(null)
         }
         private val shown = minOf(5, all.size)
         private var focus = 0
-        private val first get() = (focus - shown / 2).coerceIn(0, all.size - shown)
+        /** The first card shown: the row moves only when the choice leaves it, so a card stays above who stands under it. */
+        private var first = 0
         private val centres = spread(shown)
-        private val lanes = Lanes(centres)
+        private val hop = Hop(centres)
         private var guessed = false
         private var ringFrom = 0L
+        private var keyed = false
+        private var hinted = false
 
         override fun enter() {
             body?.release()
@@ -549,38 +687,49 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
         override fun draw(c: Canvas, now: Long) {
             val b = body
-            if (reassign == null && !guessed && b != null && !b.statureCm.isNaN() && now - stageAt > 900) {
+            if (reassign == null && !guessed && !keyed && b != null && !b.statureCm.isNaN() && now - stageAt > 900) {
                 guessed = true
-                cm = b.statureCm
-                val g = Who.guess(cm.toDouble(), all.filterNotNull(), System.currentTimeMillis())
-                g.best?.let { w -> focus = all.indexOfFirst { it?.id == w.id }.coerceAtLeast(0); if (g.sure) ringFrom = now }
+                val g = Who.guess(b.statureCm.toDouble(), all.filterNotNull(), System.currentTimeMillis())
+                g.best?.let { w -> focusTo(all.indexOfFirst { it?.id == w.id }); if (g.sure) ringFrom = now }
             }
-            if (lanes.step(now) && lanes.moved < 0) { pick(all[first + centresAt()]); return }
-            if (lanes.moved >= 0) focusTo(first + lanes.moved)
-            centred(c, str(if (reassign == null) R.string.sport_who else R.string.sport_who_really), 640f, 130f, Design.TITLE)
+            val from = first
+            val hopped = hop.step(now)
+            if (hopped >= 0) { pick(all[from + hopped]); return }
+            // Being recognised beats where they happen to stand; walking to a card beats that.
+            if (hop.moved >= 0 && (ringFrom == 0L || hop.walked)) focusTo(from + hop.moved)
+            val there = if (b != null) b.present(now) else pictured
+            if (there && !hinted && now - stageAt > 2500) { hinted = true; if (reassign == null) then(roStr(R.string.learn_who_hint_body)) }
+            centred(c, str(if (reassign == null) R.string.sport_who else R.string.sport_who_really), 640f, 130f, Design.TITLE, max = 760f)
             for (i in 0 until shown) {
                 val w = all[first + i]
                 val col = if (w == null || !w.kept) Design.TEXT else Design.accent(w.accent)
-                kit.card(c, centres[i], CARD_Y, if (w == null || !w.kept) Design.LIT else col, if (first + i == focus) 1f else 0f, w?.name ?: "+", rest = col)
+                kit.card(c, centres[i], CARD_Y, if (w == null || !w.kept) Design.LIT else col, if (first + i == focus) 1f else 0f, w?.name ?: "", rest = col)
+                if (w == null) {
+                    kit.line.strokeWidth = 6f; kit.line.color = if (first + i == focus) WallKit.ON_LIT else Design.TEXT
+                    c.drawLine(centres[i] - 30f, CARD_Y, centres[i] + 30f, CARD_Y, kit.line); c.drawLine(centres[i], CARD_Y - 30f, centres[i], CARD_Y + 30f, kit.line)
+                    if (first + i != focus) { kit.hint.color = Design.TEXT; kit.fitted(c, str(R.string.sport_new_adult), centres[i], 500f, kit.hint, Design.BODY, 220f) }
+                }
             }
             val k = focus - first
-            val frac = if (ringFrom > 0) (now - ringFrom) / SURE_MS else lanes.frac
+            val frac = if (ringFrom > 0) (now - ringFrom) / SURE_MS else 0f
             if (frac > 0f) kit.ring(c, centres[k], CARD_Y, Design.CARD / 2 + 22f, frac, all[focus]?.let { Design.accent(it.accent) } ?: Design.TEXT)
             if (ringFrom > 0 && frac >= 1f) { ringFrom = 0; pick(all[focus]); return }
-            centred(c, all[focus]?.name ?: str(R.string.sport_new_adult), centres[k], 530f, WallKit.NAME, max = 420f)
+            centred(c, all[focus]?.name ?: str(R.string.sport_new_adult), centres[k], 562f, WallKit.NAME, max = 420f)
+            if (ringFrom == 0L) hop.meter(c, centres[k], CARD_Y + Design.CARD / 2 + 26f, all[focus]?.let { Design.accent(it.accent) } ?: Design.TEXT, now)
+            kit.hint.color = Design.TEXT
+            kit.fitted(c, if (there) str(R.string.learn_who_hint_body) else str(when (all[focus]) { null -> R.string.sport_new_hint; is Who.Adult -> R.string.sport_adult_hint; is Who.Kid -> R.string.sport_kid_hint; is Who.Guest -> R.string.sport_guest_hint }), 640f, 612f, kit.hint, 32f, 1180f)
+            keys(c, 'h' to R.string.sport_key_choose, 'o' to R.string.sport_key_on)
         }
 
-        private fun centresAt() = (focus - first).coerceIn(0, shown - 1)
-        private fun focusTo(k: Int) { val n = k.coerceIn(0, all.size - 1); if (n != focus) { focus = n; ringFrom = 0; sfx.focus() } }
-        override fun side(d: Int) = focusTo(focus + d)
+        private fun focusTo(k: Int) { val n = k.coerceIn(0, all.size - 1); if (n != focus) { focus = n; first = first.coerceIn(n - shown + 1, n); ringFrom = 0; sfx.focus() } }
+        override fun side(d: Int) { keyed = true; hop.key(); ringFrom = 0; focusTo(focus + d) }
         override fun ok(now: Long) = pick(all[focus])
 
         private fun pick(w: Who?) {
             sfx.ready()
             val s = svc ?: return
-            val x = w ?: s.sport.putAdult(null, str(R.string.sport_me), null)?.let { a: SportAdult -> Who.Adult(a) } ?: return
+            val x = w ?: s.sport.putAdult(null, all.count { it is Who.Adult }.let { n -> if (n == 0) str(R.string.sport_me) else str(R.string.sport_adult_n, n + 1) }, null)?.let { a: SportAdult -> Who.Adult(a) } ?: return
             if (reassign != null) { s.sport.move(movedFrom, session, x.id); reassign.invoke(); return }
-            if (!cm.isNaN() && body?.present(now()) == true) s.sport.confirmHeight(x, cm.roundToInt())
             choose(x)
         }
 
@@ -590,67 +739,82 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     // ---- today ------------------------------------------------------------------------------------
 
     /**
-     * What today holds: the exercises with their weights and sets; the one in focus moves. ◀ ▶ which one, ▲ ▼ heavier
-     * or lighter (past the last weight, a harder or an easier exercise).
+     * What today holds: the exercises with their weights and sets; the one in focus moves. Walk under one and jump, and the
+     * session begins with it; or ◀ ▶ and OK. ▲ ▼ heavier or lighter (past the last weight, a harder or an easier exercise).
+     * Nothing begins by itself.
      */
     private inner class Today : Stage() {
         override val name = "today"
         private var focus = 0
-        private var from = now()
         private var chosenAt = now()
-        /** Until somebody chooses, each exercise shows itself in turn. */
-        private var turn = true
+        private var hop: Hop? = null
+        private var hinted = false
         private val works get() = steps.filterIsInstance<Step.Work>().filter { it.index >= 0 }.distinctBy { it.ex }
+        /** The cards: a child's jumps are one of them, a grown-up's are only the warm-up. */
+        private val cards get() = (if (who?.trains == true) emptyList() else listOf(Level(Exercise.JUMP))) + works.map { it.level }
 
-        override fun enter() { say(roStr(whyLine(plan?.why))) }
+        override fun enter() { say(roStr(whyLine(plan?.why))); plan?.toMax?.let { then(roStr(R.string.sport_why_max, roStr(nameOf(it)).lowercase())) } }
 
         override fun draw(c: Canvas, now: Long) {
             val w = who ?: return
-            kit.titleLeft.color = accent
-            c.drawText(w.name, Design.SAFE, 92f, kit.titleLeft)
-            plan?.let {
-                kit.small.color = Design.TEXT; kit.small.textAlign = Paint.Align.RIGHT
-                c.drawText(str(R.string.sport_minutes, it.minutes), Design.W - Design.SAFE, 88f, kit.small)
-                kit.small.textAlign = Paint.Align.CENTER
-            }
-            if (written) { kit.msg.color = Design.TEXT; kit.fitted(c, str(whyLine(plan?.why)), 640f, 150f, kit.msg, Design.LABEL, 1100f) }
-            val lv = (if (w.trains) emptyList() else listOf(Level(Exercise.JUMP))) + works.map { it.level }
+            val other = body?.stranger == true
+            heading(c, plan?.let { "${w.name} · ${str(R.string.sport_minutes, it.minutes)}" } ?: w.name, if (other) str(R.string.sport_other, w.name) else plan?.toMax?.let { str(R.string.sport_why_max, str(nameOf(it)).lowercase()) } ?: str(whyLine(plan?.why)))
+            val lv = cards
             val cell = (Design.W - 2 * Design.SAFE) / maxOf(2, lv.size)
-            val u = minOf(270f, cell / (2 * CoachFigure.HALF_W) * 1.05f)
-            if (turn && now - chosenAt > TURN_MS) { focus = (focus + 1) % lv.size; chosenAt = now }
+            val u = minOf(188f, cell / (2 * CoachFigure.HALF_W) * 1.05f)
+            val xs = FloatArray(lv.size) { if (lv.size == 1) 640f else 640f + (it - (lv.size - 1) / 2f) * cell }
+            val there = body?.present(now) ?: pictured
+            val h = hop?.takeIf { it.centres.size == lv.size } ?: Hop(xs).also { hop = it }
+            if (!begun) {
+                val k = h.step(now)
+                if (k >= 0) { focus = k; sfx.ready(); begin(); return }
+                if (h.moved >= 0 && h.moved != focus) { focus = h.moved; chosenAt = now; sfx.focus() }
+            }
+            if (there && !hinted && now - stageAt > 1500 && !saying) { hinted = true; if (!begun) then(roStr(R.string.sport_hop)) }
+            kit.small.textAlign = Paint.Align.LEFT; kit.small.color = Design.TEXT
+            if (there && !begun && !other) kit.fitted(c, str(R.string.sport_hop), Design.SAFE, 186f, kit.small, Design.BODY, 900f)
+            kit.small.textAlign = Paint.Align.CENTER
             for ((i, e) in lv.withIndex()) {
-                val x = if (lv.size == 1) 640f else 640f + (i - (lv.size - 1) / 2f) * cell
+                val x = xs[i]
                 val on = i == focus
                 val look = if (on) demo(e, now - chosenAt) else { fig.pose(e.ex, if (e.ex == Exercise.JUMP) 0.6f else 0.5f); CoachMoves.look(e.ex) }
-                figure(c, look, x, 470f, u, if (on) 1f else 0.6f)
+                figure(c, look, x, 436f, u, if (on) 1f else 0.6f)
                 val sets = steps.filterIsInstance<Step.Work>().filter { it.ex == e.ex && it.side == 0 && it.index >= 0 }
                 val label = when {
-                    e.ex == Exercise.JUMP -> steps.filterIsInstance<Step.Jumps>().let { j -> "${j.size} × ${j.first().n}" }
-                    sets.firstOrNull()?.let { it.max && it.goal == 0 } == true -> str(R.string.sport_as_many)
-                    sets.isNotEmpty() -> "${sets.size} × ${sets.map { it.goal }.filter { it > 0 }.let { g -> if (g.isEmpty()) "?" else if (g.min() == g.max()) "${g.max()}" else "${g.min()}–${g.max()}" }}"
+                    e.ex == Exercise.JUMP -> steps.filterIsInstance<Step.Jumps>().let { j -> str(R.string.sport_sets_of, j.size, "${j.first().n}") }
+                    sets.any { it.max } -> str(R.string.sport_sets_max, sets.size)
+                    sets.isNotEmpty() -> str(R.string.sport_sets_of, sets.size, sets.map { it.goal }.filter { it > 0 }.let { g -> if (g.isEmpty()) "?" else if (g.min() == g.max()) "${g.max()}" else "${g.min()}–${g.max()}" })
                     else -> ""
                 }
-                kit.hint.color = Design.TEXT
-                kit.fitted(c, str(nameOf(e.ex)), x, 530f, kit.hint, Design.BODY, cell - 24f)
-                centred(c, label, x, 582f, if (lv.size > 2) Design.LABEL + 6f else Design.TITLE, max = cell - 24f)
-                if (e.kg > 0f) centred(c, kg(e), x, 634f, Design.LABEL, if (w.trains && on) accent else Design.TEXT, cell - 24f)
-                if (w.trains && on && !begun) {
-                    val y = if (e.kg > 0f) 634f else 582f
-                    chevron(c, x - 62f, y + 32f, false, Programme.lighter(e, gear) != null); chevron(c, x + 62f, y + 32f, true, Programme.heavier(e, gear) != null)
-                }
+                kit.hint.color = if (on) accent else Design.TEXT
+                kit.fitted(c, str(nameOf(e.ex)), x, 478f, kit.hint, 32f, cell - 20f)
+                centred(c, label, x, 518f, Design.BODY + 2f, max = cell - 20f)
+                if (e.kg > 0f) centred(c, kg(e), x, 560f, Design.LABEL, if (w.trains && on) accent else Design.TEXT, cell - 120f)
+                if (w.trains && on && !begun) { chevron(c, x - cell * 0.42f, 548f, false, Programme.lighter(e, gear) != null); chevron(c, x + cell * 0.42f, 548f, true, Programme.heavier(e, gear) != null) }
             }
-            if (w.trains && !gear.any && before.trained.size < 6) { kit.hint.color = Design.TEXT; kit.fitted(c, str(R.string.sport_no_gear), 640f, 692f, kit.hint, Design.BODY, 1180f) }
-            // Someone is there and touches nothing: it begins by itself.
-            val b = body
-            if (b == null || !b.present(now) || saying) from = maxOf(from, now - 1)
-            val f = (now - from) / START_MS
-            kit.ring(c, 640f, 80f, 26f, f, accent)
-            if (f >= 1f) next()
+            if (w.trains && !gear.any && before.trained.size < 6) { kit.hint.color = Design.TEXT; kit.fitted(c, str(R.string.sport_no_gear), 520f, 226f, kit.hint, Design.BODY, 900f) }
+            // The button stands under the chosen exercise, and fills as he jumps.
+            val word = str(if (begun) R.string.sport_go_on else if (there && h.at >= 0) R.string.sport_hop_begin else R.string.sport_begin)
+            val bx = if (begun) 640f else xs[focus.coerceIn(0, xs.size - 1)]
+            kit.label.textSize = Design.LABEL + 2f
+            val half = maxOf(110f, kit.label.measureText(word) / 2 + 30f)
+            val hopping = there && h.at >= 0 && !begun
+            val up = if (hopping) (body?.rise ?: 0.3f).let { if (it.isNaN()) 0f else it } else 1f
+            eyeBox.set(bx - half, 580f, bx + half, 634f)
+            kit.fill.color = if (hopping) Design.mix(Design.BLACK, accent, 0.4f) else accent
+            c.drawRoundRect(eyeBox, 27f, 27f, kit.fill)
+            if (hopping && up > 0.05f) { eyeBox.right = eyeBox.left + maxOf(54f, 2 * half * up); kit.fill.color = accent; c.drawRoundRect(eyeBox, 27f, 27f, kit.fill) }
+            kit.label.color = if (hopping && up < 0.5f) Design.TEXT else WallKit.ON_LIT
+            c.drawText(word, bx, 607f - (kit.label.descent() + kit.label.ascent()) / 2, kit.label)
+            if (w.trains && !begun) keys(c, 'h' to R.string.sport_key_exercise, 'v' to R.string.sport_key_weight, 'o' to R.string.sport_key_begin, 'b' to R.string.sport_key_other)
+            else if (!begun) keys(c, 'h' to R.string.sport_key_exercise, 'o' to R.string.sport_key_begin, 'b' to R.string.sport_key_other)
+            else keys(c, 'o' to R.string.sport_key_begin, 'b' to R.string.sport_key_other)
         }
 
         override fun side(d: Int) {
-            if (who?.trains != true) return
-            focus = (focus + d).coerceIn(0, works.size - 1); chosenAt = now(); turn = false; from = now(); sfx.focus()
+            if (begun) return
+            hop?.key()
+            focus = (focus + d).coerceIn(0, cards.size - 1); chosenAt = now(); sfx.focus()
         }
 
         override fun updown(d: Int) {
@@ -660,11 +824,20 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             chosen[n.ex.group] = n
             replan(0)
             if (n.ex != e.ex) chosenAt = now()
-            turn = false; from = now(); sfx.focus()
+            hop?.key(); sfx.focus()
         }
 
-        override fun ok(now: Long) = next()
-        override fun back(): Boolean { endSession(0); cm = Float.NaN; go(Pick(null)); return true }
+        override fun ok(now: Long) = begin()
+
+        /** The one he picked comes first; the others follow. */
+        private fun begin() {
+            if (!begun) cards.getOrNull(focus)?.ex?.let { e ->
+                if (who?.trains == true) first = e.group
+                plan = (if (who?.trains == true) plan?.from(first) else plan?.playFrom(e))?.also { steps = it.steps }
+            }
+            next()
+        }
+        override fun back(): Boolean { endSession(0); go(Pick(null)); return true }
     }
 
     // ---- jumps ------------------------------------------------------------------------------------
@@ -723,9 +896,11 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         }
 
         override fun draw(c: Canvas, now: Long) {
-            figure(c, demo(Level(Exercise.JUMP), now - stageAt), 300f, 575f, 300f)
+            heading(c, str(R.string.sport_ex_jump), str(if (st.test) R.string.sport_jumps_test else R.string.sport_jumps_play))
+            figure(c, demo(Level(Exercise.JUMP), now - stageAt), 300f, 575f, 270f)
             val base = 560f
-            val scale = 330f / maxOf(best, usual, got.maxOrNull() ?: 0, 300) // the wall's own picture of the height
+            keys(c, 'o' to R.string.sport_key_skip, 'b' to R.string.sport_key_stop)
+            val scale = 300f / maxOf(best, usual, got.maxOrNull() ?: 0, 300) // the wall's own picture of the height
             val n = st.n
             for (i in 0 until n) {
                 val x = 720f + i * 170f
@@ -740,7 +915,6 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
                 centred(c, "${v / 10}", x, 625f, Design.LABEL)
             }
             if (best > 0) dashed(c, 650f, Design.W - Design.SAFE, base - best * scale, if (record) accent else Design.DIM)
-            if (written) { kit.msg.color = Design.TEXT; kit.fitted(c, str(if (st.test) R.string.sport_jumps_test else R.string.sport_jumps_play), 640f, 100f, kit.msg, Design.LABEL, 1100f) }
             if (endAt > 0 && now >= endAt && !saying) next()
             else if (endAt == 0L && now - maxOf(stageAt, lastAt) > JUMP_WAIT_MS) finish(now)
         }
@@ -758,7 +932,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     /** Back in the middle: what was done is kept and shown; nothing done = back to who. */
     private fun toEnd() {
         flush()
-        if (done.isEmpty() && jumps.isEmpty()) { endSession(0); cm = Float.NaN; go(Pick(null)) } else go(End(0))
+        if (done.isEmpty() && jumps.isEmpty()) { endSession(0); go(Pick(null)) } else go(End(0))
     }
 
     // ---- a set ------------------------------------------------------------------------------------
@@ -772,8 +946,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private val lv = st.level
         private val ex = st.ex
         private val hands = ex.liftsFirst
-        private val full = CoachFigure.travel(ex) * statureM * if (hands) ArmSignal.SEEN_SHARE else 1f
-        private val rc = if (hands) RepCounter(full, liftsFirst = true, stillM = HAND_STILL_M) else RepCounter(full)
+        private val full = Counter.fullM(ex, statureM)
+        private val rc = Counter.of(ex, statureM)
         private val last = before.lastTime(lv, st.index, st.side, st.max)
         private val firstTime = done.none { it.ex == ex } && st.side == 0
         private val showMs = (((if (firstTime) CoachMoves.entryS(ex) + CoachMoves.Tempo.REP_S else 0f) + CoachMoves.Tempo.REP_S) * 1000).toLong()
@@ -791,6 +965,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private var goAt = 0L
         private var over = 0L
         private var lostSaid = false
+        private val sets = steps.filterIsInstance<Step.Work>().filter { it.ex == ex && it.side == 0 && it.index >= 0 }.size.coerceAtLeast(st.index + 1)
         private var can: Reserve? = null
         /** The count when the wall said to put the weight down; 0 = not said. */
         private var told = 0
@@ -818,9 +993,10 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             body?.let { b ->
                 // Bent over a row nobody is as tall as he is: he is found by his place.
                 b.low = ex.low || ex.group == Group.PULL && ex.load != Load.BAND; b.strict = !b.low
-                if (hands) b.arms = ArmSignal(ex.track, full)
+                if (hands) b.arms = ArmSignal(ex.track, full, statureM)
+                val gap = Counter.gapMs(ex)
                 b.onHead = SportBody.Head { x, y, z, _, t ->
-                    if (last > 0 && t - last > (if (hands) 3000 else 700)) rc.lost()
+                    if (last > 0 && t - last > gap) rc.lost()
                     last = t
                     val e = rc.move(x, y, z, t)
                     live = rc.depth
@@ -835,10 +1011,10 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             when (e) {
                 RepCounter.Event.READY -> {
                     ready = true
-                    // Stood up from the floor after the repetitions: the set is over.
-                    if (count > 0 && ex.low && now - repAt > 1200) end(now)
-                    else if (going && count == 0) sfx.ready()
+                    if (going && count == 0) sfx.ready()
                 }
+                // Stood up from the floor after the repetitions: the set is over.
+                RepCounter.Event.UP -> if (count > 0 && now - repAt > 800) end(now)
                 RepCounter.Event.SHALLOW -> { if (going || now - stageAt > 2500) sfx.shallow() }
                 is RepCounter.Rep -> {
                     // Weights being lifted off the floor while he still shows how: not a repetition yet.
@@ -861,7 +1037,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             can = before.speed.estimate(ex, speeds, n, hope?.first, hope?.second ?: 0f)
             sfx.rep(n, if (goal > 0) goal else 20)
             if (goal > 0 && n >= goal && !toTheMax || n >= Programme.STOP_AT) { end(now); return }
-            if (told == 0 && ex.stopShort && st.side == 0 && before.speed.nearEnd(ex, speeds, n, hope?.first, hope?.second ?: 0f)) {
+            if (told == 0 && ex.stopShort && st.side == 0 && (toTheMax || hope != null) && before.speed.nearEnd(ex, speeds, n, hope?.first, hope?.second ?: 0f)) {
                 told = n
                 say(roStr(if (ex.load == Load.BAR) R.string.sport_enough_bar else R.string.sport_enough)); sfx.done()
                 return
@@ -904,37 +1080,54 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             val b = body
             val here = b?.present(now) == true
             if (!going && now - stageAt > showMs && !saying) start(now)
-            val floor = 520f; val u = 370f; val x = 330f
+            val seen = here || b == null
+            heading(c, str(nameOf(ex)), when {
+                st.index < 0 -> str(R.string.sport_warm_up_title)
+                st.side == 1 -> str(R.string.sport_set_n_other, st.index + 1, sets)
+                else -> str(R.string.sport_set_n, st.index + 1, sets)
+            })
+            val floor = 530f; val u = 315f; val x = 330f
             val left = st.side == 1
             if (!going) { look = demo(lv, now - stageAt, firstTime); figure(c, look, x, floor, u, flip = left) }
-            else { moveAlong(); figure(c, look, x, floor, u, if (here || b == null) 1f else 0.45f, flip = left) }
+            else { moveAlong(); figure(c, look, x, floor, u, if (seen) 1f else 0.45f, flip = left) }
             // The number, and what to reach.
             val pop = 1f + 0.12f * (1 - WallKit.ease((now - repAt) / 260f))
-            if (!going && !toTheMax) big(c, "$goal", 960f, 270f, 200f)
-            if (going) big(c, "$count", 960f, 300f, 240f * (if (repAt > 0) pop else 1f), if (goal in 1..count) accent else Design.TEXT)
+            val shown = going || !toTheMax
+            if (!going && !toTheMax) big(c, "$goal", 850f, 300f, 200f)
+            if (going) big(c, "$count", 850f, 310f, 220f * (if (repAt > 0) pop else 1f), if (goal in 1..count) accent else Design.TEXT)
             val sure = can?.takeIf { going && toTheMax && speeds.size >= SURE_REPS && it.sure }?.range
             val r = st.range
             val aim = when {
                 told > 0 -> str(R.string.sport_put_down)
-                st.index < 0 -> str(R.string.sport_warm_up)
                 sure != null -> if (sure.first == sure.last) str(R.string.sport_can_one, sure.first) else str(R.string.sport_can, sure.first, sure.last)
                 toTheMax && r != null -> str(R.string.sport_today_range, r.first, r.last)
                 toTheMax -> str(R.string.sport_as_many)
-                else -> str(R.string.sport_of, goal)
+                going -> str(R.string.sport_of, goal)
+                else -> str(R.string.sport_reps)
             }
-            if (going || toTheMax || st.index < 0) centred(c, aim, 960f, if (going || st.index < 0) 388f else 270f, Design.TITLE, if (told > 0 || sure != null) accent else Design.TEXT, 540f)
-            if (lv.kg > 0f) centred(c, kg(lv), 960f, if (going || st.index < 0) 452f else 340f, Design.TITLE, max = 520f)
-            val ny = (if (going || st.index < 0) 508f else 396f) - if (lv.kg > 0f) 0f else 56f
-            if (!going || written) { kit.hint.color = Design.TEXT; kit.fitted(c, str(nameOf(ex)), 960f, ny, kit.hint, Design.LABEL, 560f) }
-            if (written && !going) { kit.msg.color = Design.TEXT; for ((i, l) in kit.wrap(kit.msg, str(cueOf(ex)), 560f).withIndex()) c.drawText(l, 960f, ny + 60f + i * 44f, kit.msg) }
+            var y = if (shown) 374f else 270f
+            centred(c, aim, 850f, y, Design.TITLE, if (told > 0 || sure != null) accent else Design.TEXT, 700f)
+            if (lv.kg > 0f) { y += 60f; centred(c, kg(lv), 850f, y, Design.TITLE, max = 700f) }
+            // Whose turn it is, always in words; the one thing that matters more is not being seen.
+            y += 60f
+            when {
+                b?.stranger == true -> { centred(c, str(R.string.sport_eye_other), 850f, y, Design.LABEL + 4f, Design.ALERT, 700f); lines(c, str(R.string.sport_other, who?.name ?: ""), 850f, y + 46f, 700f) }
+                !seen && now - stageAt > 1200 && (b?.lostMs(now) ?: 0L) > 1200 -> { centred(c, str(R.string.sport_eye_no), 850f, y, Design.LABEL + 4f, Design.ALERT, 700f); lines(c, str(R.string.sport_come), 850f, y + 46f, 700f) }
+                !going -> { centred(c, str(R.string.sport_watch), 850f, y, Design.LABEL + 4f, accent, 700f); lines(c, str(cueOf(ex)), 850f, y + 46f, 700f) }
+                count == 0 -> { centred(c, str(R.string.sport_your_turn), 850f, y, Design.LABEL + 4f, accent, 700f); lines(c, str(cueOf(ex)), 850f, y + 46f, 700f) }
+            }
+            if (count == 0) keys(c, 'o' to if (going) R.string.sport_key_skip else R.string.sport_key_ready, 'b' to R.string.sport_key_stop)
             // Last time behind, today in front; his guessed end as a mark on the ground.
             val slots = maxOf(goal, last?.detail?.size ?: 0, count, r?.last ?: 0, sure?.last ?: 0) + 1
-            last?.let { ridge(c, it.detail, slots, Design.SAFE, Design.W - Design.SAFE, 680f, 110f, Design.DIM, 3f) }
-            if (going) ridge(c, reps, slots, Design.SAFE, Design.W - Design.SAFE, 680f, 110f, accent, 6f, if (over > 0) 0f else drawn)
+            if (count > 0) {
+                last?.let { ridge(c, it.detail, slots, Design.SAFE, Design.W - Design.SAFE, 640f, 62f, Design.DIM, 3f) }
+                ridge(c, reps, slots, Design.SAFE, Design.W - Design.SAFE, 640f, 62f, accent, 6f, if (over > 0) 0f else drawn)
+                keys(c, 'o' to R.string.sport_key_done, 'v' to R.string.sport_key_count)
+            }
             if (sure != null && told == 0) {
                 val w = (Design.W - 2 * Design.SAFE) / slots
                 kit.line.strokeWidth = 6f; kit.line.color = accent
-                c.drawLine(Design.SAFE + (sure.first - 0.5f) * w, 696f, Design.SAFE + (sure.last + 0.5f).coerceAtMost(slots.toFloat()) * w, 696f, kit.line)
+                c.drawLine(Design.SAFE + (sure.first - 0.5f) * w, 650f, Design.SAFE + (sure.last + 0.5f).coerceAtMost(slots.toFloat()) * w, 650f, kit.line)
             }
             if (over > 0) { if (now >= over) close() ; return }
             if (!going) return
@@ -963,7 +1156,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         }
 
         override fun ok(now: Long) { if (!going) start(now) else end(now) }
-        override fun back(): Boolean { if (count > 0) { flush(); pending = set() }; toEnd(); return true }
+        /** Broken off: what he did stays, but it says nothing of what he can do. */
+        override fun back(): Boolean { if (count > 0) { flush(); pending = set().copy(goal = 0, max = false) }; toEnd(); return true }
     }
 
     // ---- rest -------------------------------------------------------------------------------------
@@ -975,6 +1169,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
      */
     private inner class Rest(val was: Step.Work, d: DoneSet) : Stage() {
         override val name = "rest"
+        override fun needsHim(now: Long) = total - (now - stageAt) < 10_000
         private val more = pendingLeft
         /** The weight changes for the sets still to come. */
         private val changed: Level?
@@ -1028,21 +1223,23 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             val left = total - gone
             // Nothing comes after the last set: only a moment to put its count right.
             if (nextWork == null && gone > 4000) { nextStep(); return }
-            kit.ring(c, 640f, 330f, 250f, gone / total.toFloat(), accent)
-            nextWork?.let { figure(c, demo(it.level, gone, fresh), 640f, 450f, 245f, flip = it.side == 1) }
+            heading(c, str(R.string.sport_rest), nextWork?.let { "" } ?: str(R.string.sport_last_set))
+            kit.ring(c, 640f, 322f, 236f, gone / total.toFloat(), accent)
+            nextWork?.let { figure(c, demo(it.level, gone, fresh), 640f, 440f, 232f, flip = it.side == 1) }
             val s = (left + 999) / 1000
-            centred(c, "$s", 640f, 535f, Design.LABEL)
+            centred(c, "$s s", 640f, 520f, Design.LABEL)
             if (s in 1..3 && s < ticked) { ticked = s; sfx.tick() }
             nextWork?.let {
                 kit.hint.color = Design.TEXT
-                kit.fitted(c, listOf(str(nameOf(it.ex)), kg(it.level)).filter { t -> t.isNotEmpty() }.joinToString(" · "), 640f, 640f, kit.hint, Design.LABEL, 1100f)
+                kit.fitted(c, str(R.string.sport_next_is_w, listOf(str(nameOf(it.ex)).lowercase(), kg(it.level)).filter { t -> t.isNotEmpty() }.joinToString(" · ")), 640f, 616f, kit.hint, Design.LABEL + 4f, 1100f)
                 val note = when {
                     changed == null -> null
                     changed.kg > was.kg -> str(R.string.sport_too_light)
                     else -> str(R.string.sport_too_heavy)
                 }
-                if (note != null && written) { kit.hint.color = accent; kit.fitted(c, note, 640f, 690f, kit.hint, Design.BODY, 1100f) }
+                if (note != null) lines(c, note, 210f, 210f, 320f, accent)
             }
+            keys(c, 'v' to R.string.sport_key_count, 'o' to R.string.sport_key_next, 'b' to R.string.sport_key_stop)
             count(c)
             if (left <= 0) nextStep()
         }
@@ -1051,7 +1248,8 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private fun count(c: Canvas) {
             val d = pending ?: return
             val x = Design.W - 170f
-            val y = 350f
+            val y = 400f
+            kit.hint.color = Design.TEXT; kit.fitted(c, str(R.string.sport_you_did), x, y - 158f, kit.hint, Design.BODY, 280f)
             big(c, "${d.reps}", x, y, 130f)
             chevron(c, x, y - 128f, true, true); chevron(c, x, y + 34f, false, d.reps > 1)
             val n = if (more.isNaN()) 0 else more.roundToInt()
@@ -1074,12 +1272,17 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private var focus = -1
         private val centres = spread(5)
         private val lanes = Lanes(centres)
+        private var keyed = false
+        override val eye get() = false
 
         override fun enter() { flush(); say(roStr(R.string.sport_effort)) }
 
         override fun draw(c: Canvas, now: Long) {
-            if (lanes.step(now) && focus >= 0) { answer(focus); return }
-            if (lanes.moved >= 0) { focus = lanes.moved; sfx.focus() }
+            if (!keyed) {
+                if (lanes.step(now) && focus >= 0) { answer(focus); return }
+                if (lanes.moved >= 0) { focus = lanes.moved; sfx.focus() }
+            }
+            keys(c, 'h' to R.string.sport_key_choose, 'o' to R.string.sport_key_on)
             centred(c, str(R.string.sport_effort), 640f, 130f, Design.TITLE)
             for (i in 0..4) {
                 kit.card(c, centres[i], CARD_Y, accent, if (i == focus) 1f else 0f, "")
@@ -1089,12 +1292,12 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
                 kit.hint.color = Design.TEXT
                 kit.fitted(c, str(words[i]), centres[i], 505f, kit.hint, Design.BODY, 220f)
             }
-            if (lanes.frac > 0 && focus >= 0) kit.ring(c, centres[focus], CARD_Y, Design.CARD / 2 + 22f, lanes.frac, accent)
+            if (!keyed && lanes.frac > 0 && focus >= 0) kit.ring(c, centres[focus], CARD_Y, Design.CARD / 2 + 22f, lanes.frac, accent)
             if (now - stageAt > EFFORT_MS && focus < 0) go(End(0))
         }
 
         private fun answer(i: Int) { sfx.ready(); touched(); go(End((i + 1) * 2)) }
-        override fun side(d: Int) { focus = if (focus < 0) 2 else (focus + d).coerceIn(0, 4); sfx.focus() }
+        override fun side(d: Int) { keyed = true; focus = if (focus < 0) 2 else (focus + d).coerceIn(0, 4); sfx.focus() }
         override fun ok(now: Long) { if (focus >= 0) answer(focus) else go(End(0)) }
         override fun back(): Boolean { go(End(0)); return true }
     }
@@ -1106,6 +1309,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     /** What today gave next to last time, when to come back, and a way out for a session that was somebody else's. */
     private inner class End(val effort: Int) : Stage() {
         override val name = "end"
+        override val eye get() = false
         private val w = who
         private val col = accent
         private val mode = plan?.mode ?: Mode.PLAY
@@ -1206,7 +1410,6 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
     private fun whyLine(w: Plan.Why?) = when (w) {
         Plan.Why.FIRST -> R.string.sport_why_first
-        Plan.Why.RETEST -> R.string.sport_why_retest
         Plan.Why.LONG_AWAY -> R.string.sport_why_long_away
         Plan.Why.RESTED -> R.string.sport_why_rested
         Plan.Why.WEEK_AWAY -> R.string.sport_why_week_away
@@ -1269,7 +1472,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
                 SportRec.Did(++q, s, "me", s, set(Exercise.CURL, 16f, 2, true, 8 + k / 2)), SportRec.End(++q, s, "me", s, 7, 1))
         }.dropLast(9)
         who = Who.Adult(SportAdult("me", "Test", 0))
-        fono = name.endsWith("_voice"); voiceOn = false
+        pictured = true; voiceOn = false
         before = SportState.rebuild(recs)["me"]!!
         replan(0)
         val w = steps.filterIsInstance<Step.Work>()
@@ -1308,6 +1511,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
         stage.draw(c, now())
+        if (stage.eye) eye(c, now())
         val out = java.io.ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         bmp.recycle()
@@ -1316,12 +1520,15 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
     companion object {
         private const val CARD_Y = 350f
+        private const val KEYS_Y = 684f
+        /** A person as the camera would draw them, for the pictures. */
+        private val MAN_U = intArrayOf(300, 312, 330, 342, 340, 372, 392, 388, 372, 364, 362, 352, 344, 330, 322, 314, 300, 290, 280, 276, 268, 252, 248, 268, 300)
+        private val MAN_V = intArrayOf(120, 98, 98, 120, 142, 152, 220, 286, 286, 220, 280, 400, 440, 440, 330, 330, 440, 440, 400, 280, 220, 286, 220, 152, 142)
         private const val IDLE_MS = 180_000L
         /** A session left this recently goes on. */
         private const val RESUME_MS = 45 * 60_000L
         private const val DWELL_MS = 2200f
         private const val SURE_MS = 2500f
-        private const val START_MS = 9000f
         private const val JUMP_WAIT_MS = 25_000L
         /** Nothing moved this long after the last repetition: the set is over (the hard ones have long breaths between). */
         private const val END_MS = 7000L
@@ -1330,10 +1537,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private const val TOLD_MS = 3500L
         /** So many repetitions before the wall says how many it thinks there are. */
         private const val SURE_REPS = 5
-        /** A hand trembles more than a head. */
-        private const val HAND_STILL_M = 0.06f
         /** Each exercise of the day shows itself for this long: two repetitions. */
-        private const val TURN_MS = 7000L
         private val WEIGHT = Color.rgb(0x9A, 0x9A, 0x9A)
         private const val EFFORT_MS = 40_000L
         private const val END_SHOW_MS = 60_000L

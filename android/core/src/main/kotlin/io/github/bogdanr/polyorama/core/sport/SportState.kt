@@ -85,8 +85,9 @@ class SportState(val sessions: List<Session>) {
         for (ex in s.sets.filter { it.index >= 0 }.map { it.ex }.distinct()) {
             if (ex.group == Group.JUMP) continue
             if (s.mode != Mode.LIGHT && s.picks.none { it.ex.group == ex.group }) rung[ex.group] = s.of(ex).last().level
-            // The set that says the most: the one to the max; else one that fell short (that was the max, too).
-            val m = s.maxSet(ex) ?: s.of(ex).filter { it.side == 0 && it.reps > 0 && it.goal > 0 && it.reps < it.goal }.minByOrNull { it.reps } ?: continue
+            // The set that says the most: the one to the max; else the last one, if it fell short (that was the max, too). A short one
+            // before a whole one was only broken off (the owner's first squats: 2 of 8, then 8).
+            val m = s.maxSet(ex) ?: s.of(ex).lastOrNull { it.side == 0 && it.reps > 0 }?.takeIf { it.goal > 0 && it.reps < it.goal } ?: continue
             val moved = m.level.moved(MASS)
             val c = caps.getOrPut(ex) { Cap() }
             // Done first and fresh, it gave more than a last set would.
@@ -129,6 +130,24 @@ class SportState(val sessions: List<Session>) {
         return r to c.sd(r)
     }
 
+    /** The sessions with [g] in them since the last break of over [Programme.BACK_DAYS]: how used to it he is at [nowMs]. */
+    fun used(g: Group, nowMs: Long): Int {
+        var k = 0; var after = nowMs
+        for (x in trained.asReversed()) {
+            if (x.mode == Mode.PLAY || x.sets.none { it.ex.group == g && it.reps > 0 }) continue
+            if (days(x.endMs, after) > Programme.BACK_DAYS) break
+            k++; after = x.id
+        }
+        return k
+    }
+
+    /** How many times [ex] was done to the max. */
+    fun maxes(ex: Exercise): Int = trained.count { it.maxSet(ex) != null }
+    /** The sessions with [ex] since it was last done to the max (all of them when it never was). */
+    fun sinceMax(ex: Exercise): Int = trained.filter { x -> x.mode != Mode.LIGHT && x.of(ex).any { it.reps > 0 } }.asReversed().takeWhile { it.maxSet(ex) == null }.size
+    /** When something of [g] was last done to the max; 0 = never. */
+    fun lastMaxMs(g: Group): Long = trained.lastOrNull { x -> x.sets.any { it.max && it.reps > 0 && it.ex.group == g } }?.id ?: 0L
+
     /** The mean of the last six sessions' jumps, mm; 0 = fewer than three yet. */
     val usualJumpMm: Int get() = sessions.map { it.jumpMm }.filter { it > 0 }.takeLast(6).let { if (it.size < 3) 0 else it.average().roundToInt() }
     val bestJumpMm: Int get() = sessions.flatMap { it.jumpsMm }.maxOrNull() ?: 0
@@ -149,14 +168,14 @@ class SportState(val sessions: List<Session>) {
 
     /**
      * Where he may be with [lv] in [weeks] weeks if he goes on like the last [TREND_WEEKS], as a range for the set to
-     * the max; what was done with other weights is turned into repetitions with this one. Null before there are four sessions with it over two weeks. A trend of few points is held back towards none.
+     * the max; what was done with other weights is turned into repetitions with this one. Null before it was done to the max three times over two weeks. A trend of few points is held back towards none.
      */
     fun outlook(lv: Level, weeks: Float, nowMs: Long): IntRange? {
         val c = caps[lv.ex] ?: return null
         val moved = lv.moved(MASS)
         val now = c.reps(moved)
         val p = trained.filter { days(it.id, nowMs) <= TREND_WEEKS * 7 }.mapNotNull { s -> s.maxSet(lv.ex)?.takeIf { s.mode != Mode.BACK }?.let { days(nowMs, s.id) / 7f to 30f * (it.level.moved(MASS) * (1 + it.worth / 30f) / moved - 1) } }
-        if (p.size < 4 || p.last().first - p.first().first < 2f) return null
+        if (p.size < 3 || p.last().first - p.first().first < 2f) return null
         val mx = p.map { it.first }.average(); val my = p.map { it.second }.average()
         val sxx = p.sumOf { (it.first - mx) * (it.first - mx) }
         val slope = p.sumOf { (it.first - mx) * (it.second - my) } / sxx * (p.size / (p.size + 4.0))

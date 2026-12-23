@@ -4,22 +4,15 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.kinect.BodyHub
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.core.kinect.BodyFrame
-import io.github.bogdanr.polyorama.core.kinect.BodyPerson
 import io.github.bogdanr.polyorama.core.kinect.BodySnap
 import io.github.bogdanr.polyorama.core.kinect.Visibility
 import io.github.bogdanr.polyorama.core.learn.body.Reach
 import io.github.bogdanr.polyorama.core.sport.ArmSignal
-import io.github.bogdanr.polyorama.core.sport.Who
-import kotlin.math.abs
-import kotlin.math.hypot
+import io.github.bogdanr.polyorama.core.sport.Follower
 
 /**
- * The one person the wall trains with (plan sport-v1; owner 2026-12-22: a child's repetitions must never count as his).
- *
- * - Until someone is chosen it follows whoever is nearest the wall, and says how tall they are.
- * - [choose] keeps that person: another body in view, however close, is never counted. Lost for a moment, they are
- *   found again by their height; on the floor ([low]) by the place, since nobody is tall there.
- * - Every camera frame reaches [onHead] on the feed thread (a jump lasts 15 frames; the drawing may skip some).
+ * The one person the wall trains with, from the camera's frames: [Follower] says who it is. Every camera frame reaches
+ * [onHead] on the feed thread (a jump lasts 15 frames; the drawing may skip some).
  */
 class SportBody(private val svc: AgentService) {
     /** The chosen person's head: room metres, really [seen] (not cut off, not guessed), frame time. Feed thread. */
@@ -28,21 +21,14 @@ class SportBody(private val svc: AgentService) {
     @Volatile var onHead: Head? = null
     /** Rows, presses, curls, the band: the hands are followed instead, and [onHead] gets how far they have come as a height going down. */
     @Volatile var arms: ArmSignal? = null
-    /** Push-ups and rows: nobody stands straight, so a lost person is found by the place. */
-    @Volatile var low = false
-    /** A standing exercise is being counted: someone much taller or smaller is not the person who began it. */
-    @Volatile var strict = false
-
-    private class Seen { val reach = Reach(); var at = 0L; var wrongSince = 0L
-        val cm get() = (reach.base + BodyPerson.CROWN_ABOVE_HEAD).let { if (it in 0.7f..2.25f) it * 100f else Float.NaN } }
+    /** See [Follower.low], [Follower.strict]. */
+    var low: Boolean get() = follow.low; set(v) = synchronized(lock) { follow.low = v }
+    var strict: Boolean get() = follow.strict; set(v) = synchronized(lock) { follow.strict = v }
 
     private val lock = Any()
-    private val seen = HashMap<Int, Seen>()
+    private val follow = Follower()
+    private val bodies = ArrayList<Follower.Body>()
     private var hub: BodyHub? = null
-    private var chosen = false
-    private var chosenCm = Float.NaN
-    private var refused = -1
-    private var x = 0f; private var y = 0f; private var z = 0f
 
     @Volatile var track = -1; private set
     /** How many bodies are in view. */
@@ -51,6 +37,10 @@ class SportBody(private val svc: AgentService) {
     @Volatile private var frameAt = 0L
     /** The followed person's height from their standing head, cm; NaN = not yet. */
     @Volatile var statureCm = Float.NaN; private set
+    /** The height the chosen one is known by, cm; NaN = not yet. */
+    @Volatile var knownCm = Float.NaN; private set
+    /** Somebody is there, and is not the one chosen. */
+    @Volatile var stranger = false; private set
 
     /** ms since the followed person was last in a frame. */
     fun lostMs(now: Long): Long = if (lastAt == 0L) Long.MAX_VALUE else now - lastAt
@@ -66,65 +56,44 @@ class SportBody(private val svc: AgentService) {
     fun stop() {
         hub?.unlisten(listener); hub = null
         onHead = null; arms = null
-        synchronized(lock) { seen.clear(); track = -1; people = 0; lastAt = 0; statureCm = Float.NaN }
+        synchronized(lock) { follow.clear(); track = -1; people = 0; lastAt = 0; statureCm = Float.NaN; stranger = false }
     }
 
-    /** From now on only the person followed now, [cm] tall as far as is known (NaN = learn it from them). */
-    fun choose(cm: Float) = synchronized(lock) { chosen = true; chosenCm = if (cm.isNaN()) statureCm else cm; refused = -1 }
-
-    fun release() = synchronized(lock) { chosen = false; chosenCm = Float.NaN; refused = -1; low = false; strict = false }
+    /** See [Follower.choose], [Follower.accept], [Follower.release]. */
+    fun choose(expectCm: Float) = synchronized(lock) { follow.choose(expectCm) }
+    fun accept() = synchronized(lock) { follow.accept(); stranger = false }
+    fun release() = synchronized(lock) { follow.release(); stranger = false }
 
     private fun frame(f: BodyFrame) {
         val h = hub ?: return
         val head = BodyFrame.Staples.HEAD
         val hands = arms
+        frameAt = android.os.SystemClock.elapsedRealtime()
         var got = false; var sees = false; var hx = 0f; var hy = 0f; var hz = 0f; var here = false
         synchronized(lock) {
             h.read { t ->
                 people = t.people.count { it.lastMs == f.tMs }
-                for (p in t.people) {
-                    val hd = p.points[head]
-                    if (p.lastMs != f.tMs || !hd.known) continue
-                    val s = seen.getOrPut(p.id) { Seen() }
-                    s.at = f.tMs
-                    s.reach.move(hd.smooth[1], f.tMs)
+                bodies.clear()
+                for (p in t.people) p.points[head].let { hd ->
+                    if (p.lastMs == f.tMs && hd.known) bodies += Follower.Body(p.id, hd.smooth[0], hd.smooth[1], hd.smooth[2], p.posture == STANDING && !p.cutTop && !p.cutBottom)
                 }
-                var me = t.people.firstOrNull { it.id == track && it.points[head].known }
-                if (me != null && me.lastMs == f.tMs && chosen && strict && !chosenCm.isNaN()) {
-                    // The tracker can hand a number over when two people cross: a child is not a small adult.
-                    val s = seen[me.id]
-                    val cm = s?.cm ?: Float.NaN
-                    if (!cm.isNaN() && (cm > chosenCm + TALLER_CM || cm < chosenCm - SMALLER_CM)) {
-                        if (s!!.wrongSince == 0L) s.wrongSince = f.tMs
-                        if (f.tMs - s.wrongSince > WRONG_MS) { refused = me.id; me = null; track = -1 }
-                    } else s?.wrongSince = 0L
-                }
-                if (me == null || me.lastMs != f.tMs && f.tMs - lastAtFrame > GAP_MS) {
-                    val near = t.people.filter { it.lastMs == f.tMs && it.points[head].known && it.id != refused }
-                    val next = when {
-                        !chosen -> near.maxByOrNull { it.points[head].smooth[2] }
-                        low || chosenCm.isNaN() -> near.minByOrNull { off(it) }?.takeIf { off(it) < NEAR_M }
-                        else -> near.filter { p -> seen[p.id]?.cm?.let { !it.isNaN() && Who.same(it.toDouble(), chosenCm.toDouble()) } == true }.minByOrNull { off(it) }
-                    }
-                    if (next != null) { me = next; track = next.id; refused = -1 } else if (!chosen) track = -1
-                }
-                if (me != null && me.lastMs == f.tMs) {
+                val him = follow.move(bodies, f.tMs)
+                val me = him?.let { b -> t.people.firstOrNull { it.id == b.id } }
+                if (me != null) {
                     val hd = me.points[head]
-                    x = hd.smooth[0]; y = hd.smooth[1]; z = hd.smooth[2]
                     got = true
                     sees = hd.visibility == Visibility.SEEN && !me.cutTop
+                    cutTop = me.cutTop
                     // The counter wants the steady head, the jump the raw one: a filter would round its top off.
-                    hx = x; hz = z; hy = if (raw) hd.pos[1] else y
-                    if (hands != null) { hy = -hands.move(me, f.tMs); got = !hy.isNaN(); here = true }
+                    hx = hd.smooth[0]; hz = hd.smooth[2]; hy = if (raw) hd.pos[1] else hd.smooth[1]
+                    if (reachOf != me.id) { reachOf = me.id; reach.lost(); touchAt = 0 }
+                    if (reach.move(hd.smooth[1], f.tMs)) touchAt = f.tMs
+                    if (hands != null) { hy = -hands.move(me, t.room, f.pitchDeg, f.tMs); got = !hy.isNaN(); here = true }
                 }
             }
-            val s = seen[track]
-            statureCm = s?.cm ?: Float.NaN
-            if (chosen && chosenCm.isNaN() && !statureCm.isNaN() && !low) chosenCm = statureCm
-            seen.entries.removeAll { f.tMs - it.value.at > FORGET_MS }
+            track = follow.track; statureCm = follow.statureCm; stranger = follow.stranger; knownCm = follow.chosenCm
         }
         if (got || here) {
-            lastAtFrame = f.tMs
             lastAt = android.os.SystemClock.elapsedRealtime()
             if (got) onHead?.at(hx, hy, hz, sees, f.tMs)
         }
@@ -132,11 +101,20 @@ class SportBody(private val svc: AgentService) {
 
     /** The jump meter is listening: the head as measured, not smoothed. */
     @Volatile var raw = false
-    private var lastAtFrame = 0L
-
-    private fun off(p: BodyPerson) = p.points[BodyFrame.Staples.HEAD].smooth.let { hypot(it[0] - x, it[2] - z) + if (low) 0f else 0.2f * abs(it[1] - y) }
 
     // ---- where on the wall (drawing thread) ----------------------------------------------------------
+
+    /** The followed head against its own standing height: a jump under a card chooses it, as in the lessons. */
+    private val reach = Reach()
+    private var reachOf = -1
+    private var touchAt = 0L
+    /** How far up the jump is, 0..1; NaN = not known yet. */
+    val rise: Float get() = synchronized(lock) { if (reachOf != track || reach.base.isNaN()) Float.NaN else reach.frac }
+    val crouching: Boolean get() = synchronized(lock) { reachOf == track && reach.dipM > DIP_M }
+    /** The head's touch since the last call (frame time), or 0. */
+    fun jumped(): Long = synchronized(lock) { touchAt.also { touchAt = 0 } }
+    /** Design px per metre where they stood at the last [px]. */
+    var pxPerM = Float.NaN; private set
 
     private val snap = BodySnap()
     private val q = FloatArray(3)
@@ -151,18 +129,31 @@ class SportBody(private val svc: AgentService) {
             if (p.id != track || !p.known(k)) continue
             val o = k * 3
             if (!snap.room.toWallPx(p.smooth[o], p.smooth[o + 1], p.smooth[o + 2], snap.pitchDeg, Design.W.toInt(), Design.H.toInt(), q) || q[2] <= 1f) return Float.NaN
+            pxPerM = q[2]
             return q[0]
         }
         return Float.NaN
     }
 
+    /**
+     * Each body's outline in the camera's picture (0..640, 0..480), [me] = the followed one: what the wall shows of what it
+     * sees. [flip]: turn it over so that it moves the way he does, like a mirror (p3's camera looks at the wall, from behind him).
+     */
+    fun shapes(now: Long, draw: (u: IntArray, v: IntArray, me: Boolean, flip: Boolean) -> Unit) {
+        val h = hub ?: return
+        if (now - frameAt > GAP_MS || !h.snapshot(snap)) return
+        val flip = snap.room.wallU(0f) > 0.5f
+        for (i in 0 until snap.n) snap.people[i].let { p -> if (p.outlineU.size > 2) draw(p.outlineU, p.outlineV, p.id == track, flip) }
+    }
+
+    /** The followed person's head is above the picture: too near the wall. */
+    @Volatile var cutTop = false; private set
+
     private companion object {
-        const val GAP_MS = 500L
-        const val FORGET_MS = 3000L
-        const val NEAR_M = 1.0f
-        const val TALLER_CM = 12f
-        /** The split stance and tired knees take a few cm; a child is far below. */
-        const val SMALLER_CM = 20f
-        const val WRONG_MS = 1000L
+        const val GAP_MS = Follower.GAP_MS
+        /** [BodyFrame.POSTURES]. */
+        const val STANDING = 1
+        /** The head this far below standing: crouching for a jump. */
+        const val DIP_M = 0.12f
     }
 }

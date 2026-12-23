@@ -177,6 +177,22 @@ class WallKit {
         }
     }
 
+    /** The head under a card: a dot that climbs with it ([frac] 0..1) to the bar at [top]; touching the bar answers. */
+    fun reach(c: Canvas, cx: Float, top: Float, accent: Int, a: Float, frac: Float) {
+        val rest = top + REACH_PX
+        // The way up: a faint track from the dot to the target.
+        line.strokeWidth = 3f
+        line.color = Design.withAlpha(Design.FAINT, a)
+        c.drawLine(cx, rest, cx, top, line)
+        // The target: a short bar under the card, lit as the head nears it.
+        line.strokeWidth = Design.STROKE
+        line.color = Design.withAlpha(Design.mix(Design.DIM, accent, frac), a)
+        c.drawLine(cx - 34f, top, cx + 34f, top, line)
+        // The head.
+        fill.color = Design.withAlpha(accent, a)
+        c.drawCircle(cx, rest - REACH_PX * frac, REACH_R, fill)
+    }
+
     /** A ring filling clockwise from the top: the wall's own suggestion counting down. */
     fun ring(c: Canvas, cx: Float, cy: Float, radius: Float, frac: Float, color: Int) {
         r.set(cx - radius, cy - radius, cx + radius, cy + radius)
@@ -243,6 +259,8 @@ class WallKit {
     }
 
     companion object {
+        const val REACH_PX = 60f
+        private const val REACH_R = 12f
         /** Questions: thin numbers, large but kept in the top band (the mockups' 96 px). */
         const val QUESTION = 96f
         const val CARD_TEXT = 80f

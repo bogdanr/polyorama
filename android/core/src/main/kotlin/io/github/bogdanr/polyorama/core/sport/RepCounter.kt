@@ -27,7 +27,7 @@ class RepCounter(
     private val liftsFirst: Boolean = false,
     /** How much the point trembles when he stands still, m: the head 2.5 cm, a hand more. */
     private val stillM: Float = STEADY_M,
-) {
+) : Counter {
     /** One repetition: [depthM] from the start, [downMs] lowering, [upMs] lifting, and the mean speed of the lift over the middle of its way, m/s. */
     data class Rep(val tMs: Long, val depthM: Float, val downMs: Int, val upMs: Int, val upSpeed: Float, val full: Boolean)
 
@@ -40,6 +40,8 @@ class RepCounter(
         SHALLOW,
         /** Down and up, but it was a bend, a step or a sit: not this exercise. */
         OTHER,
+        /** He stood up from the floor ([SwingCounter]). */
+        UP,
     }
 
     private val ys = FloatArray(N)
@@ -54,10 +56,10 @@ class RepCounter(
     private var baseX = 0f
     private var baseZ = 0f
     private val list = ArrayList<Rep>()
-    val reps: List<Rep> get() = list
+    override val reps: List<Rep> get() = list
 
     /** How deep he is now, 0 = the top .. 1 = a full repetition; for the figure and the ridge. */
-    var depth = 0f
+    override var depth = 0f
         private set
     /** When something last moved (a repetition or a dip), ms. */
     var movedAt = 0L
@@ -79,9 +81,9 @@ class RepCounter(
     }
 
     /** The person was lost or walked away: the repetitions stay, the start position is learnt again. */
-    fun lost() { n = 0; h = 0; base = Float.NaN; depth = 0f; down = false; waitTill = 0; stillAt = 0 }
+    override fun lost() { n = 0; h = 0; base = Float.NaN; depth = 0f; down = false; waitTill = 0; stillAt = 0 }
 
-    fun move(x: Float, y: Float, z: Float, tMs: Long): Event {
+    override fun move(x: Float, y: Float, z: Float, tMs: Long): Event {
         if (n > 0 && tMs <= ts[at(0)]) return Event.NONE
         ys[h] = y; xs[h] = x; zs[h] = z; ts[h] = tMs
         h = (h + 1) % N
@@ -122,6 +124,8 @@ class RepCounter(
         if (d < COUNT * fullM) return Event.SHALLOW
         val v = liftSpeed(d)
         val out = (minAt - downAt).toInt(); val back = (tMs - minAt).toInt()
+        // No arm is that quick: the hand's point jumped (the owner's presses of 2026-12-23: lifts of 30 to 100 ms at 6 to 16 m/s).
+        if (liftsFirst && (out < MIN_LIFT_MS || v > MAX_LIFT)) return Event.OTHER
         list += Rep(minAt, d, if (liftsFirst) back else out, if (liftsFirst) out else back, v, d >= FULL * fullM)
         return Event.REP
     }
@@ -205,6 +209,8 @@ class RepCounter(
         const val COUNT = 0.70f
         const val FULL = 0.90f
         const val MIN_MS = 500L
+        private const val MIN_LIFT_MS = 180
+        private const val MAX_LIFT = 3f
         const val MAX_MS = 12_000L
         const val SLIDE_M = 0.42f
         const val STEADY_MS = 500L
@@ -231,6 +237,7 @@ class RepCounter(
 class JumpMeter {
     private val ys = FloatArray(N)
     private val ts = LongArray(N)
+    private val used = BooleanArray(N)
     private var n = 0
     private val steady = ArrayDeque<Pair<Long, Float>>()
 
@@ -268,24 +275,37 @@ class JumpMeter {
         return if (over) apex() else 0f
     }
 
-    /** Fits y = a + b t - g/2 t²; 0 when it is no free flight. */
+    /**
+     * Fits y = a + b t - g/2 t²; 0 when it is no free flight. The feet still push at the first frames and touch again at
+     * the last, and the tracker may be off in one: a third of the frames may be left out, the worst first (two of the
+     * owner's four jumps of 2026-12-23 were refused for that).
+     */
     private fun apex(): Float {
-        if (n < 4) return 0f
-        var st = 0.0; var stt = 0.0; var sy = 0.0; var sty = 0.0
-        for (i in 0 until n) {
-            val t = (ts[i] - ts[0]) / 1000.0
-            val y = ys[i] + G / 2 * t * t
-            st += t; stt += t * t; sy += y; sty += t * y
+        for (i in 0 until n) used[i] = true
+        var k = n
+        val least = maxOf(4, n - n / 3)
+        while (k >= 4) {
+            var st = 0.0; var stt = 0.0; var sy = 0.0; var sty = 0.0
+            for (i in 0 until n) if (used[i]) {
+                val t = (ts[i] - ts[0]) / 1000.0
+                val y = ys[i] + G / 2 * t * t
+                st += t; stt += t * t; sy += y; sty += t * y
+            }
+            val den = k * stt - st * st
+            if (den < 1e-9) return 0f
+            val b = (k * sty - st * sy) / den
+            val a = (sy - b * st) / k
+            var e = 0.0; var worst = -1; var far = 0.0
+            for (i in 0 until n) if (used[i]) {
+                val t = (ts[i] - ts[0]) / 1000.0; val r = ys[i] - (a + b * t - G / 2 * t * t)
+                e += r * r; if (abs(r) > far) { far = abs(r); worst = i }
+            }
+            rms = sqrt(e / k).toFloat()
+            if (rms <= MAX_RMS) return (a + b * b / (2 * G) - base).toFloat().let { if (it in 0.05f..0.9f) it else 0f }
+            if (k == least) return 0f
+            used[worst] = false; k--
         }
-        val den = n * stt - st * st
-        if (den < 1e-9) return 0f
-        val b = (n * sty - st * sy) / den
-        val a = (sy - b * st) / n
-        var e = 0.0
-        for (i in 0 until n) { val t = (ts[i] - ts[0]) / 1000.0; val r = ys[i] - (a + b * t - G / 2 * t * t); e += r * r }
-        rms = sqrt(e / n).toFloat()
-        val top = (a + b * b / (2 * G) - base).toFloat()
-        return if (rms > MAX_RMS || top !in 0.05f..0.9f) 0f else top
+        return 0f
     }
 
     private companion object {

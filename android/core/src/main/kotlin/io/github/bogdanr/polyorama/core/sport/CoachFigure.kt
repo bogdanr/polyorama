@@ -520,9 +520,13 @@ class CoachFigure {
          */
         fun travel(ex: Exercise): Float = travels[ex.ordinal]
 
+        /** How high the head is as [ex] begins, statures. */
+        fun start(ex: Exercise): Float = starts[ex.ordinal]
+        private val starts: FloatArray by lazy { val f = CoachFigure(); FloatArray(Exercise.entries.size) { f.pose(Exercise.entries[it], 0f); f.top } }
+
         private fun measure(ex: Exercise, f: CoachFigure): Float = when (ex.track) {
             Track.HEAD -> -f.top
-            Track.OVER, Track.NEAR -> f.hand[0][1]
+            Track.OVER, Track.NEAR, Track.ELBOWS -> f.hand[0][1]
             Track.APART -> f.hand[0][2] - f.hand[1][2]
         }
 

@@ -21,6 +21,8 @@ enum class Track {
     HEAD,
     /** The hands rise over the shoulders. */
     OVER,
+    /** The elbows come up beside the trunk, bent over: a row. */
+    ELBOWS,
     /** The hands come up to the body and vanish against it. */
     NEAR,
     /** The hands go apart. */
@@ -63,8 +65,8 @@ enum class Exercise(
     PUSH_FEET_UP("push_feet_up", Group.PUSH, 0.72f, 0.80f, Load.VEST, endLoss = 0.75f),
 
     BAND_APART("band_apart", Group.PULL, 0.05f, load = Load.BAND, track = Track.APART),
-    ROW("row", Group.PULL, 0f, 1f, Load.PAIR, Track.NEAR, stopShort = true),
-    ROW_BAR("row_bar", Group.PULL, 0f, 1f, Load.BAR, Track.NEAR, stopShort = true),
+    ROW("row", Group.PULL, 0f, 1f, Load.PAIR, Track.ELBOWS, stopShort = true),
+    ROW_BAR("row_bar", Group.PULL, 0f, 1f, Load.BAR, Track.ELBOWS, stopShort = true),
 
     PRESS("press", Group.PRESS, 0f, 1f, Load.PAIR, Track.OVER, endLoss = 0.70f, stopShort = true),
 

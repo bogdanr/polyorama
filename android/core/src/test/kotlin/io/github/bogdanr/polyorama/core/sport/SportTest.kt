@@ -4,6 +4,7 @@ import io.github.bogdanr.polyorama.core.learn.Child
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.test.Test
@@ -100,11 +101,51 @@ class RepCounterTest {
     }
 }
 
+class SwingCounterTest {
+    /** The head as the camera gives it on the floor: it trembles, and for a frame or two it is a shoulder or a hand. */
+    private class Floor(val c: Counter = Counter.of(Exercise.PUSH, 1.74f)) {
+        var t = 1000L; var k = 0; val rnd = Random(7); var y = 1.6f
+        val events = ArrayList<RepCounter.Event>()
+        fun at(v: Float) {
+            y = v; k++
+            val seen = if (v < 0.9f) v + rnd.nextGaussian().toFloat() * 0.015f + (if (k % 17 < 2) -0.15f else 0f) else v
+            events += c.move(0f, seen, 2.6f, t); t += 33
+        }
+        fun hold(ms: Int) { val v = y; repeat(ms / 33) { at(v) } }
+        fun to(v: Float, ms: Int) { val a = y; val n = ms / 33; for (i in 1..n) at(a + (v - a) * (1 - cos(PI * i / n).toFloat()) / 2) }
+        fun count(e: RepCounter.Event) = events.count { it == e }
+    }
+
+    /** The owner's first set, 2026-12-23, that the wall counted as none: he begins a second after his hands touch the floor, rests on nothing, then stands up over his knees. */
+    @Test fun threeFromStandingToStanding() {
+        val f = Floor()
+        f.hold(1000); f.to(0.67f, 1000); f.hold(300); f.to(0.58f, 300); f.hold(900)
+        f.to(0.24f, 500); f.hold(300); f.to(0.55f, 500); f.hold(300); f.to(0.22f, 700); f.hold(200); f.to(0.54f, 600); f.hold(200); f.to(0.24f, 500); f.hold(300); f.to(0.64f, 800)
+        assertEquals(3, f.c.reps.size, "${f.c.reps}")
+        f.hold(700); f.to(0.79f, 250); f.to(0.57f, 400); f.to(1.6f, 800); f.hold(1000)
+        assertEquals(3, f.c.reps.size, "${f.c.reps}")
+        assertTrue(f.c.reps.all { it.depthM in 0.25f..0.42f && it.upSpeed > 0.2f }, "${f.c.reps}")
+        assertTrue(f.events.indexOfLast { it == RepCounter.Event.UP } > f.events.indexOfLast { it == RepCounter.Event.REP })
+    }
+
+    /** Ten in a row, the arms bending less as he tires; the first push up from lying down is not one, nor is half of one. */
+    @Test fun lyingDownFirstAndHalvesDoNotCount() {
+        val f = Floor()
+        f.hold(1000); f.to(0.2f, 1500); f.hold(1500); f.to(0.6f, 700); f.hold(500)
+        assertEquals(0, f.c.reps.size, "${f.c.reps}")
+        for (i in 0 until 10) { f.to(0.24f, 900); f.to(0.60f - 0.004f * i, 600 + 60 * i); f.hold(150) }
+        assertEquals(10, f.c.reps.size, "${f.c.reps}")
+        f.to(0.44f, 500); f.to(0.57f, 400); f.hold(400)
+        assertEquals(10, f.c.reps.size)
+        assertEquals(1, f.count(RepCounter.Event.READY))
+    }
+}
+
 class ArmSignalTest {
     /** The hand is lost against the body at the top of a curl, seen again on the way down: still one repetition each. */
     @Test fun curlsWhoseTopIsHiddenAreCounted() {
         val full = 0.30f
-        val s = ArmSignal(Track.NEAR, full); val c = RepCounter(full, liftsFirst = true, stillM = 0.06f)
+        val s = ArmSignal(Track.NEAR, full, 1.74f); val c = RepCounter(full, liftsFirst = true, stillM = 0.06f)
         var t = 1000L; val rnd = Random(2)
         fun at(up: Float) { val y = if (up > 0.22f) null else -0.65f + up + rnd.nextGaussian().toFloat() * 0.01f; val v = s.near(y, t); if (!v.isNaN()) c.move(0f, -v, 0f, t); t += 33 }
         repeat(30) { at(0f) }
@@ -117,15 +158,33 @@ class ArmSignalTest {
         assertEquals(7, c.reps.size)
     }
 
-    /** Overhead the picture ends: held up there it stays up, and comes back at the shoulders. */
+    private class Arms(val ex: Exercise) {
+        val full = Counter.fullM(ex, 1.74f); val s = ArmSignal(ex.track, full, 1.74f); val c = Counter.of(ex, 1.74f)
+        var t = 1000L; var y = 0f; val rnd = Random(3)
+        fun at(head: Float, edge: Float) { y = edge; val v = s.beside(head, edge + rnd.nextGaussian().toFloat() * 0.015f); if (!v.isNaN()) c.move(0f, -v, 0f, t); t += 33 }
+        fun hold(head: Float, ms: Int) { val e = y; repeat(ms / 33) { at(head, e) } }
+        fun to(head: Float, edge: Float, ms: Int) { val a = y; val n = ms / 33; for (i in 1..n) at(head, a + (edge - a) * i / n) }
+    }
+
+    /** The owner's first rows, 2026-12-23: he takes the bar, six rows, he stands up with it, and only the six count. */
+    @Test fun sixRowsAndTheBarPutDown() {
+        val a = Arms(Exercise.ROW_BAR)
+        a.y = 1.1f; a.hold(1.6f, 1000); a.y = 0.44f; a.hold(0.93f, 700); a.hold(1.1f, 800)
+        repeat(6) { a.to(1.15f, 0.78f, 100); a.to(1.2f, 1.22f, 350); a.hold(1.2f, 250); a.to(1.15f, 0.78f, 450); a.to(1.1f, 0.46f, 60); a.hold(1.1f, 700) }
+        assertEquals(6, a.c.reps.size, "${a.c.reps}")
+        assertTrue(a.c.reps.all { it.full && it.upMs > 200 && it.upSpeed in 0.3f..4f }, "${a.c.reps}")
+        a.to(0.95f, 0.46f, 600); a.to(1.4f, 1.08f, 500); a.hold(1.6f, 2000); a.y = 0.44f; a.hold(1.0f, 1000)
+        assertEquals(6, a.c.reps.size, "${a.c.reps}")
+    }
+
+    /** Over the picture's edge the hands are simply up; half way up and back is not a press. */
     @Test fun pressesOutOfThePictureAreCounted() {
-        val full = 0.42f
-        val s = ArmSignal(Track.OVER, full); val c = RepCounter(full, liftsFirst = true, stillM = 0.06f)
-        var t = 1000L
-        fun at(up: Float) { val v = s.over(if (up in 0.10f..0.40f) up else null, up > 0.40f, t); c.move(0f, -v, 0f, t); t += 33 }
-        repeat(30) { at(0f) }
-        repeat(5) { for (i in 0..18) at(0.56f * i / 18); repeat(10) { at(0.56f) }; for (i in 0..45) at(0.56f * (1 - i / 45f)); repeat(10) { at(0f) } }
-        assertEquals(5, c.reps.size)
+        val a = Arms(Exercise.PRESS)
+        a.y = 1.40f; a.hold(1.6f, 1000)
+        repeat(5) { a.to(1.6f, 1.80f, 500); a.y = Float.POSITIVE_INFINITY; a.hold(1.6f, 400); a.y = 1.80f; a.to(1.6f, 1.45f, 900); a.hold(1.6f, 300) }
+        assertEquals(5, a.c.reps.size, "${a.c.reps}")
+        a.to(1.6f, 1.60f, 400); a.to(1.6f, 1.45f, 400); a.hold(1.6f, 500)
+        assertEquals(5, a.c.reps.size, "${a.c.reps}")
     }
 }
 
@@ -299,22 +358,78 @@ class ProgrammeTest {
     private fun Plan.last(ex: Exercise) = works().last { it.ex == ex }
     private fun SportState.reps(ex: Exercise, kg: Float = 0f) = caps[ex]!!.reps(Level(ex, kg).moved(SportState.MASS))
 
-    @Test fun theFirstSessionFindsOutWhereHeIs() {
+    /** A session of easy sets done as asked, one set to the max giving [can] where there is one. */
+    private fun follow(s: SportState, t: Long, g: Gear, can: (Step.Work) -> Int): List<SportRec> {
+        val p = Programme.plan(s, t, g)
+        return listOf(SportRec.Begin(++seq, t, "me", t, p.mode)) +
+            p.works().filter { it.index >= 0 }.map { w -> SportRec.Did(++seq, t + 1000 + seq, "me", t, DoneSet(w.ex, w.kg, w.index, w.side, w.goal, w.max, if (w.max) can(w) else w.goal)) } +
+            SportRec.End(++seq, t + 900_000, "me", t, 7, 800_000)
+    }
+
+    /** Owner 2026-12-23: he left after 2 of 8 squats, came back and did 8 of 8: the two say nothing of what he can do. */
+    @Test fun aSetBrokenOffIsNotHisMax() {
+        fun did(i: Int, reps: Int, goal: Int = 8) = SportRec.Did(++seq, T0 + 60_000L * i, "me", T0, set(Exercise.SQUAT, i, goal, false, reps))
+        val begin = SportRec.Begin(++seq, T0, "me", T0, Mode.START); val end = SportRec.End(++seq, T0 + 900_000, "me", T0, 4, 800_000)
+        fun says(vararg d: SportRec) = state(listOf(begin) + d + end).expected(Level(Exercise.SQUAT, 0f), false)
+        assertNull(says(did(0, 2), did(1, 8)))
+        // Left for good with Back: kept without a goal.
+        assertNull(says(did(0, 2, goal = 0)))
+        // Short at the end, it was all he had.
+        assertTrue(says(did(0, 8), did(1, 5))!!.first in 4f..7f)
+    }
+
+    /** Dev: what the wall makes of a real log (SPORT_LOG = its file), sessions ahead. */
+    @Test fun aRealLog() {
+        val recs = java.io.File(System.getenv("SPORT_LOG") ?: return).readLines().mapNotNull { SportRec.decode(it) }
+        val s = SportState.rebuild(recs).values.first()
+        for (ex in Exercise.entries) s.expected(Level(ex, s.sessions.last().of(ex).lastOrNull()?.kg ?: continue), false).let { println("log: ${ex.id} expects $it") }
+        for (d in listOf(1, 2, 3)) Programme.plan(s, recs.last().tMs + d * DAY, gear).let { p -> println("log: +$d days ${p.mode} ${p.why} max ${p.toMax}: " + p.works().joinToString { "${it.ex.id} ${it.kg} x${it.goal}" }) }
+    }
+
+    /** Owner 2026-12-23: "if I do every exercise as many as I can, I don't leave my bed for a week. One at a time." */
+    @Test fun oneExerciseAtATimeGoesToTheMax() {
+        val recs = ArrayList<SportRec>(); var t = T0; val turns = ArrayList<Exercise?>(); val seenBefore = HashMap<Group, Int>()
+        for (k in 0..17) {
+            val p = Programme.plan(state(recs), t, gear)
+            assertTrue(p.works().filter { it.max && it.side == 0 }.size <= 1, "session $k: ${p.works()}")
+            if (k < 2) { assertEquals(Mode.START to Plan.Why.FIRST, p.mode to p.why); assertNull(p.toMax); assertEquals(8, p.works().size) }
+            // Nothing goes to the max before two easy sessions with it.
+            p.toMax?.let { assertTrue(seenBefore.getValue(it.group) >= Programme.EASY, "$k $it") }
+            for (g in p.works().map { it.ex.group }.distinct()) seenBefore.merge(g, 1, Int::plus)
+            turns += p.toMax
+            recs += follow(state(recs), t, gear) { 14 }; t += 7 * DAY / 3
+        }
+        println("sport: to the max, session by session: ${turns.map { it?.id }}")
+        assertTrue(turns.drop(3).none { it == null })
+        assertEquals(6, turns.drop(3).take(8).map { it!!.group }.distinct().size, "$turns")
+    }
+
+    @Test fun theFirstSessionIsEasy() {
         val p = Programme.plan(state(emptyList()), T0)
-        assertEquals(Mode.TEST, p.mode)
-        assertEquals(Plan.Why.FIRST, p.why)
         assertTrue(p.steps.first() is Step.Jumps)
-        val w = p.works()
-        assertTrue(w[0].max && w[0].ex == Exercise.SQUAT && w[1].max && w[1].ex == Exercise.PUSH)
+        assertTrue(p.works().all { !it.max && it.goal in 5..8 }, "${p.works()}")
+        // The day after it is still felt.
+        assertEquals(Plan.Why.TOO_SOON, Programme.plan(state(follow(state(emptyList()), T0, gear) { 0 }), T0 + DAY, gear).why)
+    }
+
+    /** Between two times to the max he stops two or three short of it, and it still goes up. */
+    @Test fun theOthersStopShortAndStillGoUp() {
+        val s = state((0..2).flatMap { session("me", T0 + 3 * it * DAY, 14) })
+        val w = Programme.plan(s, T0 + 9 * DAY).works().filter { !it.max }
+        assertTrue(w.isNotEmpty() && w.all { it.goal in 8..13 }, "$w")
+        val more = state((0..2).flatMap { session("me", T0 + 3 * it * DAY, 14) } + (3..6).flatMap { k -> val t = T0 + 3 * k * DAY
+            listOf(SportRec.Begin(++seq, t, "me", t, Mode.BEAT)) + (0..2).map { i -> SportRec.Did(++seq, t + i, "me", t, set(Exercise.PUSH, i, 10, false, 10)) } })
+        assertEquals(4, more.sinceMax(Exercise.PUSH)); assertEquals(0, s.sinceMax(Exercise.PUSH))
     }
 
     @Test fun recoveredHeTriesOneMoreThanLastTime() {
-        val s = state(session("me", T0, 12, mode = Mode.TEST) + session("me", T0 + 3 * DAY, 12))
-        val p = Programme.plan(s, T0 + 6 * DAY - 3_600_000)
+        val s = state((0..3).flatMap { session("me", T0 + 3 * it * DAY, 12, push = 12) })
+        // The push-ups were last to the max a day later: the squats' turn.
+        val p = Programme.plan(s, T0 + 12 * DAY - 3_600_000)
         assertEquals(Mode.BEAT, p.mode)
-        val l = p.last(Exercise.SQUAT)
-        assertTrue(l.max && l.goal == 13 && l.goal in l.range!!, "$l")
-        assertTrue(p.works().filter { it.ex == Exercise.SQUAT && !it.max }.all { it.goal in 8..11 })
+        val l = p.works().last { it.max }
+        assertTrue(l.goal == 13 && l.goal in l.range!!, "$l")
+        assertTrue(p.works().filter { it.ex == l.ex && !it.max }.all { it.goal in 8..11 })
     }
 
     @Test fun withoutAPauseItIsLighterAndNothingGoesToTheMax() {
@@ -330,29 +445,30 @@ class ProgrammeTest {
         assertEquals(Plan.Why.TIRED, Programme.plan(s, T0 + 12 * DAY, jumpMm = 265).why)
     }
 
-    @Test fun breaksAskForLessThenForATest() {
-        val s = state(session("me", T0, 18, mode = Mode.TEST) + session("me", T0 + 3 * DAY, 16) + session("me", T0 + 6 * DAY, 16))
-        fun at(d: Int) = Programme.plan(s, T0 + (6 + d) * DAY)
+    @Test fun breaksAskForLess() {
+        val s = state((0..3).flatMap { session("me", T0 + 3 * it * DAY, 16) })
+        fun at(d: Int) = Programme.plan(s, T0 + (9 + d) * DAY)
         assertEquals(Mode.SAME, at(9).mode)
-        assertEquals(16, at(9).last(Exercise.SQUAT).goal)
+        assertEquals(1, at(9).works().filter { it.max && it.side == 0 }.size)
+        // After two weeks: less, and nothing to the max on the first day back.
         val back = at(16)
         assertEquals(Mode.BACK, back.mode)
-        assertTrue(back.last(Exercise.SQUAT).goal in 13..15, "${back.last(Exercise.SQUAT)}")
-        assertTrue(back.steps.size < at(4).steps.size || Programme.sets(s) == 2)
-        assertEquals(Plan.Why.LONG_AWAY, at(40).why)
+        assertNull(back.toMax)
+        assertTrue(back.last(Exercise.SQUAT).goal in 11..13, "${back.last(Exercise.SQUAT)}")
+        // After a month: as if new, from what is known.
+        val long = at(40)
+        assertEquals(Mode.START to Plan.Why.LONG_AWAY, long.mode to long.why)
+        assertTrue(long.toMax == null && long.works().all { it.goal in 3..9 }, "${long.works()}")
+        val next = state((0..3).flatMap { session("me", T0 + 3 * it * DAY, 16) } + follow(s, T0 + 49 * DAY, Gear()) { 0 })
+        assertEquals(Mode.START, Programme.plan(next, T0 + 52 * DAY).mode)
     }
 
-    @Test fun everyTwoWeeksATestAndTooEasyGetsAWeight() {
+    @Test fun tooEasyGetsAWeight() {
         val recs = ArrayList<SportRec>()
-        recs += session("me", T0, 24, mode = Mode.TEST)
-        for (i in 1..6) recs += session("me", T0 + i * 7 * DAY / 3, 21 + i / 2)
+        for (i in 0..6) recs += session("me", T0 + i * 7 * DAY / 3, 21 + i / 2)
         val s = state(recs)
-        assertEquals(Plan.Why.RETEST, Programme.plan(s, T0 + 16 * DAY, gear).why)
         val l = Programme.level(s, Group.LEGS, gear)
         assertTrue(l.ex == Exercise.GOBLET && l.kg in 8f..16f, "$l")
-        // Never done: a set to the max first, in a wide range around what the squats say.
-        val w = Programme.plan(s, T0 + 9 * DAY, gear, chosen = mapOf(Group.LEGS to l)).works().first { it.ex.group == Group.LEGS || it.ex.group == Group.HINGE }
-        if (w.ex == Exercise.GOBLET) assertTrue(w.max && w.range!!.let { it.last - it.first >= 4 }, "$w")
         // Without weights: the next kind of squat is the split one, on both feet.
         assertEquals(Exercise.SPLIT, Programme.level(s, Group.LEGS, Gear()).ex)
         assertEquals(Level(Exercise.PUSH), Programme.level(s, Group.PUSH, gear))
@@ -366,10 +482,10 @@ class ProgrammeTest {
         for (k in 0..29) {
             val s = state(recs)
             val p = Programme.plan(s, t, Gear(hand = Gear.parse("2-20/2")))
-            val w = p.works().first { it.ex == Exercise.ROW && it.max }
-            var did = (30 * (can / w.kg - 1) * (if (w.index == 0) 1f else 0.85f) + rnd.nextGaussian().toFloat() * 0.8f).roundToInt().coerceIn(1, Programme.STOP_AT)
+            val w = p.works().filter { it.ex == Exercise.ROW }.let { l -> l.firstOrNull { it.max } ?: l.last() }
+            var did = if (!w.max) w.goal else (30 * (can / w.kg - 1) * (if (w.index == 0) 1f else 0.85f) + rnd.nextGaussian().toFloat() * 0.8f).roundToInt().coerceIn(1, Programme.STOP_AT)
             recs += SportRec.Begin(++seq, t, "me", t, p.mode)
-            recs += SportRec.Did(++seq, t + 1000, "me", t, set(Exercise.ROW, w.index, w.goal, true, did, w.kg))
+            recs += SportRec.Did(++seq, t + 1000, "me", t, set(Exercise.ROW, w.index, w.goal, w.max, did, w.kg))
             recs += SportRec.End(++seq, t + 2000, "me", t, 7, 600_000)
             kgs += w.kg; reps += did
             can += 0.25f; t += 7 * DAY / 3
@@ -379,6 +495,22 @@ class ProgrammeTest {
         assertTrue(reps.drop(4).all { it in 5..22 }, "$reps")
     }
 
+    /** Owner 2026-12-23: the exercise he picks on the wall comes first, the others after it in their order, nothing lost. */
+    @Test fun theExerciseHePicksComesFirst() {
+        val p = Programme.plan(state(emptyList()), T0, gear)
+        val q = p.from(Group.PULL)
+        val works = q.steps.filterIsInstance<Step.Work>()
+        assertTrue(q.steps.first() is Step.Jumps && works.first().ex.group == Group.PULL)
+        assertEquals(works.indexOfLast { it.ex.group == Group.PULL } + 1, works.count { it.ex.group == Group.PULL })
+        assertEquals(p.steps.filter { it !is Step.Work || it.ex.group != Group.PULL }, q.steps.filter { it !is Step.Work || it.ex.group != Group.PULL })
+        assertEquals(p.steps.size, q.steps.size)
+        assertEquals(p.steps, p.from(null).steps)
+        val kid = Programme.play(1)
+        assertEquals(kid.steps, kid.playFrom(Exercise.JUMP).steps)
+        val squats = kid.playFrom(Exercise.SQUAT).steps
+        assertTrue((squats.first() as Step.Work).ex == Exercise.SQUAT && squats.count { it is Step.Work } == 2 && squats.any { it is Step.Jumps })
+    }
+
     /** The owner's barbell has one weight, 25 kg: once it is too light the dumbbells go on from there, and it never comes back. */
     @Test fun aBarbellOfOneWeightHandsOverToTheDumbbells() {
         val own = Gear(hand = Gear.parse("2.5-22.5/1, 24"), bar = listOf(25f), vest = listOf(10f), band = true, adjust = true)
@@ -386,9 +518,9 @@ class ProgrammeTest {
         val recs = ArrayList<SportRec>(); val did = ArrayList<Pair<Level, Int>>()
         for (k in 0..29) {
             val p = Programme.plan(state(recs), t, own)
-            val w = p.works().first { it.ex.group == Group.PULL && it.max }
-            val n = (30 * (can / w.kg - 1) * (if (w.index == 0) 1f else 0.85f) + rnd.nextGaussian().toFloat() * 0.8f).roundToInt().coerceIn(1, Programme.STOP_AT)
-            recs += SportRec.Begin(++seq, t, "me", t, p.mode); recs += SportRec.Did(++seq, t + 1000, "me", t, set(w.ex, w.index, w.goal, true, n, w.kg)); recs += SportRec.End(++seq, t + 2000, "me", t, 7, 600_000)
+            val w = p.works().filter { it.ex.group == Group.PULL }.let { l -> l.firstOrNull { it.max } ?: l.last() }
+            val n = if (!w.max) w.goal else (30 * (can / w.kg - 1) * (if (w.index == 0) 1f else 0.85f) + rnd.nextGaussian().toFloat() * 0.8f).roundToInt().coerceIn(1, Programme.STOP_AT)
+            recs += SportRec.Begin(++seq, t, "me", t, p.mode); recs += SportRec.Did(++seq, t + 1000, "me", t, set(w.ex, w.index, w.goal, w.max, n, w.kg)); recs += SportRec.End(++seq, t + 2000, "me", t, 7, 600_000)
             did += w.level to n; can += 0.6f; t += 7 * DAY / 3
         }
         println("sport: his rows over ten weeks ${did.map { (l, n) -> "${l.text()} x$n" }}")
@@ -427,15 +559,15 @@ class ProgrammeTest {
         assertTrue(!Programme.outgrown(after(20), at, own.copy(vest = listOf(10f, 14f))))
     }
 
-    /** On test day a known weight is not lifted to the max cold; the warm-up teaches nothing. */
-    @Test fun aWarmUpComesBeforeATestWithWeights() {
-        val recs = (0..6).flatMap { k -> val t = T0 + k * 7 * DAY / 3
+    /** Every third time to the max it comes first, and a known weight is not lifted so cold; the warm-up teaches nothing. */
+    @Test fun aWarmUpComesBeforeAFreshMaxWithWeights() {
+        val recs = (0..4).flatMap { k -> val t = T0 + k * 7 * DAY / 3
             listOf(SportRec.Begin(++seq, t, "me", t, if (k == 0) Mode.TEST else Mode.BEAT), SportRec.Did(++seq, t + 1, "me", t, set(Exercise.ROW, 2, 10, true, 10, 20f)), SportRec.End(++seq, t + 2, "me", t, 7, 1)) }
-        val p = Programme.plan(state(recs), T0 + 17 * DAY, gear.copy(bar = emptyList()))
-        assertEquals(Plan.Why.RETEST, p.why)
+        val p = Programme.plan(state(recs), T0 + 12 * DAY, gear.copy(bar = emptyList()))
+        assertEquals(Exercise.ROW, p.toMax)
         val w = p.works().filter { it.ex == Exercise.ROW }
         assertTrue(w[0].index == -1 && w[0].kg == 12f && !w[0].max && w[1].max && w[1].kg == 20f, "$w")
-        val s = state(recs + SportRec.Did(++seq, T0 + 17 * DAY, "me", T0 + 17 * DAY, set(Exercise.ROW, -1, 6, false, 5, 12f)))
+        val s = state(recs + SportRec.Did(++seq, T0 + 12 * DAY, "me", T0 + 12 * DAY, set(Exercise.ROW, -1, 6, false, 5, 12f)))
         assertEquals(20f, s.rung[Group.PULL]!!.kg)
     }
 
@@ -523,11 +655,12 @@ class ProgrammeTest {
                 can += grow
                 val s = state(recs)
                 val p = Programme.plan(s, t)
-                val w = p.works().firstOrNull { it.ex == Exercise.SQUAT && it.max } ?: break
-                val test = p.mode == Mode.TEST
+                val w = p.works().firstOrNull { it.ex == Exercise.SQUAT && it.max }
+                val test = w?.index == 0
                 val did = ((can + rnd.nextGaussian() * 0.8) / if (test) 0.85 else 1.0).roundToInt()
+                if (w == null) { recs += follow(s, t, Gear()) { 12 }; continue }
                 if (k >= 3) { all++; if (did in w.range!!) inside++; off += abs(s.reps(Exercise.SQUAT) - can) }
-                recs += session("me", t, did, mode = p.mode)
+                recs += session("me", t, did, mode = if (test) Mode.TEST else p.mode)
             }
         }
         val share = inside / all.toDouble()
@@ -543,5 +676,95 @@ class ProgrammeTest {
         val s = state((0..7).flatMap { session("me", T0 + it * 7 * DAY / 3, 12 + it / 2) })
         val o = assertNotNull(s.outlook(lv, 2f, T0 + 18 * DAY))
         assertTrue(o.first in 13..15 && o.last in 16..19, "$o")
+    }
+
+    // ---- whom it follows ---------------------------------------------------------------------------
+
+    private class Room(val f: Follower) {
+        var t = 1000L
+        /** [secs] of these bodies standing still; the last one followed. */
+        fun see(secs: Double, vararg b: Follower.Body): Int? { var id: Int? = null; repeat((secs * 30).toInt()) { t += 33; id = f.move(b.toList(), t)?.id }; return id }
+    }
+    private fun man(id: Int, x: Float = 0f, z: Float = 3f) = Follower.Body(id, x, 1.65f, z, true)
+    private fun child(id: Int, x: Float = 0f, z: Float = 3f) = Follower.Body(id, x, 1.03f, z, true)
+
+    /** The owner's first test, 2026-12-23: chosen from under the camera, where half of him is seen; then he comes to the wall. */
+    @Test fun chosenFromUnderTheCameraThenAtTheWall() {
+        val r = Room(Follower())
+        assertEquals(1, r.see(3.0, Follower.Body(1, -0.85f, 1.37f, 1.4f, false)))
+        assertTrue(r.f.statureCm.isNaN())
+        r.f.choose()
+        r.f.strict = true
+        r.see(2.0)
+        assertEquals(2, r.see(0.1, man(2)))
+        assertEquals(2, r.see(5.0, man(2)))
+        assertEquals(173f, r.f.chosenCm, 2f)
+        // And when nobody had ever been seen.
+        val q = Room(Follower().also { it.choose() })
+        q.see(1.0)
+        assertEquals(7, q.see(0.2, man(7, x = -1.5f)))
+    }
+
+    /** First seen bent over something: standing up he is still himself, also after he has gone out and come back. */
+    @Test fun firstSeenBentThenStanding() {
+        val r = Room(Follower().also { it.choose() })
+        r.see(1.0, Follower.Body(1, -0.8f, 1.2f, 2f, true))
+        assertEquals(128f, r.f.chosenCm, 2f)
+        r.f.strict = true
+        assertEquals(1, r.see(2.0, man(1)))
+        assertEquals(173f, r.f.chosenCm, 2f)
+        val q = Room(Follower().also { it.choose() })
+        q.see(1.0, Follower.Body(1, -0.8f, 1.2f, 2f, true))
+        q.see(5.0)
+        assertEquals(2, q.see(2.0, man(2)))
+        assertTrue(!q.f.stranger)
+    }
+
+    /** From the owner's recording, 2026-12-23: crouching and jumping the tracker calls him 1, 2, 1, 2..., and 2 looks 1.47 m tall. */
+    @Test fun aNewNumberWhereHeWasIsStillHim() {
+        val r = Room(Follower())
+        r.see(2.0, man(1)); r.f.choose(); r.f.strict = true
+        for (k in 0..5) {
+            assertEquals(2, r.see(1.6, Follower.Body(2, -0.06f, 1.39f, 3.1f, true)))
+            assertEquals(1, r.see(0.5, man(1)))
+        }
+        assertTrue(!r.f.stranger && r.f.chosenCm > 170f)
+        // A child who was beside him and steps where he was is still the child.
+        r.see(1.0, man(1), child(5, x = 1.2f)); r.see(0.2, man(1), child(5, x = 0.8f))
+        assertEquals(null, r.see(1.0, child(5, x = 0.1f)))
+    }
+
+    /** Twice he was told somebody else was there, 2026-12-23: a grown-up alone who looks small is him; a smaller brother is not his brother. */
+    @Test fun aManWhoLooksSmallIsStillHim() {
+        val r = Room(Follower().also { it.choose(174f); it.strict = true })
+        assertEquals(1, r.see(3.0, Follower.Body(1, 0f, 1.39f, 3f, true)))
+        assertTrue(!r.f.stranger)
+        val p = Room(Follower().also { it.choose(158f); it.strict = true })
+        assertEquals(1, p.see(3.0, man(1)))
+        val q = Room(Follower().also { it.choose(125f); it.strict = true })
+        assertEquals(null, q.see(3.0, Follower.Body(1, 0f, 1.02f, 3f, true)))
+        assertTrue(q.f.stranger)
+    }
+
+    @Test fun aChildIsNeverTakenForHim() {
+        val r = Room(Follower())
+        r.see(2.0, man(1)); r.f.choose(); r.f.strict = true
+        assertEquals(1, r.see(2.0, man(1), child(2, z = 3.5f)))
+        // He goes out; the child alone is a stranger, and is said to be.
+        assertEquals(null, r.see(4.0, child(2, z = 3.5f)))
+        assertTrue(r.f.stranger)
+        assertEquals(3, r.see(1.0, child(2, z = 3.5f), man(3, x = 1f)))
+        assertTrue(!r.f.stranger)
+    }
+
+    /** The father picks the son's name: it says so, and OK takes him. */
+    @Test fun someoneElseIsSaidAndMayBeTaken() {
+        val r = Room(Follower())
+        r.see(2.0, man(1)); r.f.choose(110f)
+        assertEquals(null, r.see(3.0, man(1)))
+        assertTrue(r.f.stranger)
+        r.f.accept()
+        assertEquals(1, r.see(2.0, man(1)))
+        assertTrue(!r.f.stranger)
     }
 }

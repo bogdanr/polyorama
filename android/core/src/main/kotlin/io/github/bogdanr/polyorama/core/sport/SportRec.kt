@@ -75,9 +75,11 @@ sealed class SportRec {
 
 /** What kind of session today is ([Programme.mode] says when). */
 enum class Mode(val id: String) {
-    /** One set to the max, fresh, per exercise: where he is. */
+    /** The first sessions, and the first after a long break: easy, nothing near the max. */
+    START("start"),
+    /** Until 2026-12-23: one set to the max of every exercise on the same day. Only read. */
     TEST("test"),
-    /** Recovered: beat last time. */
+    /** Recovered: one exercise to the max, the others two or three repetitions short of it. */
     BEAT("beat"),
     /** A week or so away: the same as last time. */
     SAME("same"),

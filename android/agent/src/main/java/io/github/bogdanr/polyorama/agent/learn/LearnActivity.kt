@@ -333,21 +333,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         if (!ready || !b.present || b.reach.base.isNaN()) { meterShown = 0f; meterFrac = 0f; return }
         meterShown = minOf(1f, meterShown + 0.12f)
         val a = WallKit.ease(meterShown)
-        val rest = top + REACH_PX
-        val f = b.reach.frac
-        meterFrac += (f - meterFrac) * 0.6f
-        val y = rest - (rest - top) * meterFrac
-        // The way up: a faint track from the dot to the target.
-        kit.line.strokeWidth = 3f
-        kit.line.color = Design.withAlpha(Design.FAINT, a)
-        c.drawLine(cx, rest, cx, top, kit.line)
-        // The target: a short bar under the card, lit as the head nears it.
-        kit.line.strokeWidth = Design.STROKE
-        kit.line.color = Design.withAlpha(Design.mix(Design.DIM, accent, meterFrac), a)
-        c.drawLine(cx - 34f, top, cx + 34f, top, kit.line)
-        // The head.
-        kit.fill.color = Design.withAlpha(accent, a)
-        c.drawCircle(cx, y, REACH_R, kit.fill)
+        meterFrac += (b.reach.frac - meterFrac) * 0.6f
+        kit.reach(c, cx, top, accent, a, meterFrac)
     }
 
     /** Under a card on the lanes: a touch would count now. */
@@ -1978,8 +1965,6 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val COUNTDOWN_MS = 8000L
         /** The head dot: its target this far under the card, its way up, its size (design px). */
         const val REACH_GAP = 30f
-        const val REACH_PX = 60f
-        const val REACH_R = 12f
         const val END_MS = 4500L
         const val HINT_AFTER_MS = 7000L
         const val ACTIVE_GAP_MS = 60_000L

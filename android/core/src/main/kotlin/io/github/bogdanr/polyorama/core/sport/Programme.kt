@@ -23,12 +23,29 @@ sealed class Step {
 /** Today's session. */
 class Plan(val mode: Mode, val why: Why, val steps: List<Step>, val awayDays: Int) {
     enum class Why {
-        /** Never trained here / the test every two weeks / more than four weeks away. */
-        FIRST, RETEST, LONG_AWAY,
+        /** The first sessions / more than four weeks away. */
+        FIRST, LONG_AWAY,
         RESTED, WEEK_AWAY, AWAY,
         /** The last session was too recent / today's jumps are lower than usual. */
         TOO_SOON, TIRED,
         PLAY,
+    }
+
+    /** The exercise that goes to the max today; null = none. */
+    val toMax: Exercise? get() = steps.firstNotNullOfOrNull { st -> (st as? Step.Work)?.takeIf { it.max }?.ex }
+
+    /** The same session begun with [g] (he picked that exercise on the wall): all its sets first, the others after, in their order. */
+    fun from(g: Group?): Plan {
+        val (his, others) = steps.partition { it is Step.Work && it.ex.group == g }
+        if (g == null || his.isEmpty()) return this
+        val (jumps, rest) = others.partition { it is Step.Jumps }
+        return Plan(mode, why, jumps + his + rest, awayDays)
+    }
+
+    /** A child's session begun with [e]: the turns before it are left out. */
+    fun playFrom(e: Exercise): Plan {
+        val at = steps.indexOfFirst { if (it is Step.Work) it.ex == e else e == Exercise.JUMP }
+        return if (at <= 0) this else Plan(mode, why, steps.drop(at), awayDays)
     }
 
     /** About how long it takes, minutes. */
@@ -50,11 +67,18 @@ class Plan(val mode: Mode, val why: Why, val steps: List<Step>, val awayDays: In
  * less (Lasevicius 2018), so past [TOP] the weight changes, not the count; after sets to failure the jump needs up to three days to come back
  * (Morán-Navarro 2017), after sets that stop short a few hours.
  *
+ * One at a time (owner 2026-12-23: "if I do every exercise as many as I can, I don't leave my bed for a week"): in a
+ * session a single exercise has a set to the max, the one that waited longest, so each gets there about every two weeks;
+ * the others stop two or three short, which grows as much (Refalo 2024) and hurts less two days later (Refalo 2023).
+ * A muscle group new to this, or back after four weeks, first has [EASY] easy sessions: even light lowering work days
+ * before makes the hard one hurt less (Lavender & Nosaka 2008, Chen 2012: for one to two weeks). After two weeks away
+ * the first session has no set to the max either.
+ *
  * A session: two pairs of exercises, one after the other within a pair, so a muscle rests while the other works and
  * the weights are changed once. Legs one day, the back of the thighs the next; push-ups and rows every time;
  * shoulders one day, biceps the next. Without weights only what the body alone can do is left.
  *
- * What is only our starting point, until the person's own log says otherwise: the exact day limits, [WORK_SHARE],
+ * What is only our starting point, until the person's own log says otherwise: the exact day limits, [EASY], [WORK_SHARE],
  * [TIRED], the first weights [FIRST_KG], and the shares in [SportState].
  */
 object Programme {
@@ -63,8 +87,13 @@ object Programme {
     const val WEEK_AWAY_DAYS = 6f
     const val AWAY_DAYS = 14f
     const val BACK_DAYS = 28f
-    /** Sessions between two tests (three a week: about two weeks; odd, so both kinds of day get theirs), and in a block of six weeks. */
-    const val TEST_EVERY = 7
+    /** The easy sessions of a muscle group before one to the max; their sets, and what share of the max is asked for if that is known. */
+    const val EASY = 2
+    const val EASY_SETS = 2
+    const val EASY_SHARE = 0.6f
+    /** Every so many times the set to the max comes first, fresh, to learn what the others take away from it. */
+    const val FRESH_EVERY = 3
+    /** Sessions in a block of six weeks. */
     const val BLOCK = 18
     /** The last set expected to give this many: a heavier weight comes, one that leaves about [AIM]; without weights, from [REPS_MAX] on a harder kind. */
     const val TOP = 15
@@ -97,6 +126,9 @@ object Programme {
         Exercise.GOBLET to 8f, Exercise.RDL to 16f, Exercise.RDL_BAR to 25f, Exercise.ROW to 12f, Exercise.ROW_BAR to 20f,
         Exercise.PRESS to 8f, Exercise.CURL to 8f, Exercise.CURL_BAR to 10f)
 
+    /** Repetitions in the very first sets, when nothing is known: most people can do them and have as many left. */
+    private fun firstReps(ex: Exercise) = if (ex.group == Group.PUSH) 5 else 8
+
     /** What a new person starts with in each group, first what they have the weights for. */
     private val FIRST = mapOf(
         Group.LEGS to listOf(Exercise.SQUAT), Group.HINGE to listOf(Exercise.RDL_BAR, Exercise.RDL), Group.PUSH to listOf(Exercise.PUSH),
@@ -124,21 +156,25 @@ object Programme {
         return k % BLOCK
     }
 
-    private fun sinceTest(s: SportState): Int = s.trained.asReversed().indexOfFirst { it.mode == Mode.TEST }.let { if (it < 0) TEST_EVERY else it }
-
     /** Which kind of session [nowMs] calls for; [jumpMm] = today's test jumps' mean (0 = not jumped yet). */
     fun mode(s: SportState, nowMs: Long, jumpMm: Int = 0): Pair<Mode, Plan.Why> {
-        val last = s.trained.lastOrNull { it.mode != Mode.PLAY } ?: return Mode.TEST to Plan.Why.FIRST
+        val mine = s.trained.filter { it.mode != Mode.PLAY }
+        val last = mine.lastOrNull() ?: return Mode.START to Plan.Why.FIRST
         val away = SportState.days(last.endMs, nowMs)
-        if (away > BACK_DAYS) return Mode.TEST to Plan.Why.LONG_AWAY
-        if (away < RECOVER_DAYS && (last.toTheMax || away < RECOVER_DAYS / 2)) return Mode.LIGHT to Plan.Why.TOO_SOON
+        if (away > BACK_DAYS) return Mode.START to Plan.Why.LONG_AWAY
+        // The first easy sessions may still be felt too.
+        if (away < RECOVER_DAYS && (last.toTheMax || last.mode == Mode.START || away < RECOVER_DAYS / 2)) return Mode.LIGHT to Plan.Why.TOO_SOON
         val usual = s.usualJumpMm
         if (jumpMm > 0 && usual > 0 && jumpMm < TIRED * usual && usual - jumpMm > JUMP_NOISE_MM) return Mode.LIGHT to Plan.Why.TIRED
         if (away >= AWAY_DAYS) return Mode.BACK to Plan.Why.AWAY
-        if (sinceTest(s) >= TEST_EVERY - 1) return Mode.TEST to Plan.Why.RETEST
+        if (Group.entries.none { s.used(it, nowMs) >= EASY }) return Mode.START to Plan.Why.FIRST
         if (away >= WEEK_AWAY_DAYS) return Mode.SAME to Plan.Why.WEEK_AWAY
         return Mode.BEAT to Plan.Why.RESTED
     }
+
+    /** The one group of today's that goes to the max: used to the work, and the longest since its last time; null = none today. */
+    private fun turn(s: SportState, today: List<Group>, mode: Mode, nowMs: Long): Group? =
+        if (mode != Mode.BEAT && mode != Mode.SAME) null else today.filter { s.used(it, nowMs) >= EASY }.minByOrNull { s.lastMaxMs(it) }
 
     /**
      * The exercise and weight for [g] today: where he is, up when it became too light, down when it is too heavy.
@@ -260,8 +296,10 @@ object Programme {
         val away = s.last?.let { SportState.days(it.endMs, nowMs).toInt() } ?: -1
         val steps = ArrayList<Step>()
         steps += Step.Jumps(3, test = true)
-        for (pair in groups(s, gear)) {
-            val per = pair.map { g -> work(s, chosen[g] ?: level(s, g, gear), mode, gear) }
+        val today = groups(s, gear)
+        val turn = turn(s, today.flatten(), mode, nowMs)
+        for (pair in today) {
+            val per = pair.map { g -> work(s, chosen[g] ?: level(s, g, gear), mode, gear, g == turn, s.used(g, nowMs)) }
             fun add(x: Step.Work) { steps += x; if (x.ex.oneSided) steps += x.copy(side = 1) }
             if (per.size == 2 && gear.clash(per[0].last().level, per[1].last().level)) per.forEach { it.forEach(::add) }
             else for (i in 0 until per.maxOf { it.size }) for (w in per) w.getOrNull(i)?.let(::add)
@@ -269,32 +307,37 @@ object Programme {
         return Plan(mode, why, steps, away)
     }
 
-    private fun work(s: SportState, lv: Level, mode: Mode, gear: Gear): List<Step.Work> {
+    private fun work(s: SportState, lv: Level, mode: Mode, gear: Gear, toMax: Boolean, used: Int): List<Step.Work> {
         fun set(i: Int, goal: Int, max: Boolean, range: IntRange? = null) = Step.Work(lv.ex, lv.kg, i, 0, goal, max, range)
         val c = s.expected(lv, false)
         val n = sets(s)
         val known = c?.first ?: guess(s, lv)
-        // Never done, or test day: the set to the max comes first, fresh, then easy ones.
-        if (mode == Mode.TEST || c == null && mode != Mode.LIGHT) {
+        // New to it: easy, whatever kind of day it is.
+        if (used < EASY || known == null && !toMax) {
+            val first = firstReps(lv.ex) + 2 * minOf(used, EASY)
+            return (0 until if (used < EASY) EASY_SETS else n).map { set(it, known?.let { k -> (k * EASY_SHARE).toInt().coerceIn(3, first) } ?: first, false) }
+        }
+        val fresh = c == null || s.maxes(lv.ex) % FRESH_EVERY == FRESH_EVERY - 1
+        if (toMax && fresh) {
             val r = known?.div(s.tiredShare)?.let { range(it, if (c != null) c.second / s.tiredShare else it * 0.3f) }
             val easy = known?.let { (it * LIGHT_SHARE).toInt().coerceAtLeast(3) } ?: 8
             // Nobody goes to the max cold with a weight he knows is heavy for him.
             val warm = if (c == null) null else gear.kgs(lv.ex).lastOrNull { it > 0f && it <= WARM_SHARE * lv.kg }?.let { Step.Work(lv.ex, it, -1, 0, WARM_REPS, false) }
-            return listOfNotNull(warm, set(0, 0, true, r)) + (1..2).map { set(it, easy, false) }
+            return listOfNotNull(warm, set(0, 0, true, r)) + (1 until n).map { set(it, easy, false) }
         }
-        val base = known ?: 8f
+        val base = known!!
         if (mode == Mode.LIGHT) return (0 until (n - 1).coerceAtLeast(2)).map { set(it, (base * LIGHT_SHARE).toInt().coerceAtLeast(3), false) }
         val exp = if (mode == Mode.BACK) base * s.backShare else base
-        val count = if (mode == Mode.BACK) (n - 1).coerceAtLeast(2) else n
+        val easy = floor(exp * WORK_SHARE).toInt().coerceIn(3, STOP_AT)
+        if (!toMax) {
+            // Between two times to the max it still goes up: one more every second session, never up to the end.
+            val goal = if (mode != Mode.BEAT || c == null) easy else (easy + s.sinceMax(lv.ex) / 2).coerceIn(easy, maxOf(easy, ceil(exp).toInt() - 1))
+            return (0 until if (mode == Mode.BACK) (n - 1).coerceAtLeast(2) else n).map { set(it, goal, false) }
+        }
         val r = range(exp + if (mode == Mode.BEAT) 0.5f else 0f, c!!.second)
         val lastMax = s.lastTime(lv, 0, 0, max = true)?.reps ?: exp.roundToInt()
-        val goal = when (mode) {
-            Mode.BEAT -> lastMax + 1
-            Mode.SAME -> lastMax
-            else -> exp.roundToInt()
-        }.coerceIn(r.first, r.last).coerceAtLeast(1)
-        val easy = floor(exp * WORK_SHARE).toInt().coerceIn(3, STOP_AT)
-        return (0 until count - 1).map { set(it, easy, false) } + set(count - 1, goal, true, r)
+        val goal = (if (mode == Mode.BEAT) lastMax + 1 else lastMax).coerceIn(r.first, r.last).coerceAtLeast(1)
+        return (0 until n - 1).map { set(it, easy, false) } + set(n - 1, goal, true, r)
     }
 
     /** The day's range: at least two days out of three should fall in it (a made-up person in ProgrammeTest: 88 %). */

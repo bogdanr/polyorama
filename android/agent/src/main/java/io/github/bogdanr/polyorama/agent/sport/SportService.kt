@@ -17,7 +17,6 @@ import io.github.bogdanr.polyorama.core.sport.SportRec
 import io.github.bogdanr.polyorama.core.sport.SportState
 import io.github.bogdanr.polyorama.core.sport.Who
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -82,13 +81,13 @@ class SportService(private val svc: AgentService) {
 
     /**
      * [w] picked themselves while the camera read [cm]: a sample of their height, when it can be theirs (someone may
-     * pick for another, or sit).
+     * pick for another, or sit). A grown-up may always be taller than what is kept: the camera errs only downwards.
      */
     fun confirmHeight(w: Who, cm: Int) {
         if (cm !in 80..215) return
         val now = System.currentTimeMillis()
         val known = w.heightCm(now)
-        if (known != null && abs(known - cm) > HEIGHT_OFF_CM) return
+        if (known != null && (cm < known - HEIGHT_OFF_CM || cm > known + HEIGHT_OFF_CM && w !is Who.Adult)) return
         when (w) {
             is Who.Adult -> adults().firstOrNull { it.id == w.id }?.let { svc.store.put(SportAdult.key(w.id), it.withStature(now, cm).encode(), "sport height") }
             is Who.Kid -> svc.learn.confirmHeight(w.id, cm)
