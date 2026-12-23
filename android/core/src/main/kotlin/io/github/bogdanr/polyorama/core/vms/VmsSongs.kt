@@ -286,6 +286,28 @@ class VmsSongs(
     }
 
     /**
+     * A song that is made elsewhere and brought to every device (the starting songs) under the same [id] on each, so
+     * two of them never end with it twice. A song [id] that is here is written anew where it stands (from the bin it
+     * comes back to [place]); it keeps its lock. Null when it went well, else why not, in a few words.
+     */
+    @Synchronized fun bring(place: Int, id: Int, text: String, now: Long = clock()): String? {
+        if (id !in 2..MAX_ID) return "no such id"
+        if (file(id) in unread) return "the song's file cannot be read"
+        val o = session(text) ?: return "not a VMS-1 session"
+        val here = find(id)
+        val binned = bin.firstOrNull { it.id == id }
+        val to = here?.place ?: place
+        if (to !in 0 until PLACES) return "no such place"
+        if (here == null && !vacate(to, now)) return "the place holds a file that cannot be read"
+        if (binned != null) bin.remove(binned)
+        val name = named(o["name"] as? String) ?: here?.name ?: nextName()
+        val colour = (o["colour"] as? Number)?.toInt()?.takeIf { it in 0 until COLOURS } ?: here?.colour ?: nextColour()
+        write(o, Song(id, to, name, colour, here?.locked ?: false, now, tempoOf(o)), fresh = here == null && binned == null)
+        index()
+        return null
+    }
+
+    /**
      * First use (no `index.json`, nothing here yet): the session a device had before there were songs ([text], its old
      * `session.json`; [modified]: when that file was last written) becomes Song 1 at the first place, under the id
      * every device gives its first song ([FIRST_ID]), so the walls of a room, which all kept the same session, end

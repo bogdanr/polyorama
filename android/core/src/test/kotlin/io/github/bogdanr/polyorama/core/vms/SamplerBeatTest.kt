@@ -10,6 +10,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The sampler's sequencer (plan sampler v1, "the beat"): its patterns, what it sends, the pad's gestures, songs and the other walls. */
@@ -246,6 +247,15 @@ class SamplerBeatTest {
         s.wanted = { setOf("electro-a-2", "electro-a-3", "electro-a-4", "electro-a-5") }; s.openKit("electro-a"); s.tune(0, 1f); assertTrue(s.settle()); assertEquals("electro-a-6", s.kit, "what a song plays is not written over")
         s.wanted = null
         assertEquals(s.kit, store.current); assertEquals("Electro A 2", KitShelf.title("electro-a-2"))
+    }
+
+    @Test fun aMadeKitBroughtAnewIsHeardAtOnce() {
+        kits(); val s = vms.sampler
+        s.openKit("voices-a"); val other = s.pads[0].take!!; val anew = store.kit("voices-a")!!
+        s.openKit("electro-a"); assertTrue(s.settle()); assertTrue(s.pads[0].take != other)
+        store.kit("electro-a", anew); s.renew(); assertTrue(s.pads[0].take != other, "a person's own kit is not read over")
+        s.lock("electro-a", true); s.renew(); assertTrue(s.settle())
+        assertEquals(other, s.pads[0].take); assertNull(s.pads[1].take); assertEquals("electro-a", s.kit)
     }
 
     @Test fun aSongBringsItsKitOnItsBarLine() {

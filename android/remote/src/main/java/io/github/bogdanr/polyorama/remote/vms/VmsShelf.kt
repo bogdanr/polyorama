@@ -153,7 +153,7 @@ class VmsShelf(ctx: Context) {
                 val list = o?.optJSONArray("songs")
                 val looked = HashSet<String>()
                 // (its kit before it: a song that can be touched sounds as it was made)
-                fun kitFor(text: String) { val k = kitOf(text) ?: return; if (looked.add(k) && (k == SamplerStore.HOME || k == WALLS || k !in sampler.kits()) && wall != null && kit(wall, if (k == WALLS) SamplerStore.HOME else k)) changed() }
+                fun kitFor(text: String) { val k = kitOf(text) ?: return; if (looked.add(k) && (k == SamplerStore.HOME || k == WALLS || k !in sampler.kits() || k in sampler.locked()) && wall != null && kit(wall, if (k == WALLS) SamplerStore.HOME else k)) changed() }
                 for (i in 0 until (list?.length() ?: 0)) {
                     val e = list!!.getJSONObject(i)
                     val id = e.optInt("id"); val modified = e.optLong("modified")
@@ -168,6 +168,12 @@ class VmsShelf(ctx: Context) {
                     val place = mine?.place ?: if (there in 0 until VmsSongs.PLACES && s.free(there)) there else (0 until VmsSongs.PLACES).firstOrNull { s.free(it) } ?: break
                     if (s.take(VmsSongs.Song(id, place, e.optString("name"), e.optInt("colour"), e.optBoolean("locked"), modified, e.optInt("tempo", 120)), own(text))) changed()
                 }
+                // (what went to the bin there goes here too, unless it was changed here since; the song under the hand stays till later)
+                val gone = o?.optJSONArray("bin")
+                for (i in 0 until (gone?.length() ?: 0)) {
+                    val e = gone!!.getJSONObject(i); val id = e.optInt("id")
+                    if (id != 0 && id != playing() && s.takeBinned(id, e.optLong("at"))) changed()
+                }
             } catch (e: Exception) { android.util.Log.w("vms", "from the walls: ${e.message}") } finally { pulling.set(false) }
         }, "vms-pull").apply { isDaemon = true; start() }
     }
@@ -177,7 +183,7 @@ class VmsShelf(ctx: Context) {
     /** A song made with the walls' own sounds plays here with those ([WALLS]), not with the phone's. */
     private fun own(song: String): String = if (kitOf(song) != SamplerStore.HOME) song else JSONObject(song).apply { getJSONObject("sampler").put("kit", WALLS) }.toString()
 
-    /** Kit [name] of the wall at [wall], its takes first, so a kit that is here is whole. The walls' own sounds are kept as [WALLS]. False: nothing new. */
+    /** Kit [name] of the wall at [wall], its takes first, so a kit that is here is whole. One that is locked here is the walls' own and follows them. The walls' own sounds are kept as [WALLS]. False: nothing new. */
     private fun kit(wall: String, name: String): Boolean {
         val (code, o) = Net.execAt(wall, "GET", "/api/sampler/kit?name=$name")
         val text = o?.optString("text").orEmpty()

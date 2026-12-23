@@ -281,6 +281,23 @@ class VmsSongsTest {
         assertEquals(a.at(2), b.at(2)); assertTrue(b.binned().isEmpty()); assertFalse(b.takeBinned(10, 7000), "an old word of its binning does not send it back")
     }
 
+    @Test fun aSongBroughtToEveryDeviceIsThereOnce() {
+        val a = songs(); val b = songs()
+        now = 1000; assertNull(a.bring(16, 1701, session(124))); assertTrue(a.rename(16, "Aurora")); assertTrue(a.lock(16, true))
+        now = 1100; assertNull(b.bring(20, 1701, session(124)))
+        assertNotNull(a.bring(17, 1, session())); assertNotNull(a.bring(17, 1702, "not a session"))
+        // the two devices meet: one song, not two
+        assertTrue(b.lock(20, true, 1200)); a.take(b.at(20)!!, b.text(20)!!); b.take(a.listing().single(), a.text(a.listing().single().place)!!)
+        assertEquals(listOf(1701), a.listing().map { it.id }); assertEquals(listOf(1701), b.listing().map { it.id })
+        // made anew: written where it stands, locked as it was, nothing sent to the bin, and taken by the other
+        now = 2000; val at = a.find(1701)!!.place
+        assertNull(a.bring(3, 1701, session(130)))
+        assertEquals(at, a.find(1701)!!.place); assertEquals(130, a.find(1701)!!.tempo); assertTrue(a.find(1701)!!.locked); assertTrue(a.binned().isEmpty())
+        assertTrue(b.take(a.find(1701)!!, a.text(at)!!)); assertEquals(130, b.find(1701)!!.tempo); assertEquals(1, b.listing().size)
+        // from the bin it comes back, once
+        assertTrue(a.bin(at, 3000)); now = 3100; assertNull(a.bring(5, 1701, session(130))); assertEquals(5, a.listing().single().place); assertTrue(a.binned().isEmpty())
+    }
+
     @Test fun twoSongsAtOnePlaceBothStay() {
         // each device made a song at the first place while they were apart
         val a = songs(); val b = songs()

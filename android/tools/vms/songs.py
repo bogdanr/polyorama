@@ -16,6 +16,7 @@ import json, os, subprocess, sys, urllib.request, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); TOP = os.path.dirname(os.path.dirname(HERE))
 W = os.environ.get("HY300_SONGS_DIR", "/mnt/nvme0n1p6/hy300/tmp/songs"); os.makedirs(W, exist_ok=True)
 KITS = os.path.join(os.environ.get("HY300_SAMPLER_DIR", "/mnt/nvme0n1p6/hy300/sampler"), "candidates")
+IDS = {k: 1701 + i for i, k in enumerate(("aurora", "metro", "vinyl", "neon", "pulsar", "kalimba"))}      # a song has the same id on every wall, so two walls that meet do not have it twice
 FIRST = 16                                                  # place 17: Songs' second bank
 
 LEVELS = {".": 0, "o": 45, "-": 75, "x": 100, "X": 127}
@@ -40,6 +41,8 @@ def mix(d, b, s): return {k: dict(volume=v, where=0.5, width=w) for k, (v, w) in
 ARR = "4:1,1,1 8:2,2,2 4:3,3,3 8:4,4,4 8:5,5,5 4:6,6,6 8:7,7,7 4:8,8,8"
 ONE, LAST = "xb1/4 . . . . . . . . . . . . . . .", ". . . . . . . . . . . . xb4/4 . . ."           # a sound of four bars at their beginning; something said at their end
 SOFT = ONE.replace("x", "o")
+SUNG = ONE.replace("x", "X")                                                                # she sings: in front of everything; whatever has a tune of its own goes SOFT under her
+HALF, SAID = "Xb1/2 . . . . . . . . . . . . . . .", ". . . . . . . . . . . . Xb2/4 . . ."         # a phrase of two bars; a word before the third
 FLOOR, OFF = "x...x...x...x...", "..x...x...x...x."
 EVERY = "x . . . . . . . . . . . . . . ."                                                  # a loop of one bar
 
@@ -64,14 +67,14 @@ SONGS = {
           bass("33 33 33 33 33 33 33 33 33 33 33 33 . . . .", cutoff=rise(0.12, 0.62)),
           bass("33! . 45 33 . 33 45! . 33 . 45! 33 45 40 45! 43"),
           bass("33! . . 33 . . 45 . . 33 . . 45 . . .")],
-    pads=[pads({**four("o . . o . . o . . . o . . o . ."), 9: EVERY}),
-          pads({**four("x . . x . . x . . . x . . x . ."), 9: EVERY, 15: "xb1/2 . . . . . . . . . . . . . . ."}),
-          pads({8: ONE, 11: ONE, 13: ONE, 9: EVERY}),
-          pads({**four("X . . x . . x . . . X . . x . ."), 6: ONE, 9: EVERY, 10: EVERY, 12: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 14: ONE, 12: SOFT}),
-          pads({8: ONE, 11: ONE, 7: ONE, 15: "xb1/2 . . . . . . . . . . . . . . ."}),
-          pads({**four("X . . x . . x . . . X . . x . ."), 6: ONE, 7: ONE, 9: EVERY, 10: EVERY, 12: ONE, 13: ONE}),
-          pads({**four("o . . o . . o . . . o . . o . ."), 9: EVERY, 10: EVERY, 16: ONE, 12: SOFT})],
+    pads=[pads({**four("o . . o . . o . . . o . . o . ."), 9: EVERY, 16: SUNG}),
+          pads({**four("x . . x . . x . . . x . . x . ."), 9: EVERY, 15: HALF}),
+          pads({8: SOFT, 11: ONE, 14: SUNG, 9: EVERY}),
+          pads({**four("x . . x . . x . . . x . . x . ."), 6: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: SOFT, 14: SUNG, 12: SOFT}),
+          pads({8: SOFT, 11: ONE, 7: SOFT, 15: HALF}),
+          pads({**four("X . . x . . x . . . X . . x . ."), 6: SOFT, 7: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({**four("o . . o . . o . . . o . . o . ."), 9: EVERY, 10: EVERY, 16: SUNG, 12: SOFT})],
     mix=mix((0.96, 0.55), (0.85, 0.1), (1.0, 1.0))),
 
  "metro": dict(name="Metro", colour=4, tempo=130, swing=50, pump=55, roots=[0, 0, -2, -1],
@@ -94,14 +97,14 @@ SONGS = {
           bass("33 33 33 33 33 33 33 33 33 33 33 33 . . . .", cutoff=rise(0.14, 0.72)),
           bass(". 33 33! 45 . 33 45! 33 . 33 33! 45 . 40 45! 43", cutoff=rise(0.26, 0.5, 0.5)),
           bass(". . 33 33 . . 33 33 . . 33 33 . . 33 33")],
-    pads=[pads({7: ONE, 10: EVERY, 9: EVERY}),
-          pads({**four(". . . x . . o . . . . . . . . ."), 9: EVERY, 10: EVERY, 16: ONE}),
-          pads({**four(". . . x . . x . . . . x . . x ."), 9: EVERY, 11: ONE, 13: ONE}),
-          pads({**four(". . . X . . x . . . . . . . . ."), 6: ONE, 9: EVERY, 10: EVERY, 12: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 14: ONE, 12: SOFT}),
-          pads({**four(". . . x . . x . . . . x . . x ."), 7: ONE, 11: ONE, 15: ONE}),
-          pads({**four(". . . X . . x . . . . . . . . ."), 6: ONE, 9: EVERY, 10: EVERY, 12: ONE, 13: ONE, 8: "Xb1/4 . . . . . . . . . . . . . . ."}),
-          pads({**four(". . . o . . o . . . . . . . . ."), 7: ONE, 10: EVERY, 16: ONE, 12: SOFT})],
+    pads=[pads({7: ONE, 10: EVERY, 9: EVERY, 15: SUNG}),
+          pads({**four(". . . x . . o . . . . . . . . ."), 9: EVERY, 10: EVERY, 16: SUNG}),
+          pads({**four(". . . x . . x . . . . x . . x ."), 9: EVERY, 11: ONE, 13: SUNG}),
+          pads({**four(". . . X . . x . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 14: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: SOFT, 13: SUNG, 12: SOFT}),
+          pads({**four(". . . x . . x . . . . x . . x ."), 7: SOFT, 11: ONE, 15: SUNG}),
+          pads({**four(". . . X . . x . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG, 8: "xb1/4 . . . . . . . . . . . . . . ."}),
+          pads({**four(". . . o . . o . . . . . . . . ."), 7: ONE, 10: EVERY, 15: SUNG, 12: SOFT})],
     mix=mix((0.96, 0.5), (0.8, 0.05), (1.0, 1.0))),
 
  "vinyl": dict(name="Vinyl", colour=2, tempo=106, swing=58, pump=25, roots=[3, 4, 0, 2],
@@ -124,14 +127,14 @@ SONGS = {
           bass("33! . . . 33 . . . 33 . 33 . 33 33 40 45"),
           bass("33! -33 . 33 . 33 45! -43 . 33 33! . 45 40 43 45"),
           bass("33! -33 . . . . . 33 . . 33! . . . . .")],
-    pads=[pads({7: ONE, 6: SOFT, 9: EVERY}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 9: EVERY, 13: ONE}),
-          pads({**four("x . . . . . o . . . . . . . . ."), 9: EVERY, 14: ONE, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
-          pads({**four("X . . . . . x . . . . . . . . ."), 6: ONE, 9: EVERY, 10: EVERY, 12: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 8: ONE, 15: ". . . . . . . . . . . . xb2/4 . . .", 12: SOFT}),
-          pads({**four("x . . . x . . . x . . . x . . ."), 7: ONE, 16: ONE, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
-          pads({**four("X . . . . . x . . . . . . . . ."), 6: ONE, 8: ONE, 9: EVERY, 10: EVERY, 12: ONE, 13: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 9: EVERY, 15: "xb1/4 . . . . . . . . . . . . . . .", 12: SOFT})],
+    pads=[pads({7: ONE, 6: SOFT, 9: EVERY, 16: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 9: EVERY, 13: SUNG}),
+          pads({**four("x . . . . . o . . . . . . . . ."), 9: EVERY, 14: SUNG, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
+          pads({**four("X . . . . . x . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 8: SOFT, 14: SUNG, 12: SOFT}),
+          pads({**four("x . . . x . . . x . . . x . . ."), 7: ONE, 15: HALF, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
+          pads({**four("X . . . . . x . . . . . . . . ."), 6: SOFT, 8: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 9: EVERY, 16: SUNG, 12: SOFT})],
     mix=mix((1.0, 0.45), (0.72, 0.05), (0.92, 0.95))),
 
  "neon": dict(name="Neon", colour=5, tempo=122, swing=52, pump=50, roots=[0, -3, -1, -2],
@@ -154,14 +157,14 @@ SONGS = {
           bass("33 33 33 33 33 33 33 33 33 33 33 33 . . . .", cutoff=rise(0.16, 0.7)),
           bass("33! 33 45! 33 -45 33 45! 33 33! 33 45! 33 -45 40 43! 45"),
           bass("33! . 33 . 45 . 33 . . 33 . 45 . . . .")],
-    pads=[pads({8: ONE, 9: EVERY}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 8: ONE, 9: EVERY, 15: LAST}),
-          pads({**four("x . . . . . x . . . . . . . . ."), 9: EVERY, 11: ONE, 13: ONE}),
-          pads({**four("X . . . . . x . . . . . . . . ."), 6: ONE, 8: ONE, 9: EVERY, 12: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 16: ONE, 12: SOFT}),
-          pads({**four("x . . . x . . . x . . . x . . ."), 7: ONE, 11: ONE, 14: ONE}),
-          pads({**four("X . . . . . x . . . . . . . . ."), 6: ONE, 7: ONE, 8: ONE, 9: EVERY, 12: ONE, 13: ONE}),
-          pads({8: ONE, 9: EVERY, 13: ONE, 12: SOFT})],
+    pads=[pads({8: ONE, 9: EVERY, 15: SAID}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 8: SOFT, 9: EVERY, 13: SUNG}),
+          pads({**four("x . . . . . x . . . . . . . . ."), 9: EVERY, 11: ONE, 14: SUNG}),
+          pads({**four("X . . . . . x . . . . . . . . ."), 6: SOFT, 8: SOFT, 9: EVERY, 12: ONE, 13: SUNG, 15: LAST}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: SOFT, 16: SUNG, 12: SOFT}),
+          pads({**four("x . . . x . . . x . . . x . . ."), 7: SOFT, 11: ONE, 14: SUNG}),
+          pads({**four("X . . . . . x . . . . . . . . ."), 6: SOFT, 7: SOFT, 8: SOFT, 9: EVERY, 12: ONE, 13: SUNG, 15: LAST}),
+          pads({8: ONE, 9: EVERY, 13: SUNG, 12: SOFT})],
     mix=mix((0.95, 0.55), (0.8, 0.1), (1.0, 1.0))),
 
  "pulsar": dict(name="Pulsar", colour=0, tempo=174, swing=51, pump=30, roots=[-2, 2, 0, -1],
@@ -184,14 +187,14 @@ SONGS = {
           bass("33 -33 33 -33 33 -33 33 -33 33 33 33 33 . . . .", cutoff=rise(0.15, 0.6)),
           bass("33! -33 -33 . 45 -45 33 . . 33 33! -33 -45 . 40 43", cutoff=rise(0.26, 0.5, 0.4)),
           bass("33! -33 -33 -33 -33 -33 -33 . . . 33! -33 -33 . . .")],
-    pads=[pads({7: ONE, 6: ONE}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY.replace("x", "o")}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 9: EVERY, 13: ONE, 11: ONE}),
-          pads({**four("X . . . . . . . . . . . . . . ."), 6: ONE, 9: EVERY, 10: EVERY, 12: ONE}),
-          pads({7: ONE, 14: ONE, **four("x . . . . . . . . . . . . . . ."), 12: SOFT}),
-          pads({**four("x . . . . . . . . . . . . . . ."), 7: ONE, 11: ONE, 15: "xb1/2 . . . . . . . . . . . . . . ."}),
-          pads({**four("X . . . . . . . . . . . . . . ."), 6: ONE, 7: ONE, 9: EVERY, 10: EVERY, 12: ONE, 13: ONE}),
-          pads({6: ONE, 7: ONE, 9: EVERY, 16: ONE, 12: SOFT})],
+    pads=[pads({7: ONE, 6: SOFT, 16: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY.replace("x", "o"), 15: SUNG}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 9: EVERY, 13: SUNG, 11: ONE}),
+          pads({**four("X . . . . . . . . . . . . . . ."), 6: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({7: SOFT, 14: SUNG, **four("x . . . . . . . . . . . . . . ."), 12: SOFT}),
+          pads({**four("x . . . . . . . . . . . . . . ."), 7: SOFT, 11: ONE, 15: SUNG}),
+          pads({**four("X . . . . . . . . . . . . . . ."), 6: SOFT, 7: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({6: SOFT, 7: ONE, 9: EVERY, 16: SUNG, 12: SOFT})],
     mix=mix((1.0, 0.55), (0.7, 0.05), (0.9, 1.0))),
 
  "kalimba": dict(name="Kalimba", colour=3, tempo=112, swing=56, pump=35, roots=[0, -2, -4, -3],
@@ -215,13 +218,13 @@ SONGS = {
           bass("36! . 36 48! . 36 48 36 43! . 43 55! . 43 50 47"),
           bass("36! . . 36 . . 36 . 43! . . 43 . . 43 .")],
     pads=[pads({**four(EVERY), 9: EVERY}),
-          pads({**four(EVERY), 9: EVERY, 10: EVERY}),
-          pads({**four(EVERY), 9: EVERY, 13: ONE, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
-          pads({**four(EVERY.replace("x", "X")), 6: ONE, 8: ONE, 9: EVERY, 10: EVERY, 12: ONE}),
-          pads({7: ONE, 13: ONE, 9: EVERY, 12: SOFT}),
-          pads({8: ONE, 7: ONE, 14: ONE, 10: EVERY, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
-          pads({**four(EVERY.replace("x", "X")), 6: ONE, 7: ONE, 8: ONE, 9: EVERY, 10: EVERY, 12: ONE, 13: ONE}),
-          pads({**four(EVERY), 9: EVERY, 13: SOFT, 12: SOFT})],
+          pads({**four(EVERY), 9: EVERY, 10: EVERY, 13: ONE}),
+          pads({**four(EVERY), 9: EVERY, 13: SUNG, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
+          pads({**four(EVERY.replace("x", "X")), 6: SOFT, 8: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG}),
+          pads({7: SOFT, 13: SUNG, 9: EVERY, 12: SOFT}),
+          pads({8: SOFT, 7: SOFT, 14: SUNG, 10: EVERY, 11: "xb3/4 . . . . . . . . . . . . . . ."}),
+          pads({**four(EVERY.replace("x", "X")), 6: SOFT, 7: SOFT, 8: SOFT, 9: EVERY, 10: EVERY, 12: ONE, 13: SUNG, 14: ONE}),
+          pads({**four(EVERY), 9: EVERY, 13: ONE, 12: SOFT})],
     mix=mix((1.0, 0.6), (0.85, 0.1), (0.92, 1.0))),
 }
 
@@ -288,12 +291,12 @@ def say(name, stems, note, arr=None, bar=None):
 def push(wall, songs):
     def ask(q, body=None): return json.load(urllib.request.urlopen(urllib.request.Request("http://%s:8400/api/vms/songs%s" % (wall, "?" + urllib.parse.urlencode(q) if q else ""), data=body, method="POST" if q else "GET"), timeout=20))
     for k in songs:
-        have = {s["name"]: s for s in ask(None)["songs"]}; taken = {s["place"] for s in have.values()}
-        old = have.get(SONGS[k]["name"]); place = old["place"] if old else next(p for p in range(FIRST, 32) if p not in taken)
-        if old:
-            if not old.get("locked"): print(k, "is not locked there: somebody's own, left alone"); continue
-            ask(dict(do="bin", place=place))
-        ask({"do": "import", "to": place}, text(k).encode()); ask(dict(do="rename", place=place, name=SONGS[k]["name"])); ask(dict(do="lock", place=place, on=1)); print(k, "at place", place + 1)
+        there = ask(None)["songs"]; name = SONGS[k]["name"]; place = next((s["place"] for s in there if s["id"] == IDS[k]), None)
+        for s in there:                                    # (from before the songs had their own ids: an older one of ours, still locked)
+            if s["name"] == name and s["id"] != IDS[k] and s.get("locked"):
+                ask(dict(do="bin", place=s["place"])); place = s["place"] if place is None else place
+        if place is None: place = next(p for p in range(FIRST, 32) if p not in {s["place"] for s in there})
+        ask({"do": "import", "to": place, "id": IDS[k]}, text(k).encode()); ask(dict(do="lock", place=place, on=1)); print(k, "at place", place + 1)
 
 if __name__ == "__main__":
     a = sys.argv[1:] or sys.exit(__doc__)

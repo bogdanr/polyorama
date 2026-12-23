@@ -318,6 +318,16 @@ class SamplerEngine(private val port: SynthPort) {
         work.execute { Thread.sleep(60); for ((i, old) in olds.withIndex()) if (old >= 0 && pads[i].preset != old) port.unloadSample(old) }
     }
 
+    /** The locked kit on the pads was brought anew ([SamplerStore.kit]): its pads are read and loaded again. */
+    fun renew() {
+        val s = store ?: return
+        if (kit !in locks) return
+        val text = s.kit(kit) ?: return
+        if (text == text() || !read(text, pads)) return
+        revision++
+        for (p in pads) if (p.take != null) reload(p.index) else { val old = p.preset; p.preset = -1; if (old >= 0) work.execute { port.unloadSample(old) } }
+    }
+
     // ---- the next kit, made ready while this one plays ----
 
     /** A kit being made ready: its pads, and how many of them are. */

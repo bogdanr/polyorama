@@ -258,6 +258,15 @@ object VmsSongsHost {
                 done(place != null && s.move(place, to), "no song at that place, or the other holds one")
             }
             "import" -> {
+                // (with an id: a song every device has under that one, written over where it is here)
+                q["id"]?.let { given ->
+                    val id = given.toIntOrNull() ?: return bad(400, "id=")
+                    val at = s.find(id)?.place ?: free() ?: return bad(409, "every place holds a song")
+                    if (s.find(id) == null && !s.free(at)) return bad(409, "that place holds a song")
+                    if (running && at == v.songPlace) return bad(409, "the song that plays is not written over")
+                    val why = s.bring(at, id, String(body, Charsets.UTF_8))
+                    return if (why == null) Out(200, "ok" to true, "place" to at) else bad(400, why)
+                }
                 val to = free() ?: return bad(409, "every place holds a song")
                 if (!s.free(to)) return bad(409, "that place holds a song")
                 val why = s.import(to, String(body, Charsets.UTF_8))

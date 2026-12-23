@@ -82,13 +82,13 @@ def metro():
     phys = np.zeros(N(4 * B.bar + 0.5)); near, tight, touch = part(V, 7.55, 8.55, 1.12, -2, False), part(V, 9.02, 9.9, 1.12, -2, False), part(V, 10.12, 11.3, 1.12, -2, False)
     for bar_, step, w, long in ((0, 0, near, 3), (0, 3, near, 3), (0, 6, near, 8), (1, 6, touch, 3), (1, 10, touch, 6), (2, 0, tight, 3), (2, 3, tight, 3), (2, 6, tight, 8), (3, 4, touch, 2), (3, 6, touch, 2), (3, 8, touch, 8)):
         x = cut(w, long * B.step, 0.04, 0.002); k = N(B.at(bar_, step)); phys[k:k + len(x)] += x[:len(phys) - k]
-    dance = part(362236, 0.0, 7.6, 1.05, -1)
+    habit = part(687233, 6.15, 8.4)
     return B, [chord(c) for c in P] + [
         room(echo(sat(acid(69, 0.3, 1), 3), 3 * B.step, 0.5, 0.35, 4), 1.4, 0.2, tail=0.5), hook, pad, cut(room(echo(sat(rave, 2.2), 3 * B.step, 0.4, 0.3, 3), 1.8, 0.35), 1.8, 0.8),
         groove, rumble, rise(B, 4, a=200, b=10000, tone=45), cut(room(mix((1, sp("misc_cineboom")), (0.5, vc("Clash Cymbals 2/"))), 3.0, 0.4), 4.5, 2.4),
         cut(sing(hold, 0.35, 2.8, 3 * B.step, throw=0.35, low=160), 4 * B.bar + 1.0, 1.0), cut(sing(phys, 0.4, 2.6, 3 * B.step, throw=0.6, low=200), 4 * B.bar + 0.5, 0.8),
-        cut(sing(lo(hi(dance, 420, 4), 3400, 4), 0.5, 3.0, 3 * B.step, throw=0.6, low=300), len(dance) / SR + 0.8, 0.8), cut(sing(part(V, 10.12, 11.3, 1.12, -2, False), 0.5, 3.0, 3 * B.step, throw=0.6, low=200), 2.6, 1.0)], \
-        "A minor|A minor 7|F major|G major|acid A|line|tunnel|rave|metal|rumble|rise|boom|hold me|closer|fearless|contact"
+        cut(sing(habit, 0.35, 2.4, 3 * B.step, throw=0.5, low=130), 4.2, 1.2), cut(sing(part(V, 10.12, 11.3, 1.12, -2, False), 0.5, 3.0, 3 * B.step, throw=0.6, low=200), 2.6, 1.0)], \
+        "A minor|A minor 7|F major|G major|acid A|line|tunnel|rave|metal|rumble|rise|boom|hold me|closer|addiction|contact"
 
 def vinyl():
     """Hip-hop with a skip in it: D minor 9, E minor 7, A minor 9, C; an electric piano that has been played too often, the strings of an old film, and her."""
@@ -112,14 +112,16 @@ def vinyl():
     br = stretch(br, len(br) / SR / B.bar); brk = room(lo(squeeze(hi(br, 45), 14, 5, 8, 70), 7000, 2), 0.35, 0.10, tail=0)
     V = 476663; q = 106 / 115; bar0 = 240 / 115
     def line(a, b): return part(V, a * bar0, b * bar0, q)
-    kait = 817609
+    eyes = part(371224, 7.45, 9.0); night = part(371224, 4.3, 6.6); hum = part(557483, 9.0, 11.6); late = np.zeros(N(4 * B.bar))
+    for x, at, g in ((hum, 0, 0.8), (eyes, 24, 1), (night, 44, 1)):
+        i = N(at * B.step); x = unit(x)[:len(late) - i]; late[i:i + len(x)] += g * x
     back = np.concatenate([np.zeros(N(max(0, 2 * B.bar - 1.2))), sp("vinyl_rewind")])[:N(2 * B.bar)]
     return B, [chord(c, r) for c, r in zip(P, R)] + [
         cut(room(old(keys(69, 0.8, 1)), 1.3, 0.25, 3500), 2.0, 0.8), hook, pad, film_,
         groove, cut(brk, B.bar, 0.01), rise(B, 2, a=250, b=5000, seed=3), cut(room(lo(mix((1, sp("drum_cymbal_soft")), (0.6, sp("drum_bass_soft")), (0.7, boom(38))), 7000, 2), 1.8, 0.25), 3.6, 1.8),
         cut(sing(line(0, 4), 0.20, 1.6, 4 * B.step, throw=0.12, air=3), 4 * B.bar + 0.5, 0.6), cut(sing(line(4, 8), 0.20, 1.6, 4 * B.step, throw=0.12, air=3), 4 * B.bar + 0.5, 0.6),
-        cut(sing(part(V, 2.85, 4.2, q), 0.35, 2.2, 4 * B.step, throw=0.35), 2.8, 1.0), cut(sing(part(kait, 0.0, 5.0), 0.35, 2.2), 5.4, 1.4)], \
-        "D minor 9|E minor 7|A minor 9|C major|piano A|melody|dust|old film|hats|break|rise|cymbal|if you want|all night|oh baby|mmm"
+        cut(sing(part(V, 2.85, 4.2, q), 0.35, 2.2, 4 * B.step, throw=0.35), 2.8, 1.0), cut(sing(late, 0.35, 2.2, 4 * B.step, throw=0.3, low=130), 4 * B.bar + 0.8, 1.2)], \
+        "D minor 9|E minor 7|A minor 9|C major|piano A|melody|dust|old film|hats|break|rise|cymbal|if you want|all night|oh baby|close your eyes"
 
 def neon():
     """Electro with a robot who has fallen in love: A minor, E minor, G, F; guitar, brass and strings from a discotheque."""
@@ -160,8 +162,8 @@ def neon():
     return B, [chord(c) for c in P] + [
         room(echo(lead(69, 0.35, 1), 3 * B.step, 0.4, 0.25, 3), 1.2, 0.2, tail=0.5), hook, disco, gtr,
         groove, toms, rise(B, 4, tone=57), cut(room(mix((1, vc("Clash Cymbals 1/")), (0.6, sp("drum_splash_hard")), (0.8, boom())), 2.4, 0.4), 3.8, 2.0),
-        out(robots(dance, 4), 4 * B.bar + 0.3), out(fire, 4 * B.bar + 0.3), out(robots([(8.02, 9.5, 0, 8, (69, 69, 72))], 1), 1.6), out(robots(light, 4), 4 * B.bar + 0.3)], \
-        "A minor|E minor|G major|F major|lead A|melody|strings|guitar|hats|toms|rise|crash|dance|fire|dance!|light"
+        out(robots(dance, 4), 4 * B.bar + 0.3), out(fire, 4 * B.bar + 0.3), cut(sing(part(332131, 6.0, 8.0), 0.35, 1.8, 3 * B.step, throw=0.5, low=130), 3.4, 1.0), out(robots(light, 4), 4 * B.bar + 0.3)], \
+        "A minor|E minor|G major|F major|lead A|melody|strings|guitar|hats|toms|rise|crash|dance|fire|give it to me|light"
 
 def pulsar():
     """Drum and bass that floats: F major 9, C, A minor 9, G; a grand piano, a broken beat, and a voice that wants away."""
@@ -183,8 +185,8 @@ def pulsar():
     return B, [chord(c) for c in P] + [
         cut(room(echo(mix((1, fm(69, 0.9, 1, 1.6, 0.5, 0.2)), (0.5, fm(81, 0.9, 2, 1.2, 0.35, 0.12)), (0.6, vibes(69)[:N(0.9)])), 6 * B.step, 0.5, 0.35, 4), 2.2, 0.4), 2.4, 1.0), hook, air, cut(st(reese), 1.3, 0.12),
         groove, cut(amen, B.bar, 0.008), rise(B, 8, tone=53), cut(room(mix((1, vc("Clash Cymbals 1/")), (1.0, boom(29))), 2.4, 0.35), 4.2, 2.0),
-        cut(sing(away, 0.38, 3.0, 6 * B.step, throw=0.3), 6.6, 1.0), cut(sing(come, 0.38, 3.0, 6 * B.step, throw=0.3), 6.4, 1.0), cut(sing(part(684869, 0.0, 1.9, 1.1, -4, fix=0.85), 0.4, 2.4, 6 * B.step, throw=0.4), 3.0, 1.0), cut(sing(part(816250, 0.0, 5.5, 1.0, 0), 0.3, 3.0), 5.6, 1.6)], \
-        "F major 9|C major|A minor 9|G major|bell A|piano|air|reese|ride|break|rise|drop|take me|away|come on|ooh"
+        cut(sing(away, 0.38, 3.0, 6 * B.step, throw=0.3), 6.6, 1.0), cut(sing(come, 0.38, 3.0, 6 * B.step, throw=0.3), 6.4, 1.0), cut(sing(part(332129, 16.2, 18.4), 0.35, 2.6, 6 * B.step, throw=0.5, low=130), 4.2, 1.2), cut(sing(part(816250, 0.0, 5.5, 1.0, 0), 0.3, 3.0), 5.6, 1.6)], \
+        "F major 9|C major|A minor 9|G major|bell A|piano|air|reese|ride|break|rise|drop|take me|away|waiting|ooh"
 
 def kali():
     """Pachelbel's Canon (1680), gone dancing: marimba, kalimba and harp, and a choir that knows only one word."""
@@ -236,8 +238,8 @@ def kali():
 
 KITS = {"aurora": aurora, "metro": metro, "vinyl": vinyl, "neon": neon, "pulsar": pulsar, "kalimba": kali}
 # how loud each pad stands in its kit: its loudest 300 ms, dB under full, pads 1..16 (what cannot be that loud is as loud as it can be)
-LOUD = [-17, -17, -17, -17, -16, -15, -20, -17, -24, -20, -19, -15, -17.5, -17.5, -18, -19]
-OWN = {"metro": {10: -15, 9: -26, 15: -20}, "pulsar": {9: -26, 10: -14, 13: -18.5, 14: -19, 1: -18, 2: -18, 3: -18, 4: -18}, "vinyl": {10: -17, 1: -15, 2: -15, 3: -15, 4: -15}, "kalimba": {1: -16, 2: -16, 3: -16, 4: -16, 8: -19, 9: -22, 13: -18, 14: -18, 15: -20}, "aurora": {15: -19}, "neon": {8: -18, 13: -15, 14: -17, 16: -17}}
+LOUD = [-17, -17, -17, -17, -16, -15, -20, -17, -24, -20, -19, -15, -10, -10, -10.5, -11]
+OWN = {"metro": {10: -15, 9: -26}, "pulsar": {9: -26, 10: -14, 1: -18, 2: -18, 3: -18, 4: -18}, "vinyl": {10: -17, 1: -15, 2: -15, 3: -15, 4: -15}, "kalimba": {1: -16, 2: -16, 3: -16, 4: -16, 8: -19, 9: -22, 15: -12, 16: -13}, "neon": {8: -18}}
 
 def loud(x): m = st(x); w = N(0.3); return 20 * np.log10(max(np.sqrt((m[i:i + w] ** 2).mean()) for i in range(0, max(1, len(m) - w // 2), w // 4)) + 1e-6)
 

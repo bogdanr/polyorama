@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-23
+- en: VMS-1: the women's voices of the starting songs stand in front of the music, in every drop, with new whispered words; the phone takes over sounds remade on the walls and no longer lists a song twice
+  ro: VMS-1: vocile de femeie din melodiile de început stau în fața muzicii, în fiecare drop, cu vorbe noi șoptite; telefonul preia sunetele refăcute pe pereți și nu mai arată o melodie de două ori
 - en: The remote: a press no longer counts twice on a wall that had been started in two ways; a window opened and shut again at once
   ro: Telecomanda: o apăsare nu mai contează de două ori pe un perete pornit în două feluri; fereastra se deschidea și se închidea la loc imediat
 - en: Windows: when a camera's picture drops, the window keeps the last one, then mists over, then turns to night, and clears when the camera is back; no more black glass and "no signal". Cameras are played with a few seconds in hand, so short hiccups do not show

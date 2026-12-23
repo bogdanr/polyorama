@@ -136,7 +136,7 @@ class VmsEngine(ctx: Context) {
     }
 
     /** The walls' songs and their kits are copied to the phone, as far as it does not have them. */
-    fun pull() = shelf.pull(wallAt, { if (room) 0 else own.songId }) { own.sampler.relist(); onShelf?.invoke() }
+    fun pull() = shelf.pull(wallAt, { if (room) 0 else own.songId }) { own.sampler.relist(); own.sampler.renew(); onShelf?.invoke() }
 
     /** Looks, off this thread, whether VMS-1 plays on the walls; [found] is told only when it does. Starts nothing there. */
     fun seek(found: () -> Unit) {
