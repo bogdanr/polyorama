@@ -1,0 +1,70 @@
+# Seven-spot ladybird, model "Coccinella septempunctata" by nferre53, CC-BY. Soft light (tmp/varm3/ladybug/scripts/soft.py),
+# recoloured, one shared front spot (paint.py there), legs and feelers drawn (legs.py). minpx is in design px: 1.4 = 2 real ones.
+species = "ladybug"
+view = "top"
+picture = "ladybug/ladybug.png"
+front = [700, 1252]
+back = [700, 84]
+origin = [700, 640]
+length = 0.040
+res = 4200
+quality = 86
+
+[grade]
+exposure = 1.0
+gamma = 0.92
+rim = 0.10
+rim_mm = 0.7
+
+[k]
+cruise = 0.07
+sprint = 0.2
+dash0 = 0.05
+dash1 = 0.25
+stride = 0.022
+sway = 2
+feel = 0.8
+shy = 0.18
+minpx = 1.4
+
+[[part]]
+name = "body"
+z = 10
+pts = [[700, 1252], [700, 84]]
+hw = 400
+cap = 0.02
+poly = [[700, 82], [780, 90], [870, 130], [960, 200], [1030, 290], [1070, 380], [1090, 500], [1085, 620], [1060, 750], [1015, 860], [990, 900], [992, 940], [984, 1000], [960, 1060], [900, 1125], [850, 1148], [828, 1152], [800, 1195], [770, 1232], [700, 1252], [630, 1232], [600, 1195], [572, 1152], [550, 1148], [500, 1125], [440, 1060], [416, 1000], [408, 940], [410, 900], [385, 860], [340, 750], [315, 620], [310, 500], [330, 380], [370, 290], [440, 200], [530, 130], [620, 90]]
+
+[[part]]
+name = "ant.l"
+z = 9
+picture = "ladybug/legs.png"
+pts = [[796, 1195], [846, 1242], [866, 1288], [866, 1323]]
+hw = 26
+cap = [0.3, 0.9]
+n = 6
+twin = "ant.r"
+
+[[part]]
+name = "leg.l1"
+z = 3
+picture = "ladybug/legs.png"
+pts = [[846, 990], [1015, 1066], [1068, 1177], [1144, 1242]]
+hw = [54, 42, 32]
+twin = "leg.r1"
+
+[[part]]
+name = "leg.l2"
+z = 2
+picture = "ladybug/legs.png"
+pts = [[934, 786], [1126, 833], [1196, 745], [1278, 710]]
+hw = [54, 42, 32]
+twin = "leg.r2"
+
+[[part]]
+name = "leg.l3"
+z = 1
+picture = "ladybug/legs.png"
+pts = [[934, 523], [1132, 459], [1150, 319], [1208, 243]]
+hw = [54, 42, 32]
+twin = "leg.r3"

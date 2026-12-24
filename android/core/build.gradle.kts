@@ -20,8 +20,8 @@ tasks.test {
     // Each test class still runs alone in its JVM, so tests share nothing more than before.
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
     // -Pquick: the inner loop's run, without the two suites that simulate whole nights and take most of the time
-    // (AdultMuseTest 10-20 s, VarmintsMotionTest 2-6 s). The run before a merge is always the full one.
-    if (project.hasProperty("quick")) filter { excludeTestsMatching("*AdultMuseTest"); excludeTestsMatching("*VarmintsMotionTest") }
+    // (AdultMuseTest 10-20 s). The run before a merge is always the full one.
+    if (project.hasProperty("quick")) filter { excludeTestsMatching("*AdultMuseTest") }
     // The time machine's world dumps (plan time-machine v1): -Ptm.dump=<dir> [-Ptm.era= -Ptm.walls= -Ptm.h= -Ptm.seed=].
     systemProperty("java.awt.headless", "true")
     for (k in listOf("tm.dump", "tm.era", "tm.walls", "tm.h", "tm.seed", "tm.turn", "tm.lang", "tm.charge", "tm.wall", "tm.tag", "tm.voices", "tm.visit", "tm.prowl", "tm.heard", "tm.step", "tm.rows")) (project.findProperty(k) as String?)?.let { systemProperty(k, it) }

@@ -66,6 +66,7 @@ object SceneAudio {
             "ghosts" -> def.option(s.params, "passes") != "never"
             "timemachine" -> true
             "snowglobe" -> true
+            "varmints" -> true
             else -> false
         }
     }
@@ -227,6 +228,8 @@ object SceneAudio {
             var machine: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth? = null
             // The Snow Globe (plan snow-globe v1, SG6): its own synth, on the same clock and track.
             var globe: io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth? = null
+            // The Varmints (plan varmints v3): follows the picture on this wall, not the clock.
+            var critters: io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSynth? = null
             var key = ""
             var last: SceneSnap? = null
             var pos = 0L
@@ -245,7 +248,7 @@ object SceneAudio {
                 val playing = s != null && awake
                 if (s != null) last = s
                 val cur = last ?: break
-                if (s != null && !awake && (globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
+                if (s != null && !awake && (critters?.silent ?: globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     // Standby: faded out; park the track (no CPU, the output may sleep) until the
                     // screen comes back, then resync to the show clock.
                     if (state != "standby") {
@@ -281,8 +284,11 @@ object SceneAudio {
                 val target = showS(cur) + queued.toDouble() / RATE
                 val isMachine = cur.def?.id == "timemachine"
                 val isGlobe = cur.def?.id == "snowglobe"
-                if (k != key || (if (isGlobe) globe == null else if (isMachine) machine == null else if (isGhosts) ghosts == null else synth == null)) {
-                    if (isGlobe) { globe = globe ?: io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth(RATE); machine = null; ghosts = null; synth = null }
+                val isCritters = cur.def?.id == "varmints"
+                if (k != key || (if (isCritters) critters == null else if (isGlobe) globe == null else if (isMachine) machine == null else if (isGhosts) ghosts == null else synth == null)) {
+                    if (!isCritters) critters = null
+                    if (isCritters) { critters = critters ?: io.github.bogdanr.polyorama.core.scene.varmints.VarmintsSynth(RATE); globe = null; machine = null; ghosts = null; synth = null }
+                    else if (isGlobe) { globe = globe ?: io.github.bogdanr.polyorama.core.snowglobe.SnowGlobeSynth(RATE); machine = null; ghosts = null; synth = null }
                     else if (isMachine) { machine = machine ?: io.github.bogdanr.polyorama.core.timemachine.TimeMachineSynth(RATE); ghosts = null; synth = null; globe = null }
                     else if (isGhosts) { ghosts = ghostAudio; synth = null; machine = null; globe = null }
                     else { synth = CemeterySynth(Cemetery.layout(cur.seed), cur.wall); ghosts = null; machine = null; globe = null }
@@ -306,8 +312,15 @@ object SceneAudio {
                 val c = synth
                 val tm = machine
                 val sg = globe
+                val vs = critters
                 val sub = if (sg != null && twoTracks(line != null)) subBuf else null
-                if (sg != null) {
+                if (vs != null) {
+                    // A picture that no longer moves (the menu over it) is silent.
+                    val here = if (System.nanoTime() - VarmintsIo.voicesAt < 400_000_000L) VarmintsIo.voices else emptyList()
+                    vs.render(buf, BLOCK, here, idx(cur, "sound"), playing && cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL)
+                    voices = vs.voices
+                    rms = vs.rms(buf, BLOCK)
+                } else if (sg != null) {
                     val tS = pos.toDouble() / RATE
                     sg.render(buf, BLOCK, pos, globeMix(cur, tS), playing && cur.surface == io.github.bogdanr.polyorama.core.room.Kind.WALL, sub)
                     voices = sg.voices
@@ -381,7 +394,7 @@ object SceneAudio {
                     underruns = track?.underrunCount ?: line?.late ?: 0
                     busyNs = 0; spanStart = now
                 }
-                if (!playing && (globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
+                if (!playing && (critters?.silent ?: globe?.silent ?: machine?.silent ?: ghosts?.silent ?: synth?.silent ?: true)) {
                     synchronized(lock) {
                         if (snap == null) { thread = null; state = "off"; return }
                     }

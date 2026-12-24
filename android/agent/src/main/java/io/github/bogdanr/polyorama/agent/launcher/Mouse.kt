@@ -106,12 +106,16 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
         return s.overlay == Overlay.SCENE && s.scene == Scenes.ARCHEOLOGY.id && !s.menu && !s.picker
     }
 
+    /** The creatures' scene with the menu closed: the nearest one comes to the mouse (plan varmints v3). */
+    private fun creatures(e: MotionEvent): Boolean =
+        menu.width > 0 && io.github.bogdanr.polyorama.agent.scene.VarmintsInput.mouse(e.x / menu.width, e.y / menu.height)
+
     /** Hover and the wheel; true = it was the mouse's (nothing else acts on it). */
     fun generic(e: MotionEvent): Boolean {
         if (!Mouse.from(e)) return false
         if (Mouse.asleep) return true
         when (e.actionMasked) {
-            MotionEvent.ACTION_HOVER_MOVE -> if (travel.moved(e.x, e.y) && onMenu) menu.hit(e.x, e.y)?.let { (page, card) ->
+            MotionEvent.ACTION_HOVER_MOVE -> if (travel.moved(e.x, e.y) && !creatures(e) && onMenu) menu.hit(e.x, e.y)?.let { (page, card) ->
                 if (card in 0 until MenuView.MORE && (card != menu.focus || menu.onBar)) cluster()?.point(page, card, false, e.eventTime)
             }
             MotionEvent.ACTION_SCROLL -> scroll(e)
@@ -144,7 +148,7 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
                 dragX = if (pressed && onArtefact()) e.x else Float.NaN
                 dragged = 0f
             }
-            MotionEvent.ACTION_MOVE -> if (!dragX.isNaN() && menu.width > 0) {
+            MotionEvent.ACTION_MOVE -> if (dragX.isNaN()) creatures(e) else if (menu.width > 0) {
                 val d = (e.x - dragX) / menu.width
                 dragX = e.x
                 dragged += kotlin.math.abs(d)

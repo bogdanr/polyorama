@@ -354,7 +354,7 @@
     <string name="set_constellation_story">Story</string>
     <string name="set_constellation_sides">Side walls</string>
     <string name="opt_story_slot">Story %1$d</string>
-    <!-- City Varmints v2: photorealistic creatures rendered from real 3D scans. -->
+    <!-- Varmints v3: photoreal creatures cut from real 3D scans and moved like puppets. -->
     <string name="scene_varmints">Varmints</string>
     <string name="set_varmints_density">How often</string>
     <string name="set_varmints_creep">Scary</string>
@@ -1126,7 +1126,7 @@
     <string name="item_moon_hint">The Moon in its phases, among the stars</string>
     <string name="item_gallery_hint">Art exhibitions on your walls</string>
     <string name="item_constellation_hint">A life story to one song, on every wall (start it from the phone)</string>
-    <string name="item_varmints_hint">Photorealistic city creatures, one at a time</string>
+    <string name="item_varmints_hint">Animals and insects on your walls: watch them, lead one with a gamepad or a mouse</string>
     <!-- Music visuals (plan kinect-instruments-v5 M1.1) -->
     <string name="item_music">Music visuals</string>
     <string name="item_music_hint">Lights that dance to the music in the room</string>

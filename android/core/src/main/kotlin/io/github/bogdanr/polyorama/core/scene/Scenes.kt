@@ -414,6 +414,8 @@ object Scenes {
         Setting("spiders", listOf("off", "on"), default = 1),
         Setting("size", listOf("life", "large", "giant"), default = 0),
         Setting("brightness", listOf("low", "normal", "high"), default = 1),
+        // Appended (varmints v3): tiny feet, a flutter, now and then a call, from the wall the creature is on.
+        Setting("sound", listOf("off", "quiet", "normal"), default = 1),
     ))
 
     /**

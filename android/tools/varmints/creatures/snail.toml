@@ -1,0 +1,74 @@
+# Garden snail: "Snail" by radiator, CC BY 4.0, https://sketchfab.com/3d-models/snail-654484ba9d024c068e3ae16157aa8f28
+# (changed: seen from above, shell and body apart, shell coloured warmer, tail drawn out to a point).
+# In the picture it looks down; the body is on the left, the shell beside it on the right.
+species = "snail"
+view = "top"
+picture = "snail/paint.png"
+front = [142, 562]
+back = [142, 66]
+origin = [142, 440]
+length = 0.096
+res = 2000
+quality = 84
+
+[grade]
+exposure = 1.25
+gamma = 0.9
+sat = 1.0
+rim = 0.2
+rim_mm = 0.8
+
+[k]
+cruise = 0.022
+sprint = 0.022
+dash0 = 0.10
+dash1 = 0.40
+rest0 = 1.0
+rest1 = 5.0
+bouts = 8
+wander = 0.5
+turn = 0.35
+shy = 0.12
+spine = 1
+bend = 8
+undulate = 0.0008
+sway = 0
+feel = 0.8
+breath = 0.012
+
+[[part]]
+name = "body"
+z = 10
+pts = [[142, 566], [142, 500], [142, 440], [142, 300], [142, 150], [142, 62]]
+hw = 78
+poly = [[142,566],[122,560],[106,547],[98,533],[80,515],[66,496],[68,440],[74,300],[80,220],[92,160],[106,112],[122,84],[142,62],[162,84],[178,112],[192,160],[202,220],[208,300],[214,440],[216,496],[202,515],[186,533],[178,547],[162,560]]
+rest = [[23, 0], [10.8, 0], [0, 0], [-26, 0], [-55, 0], [-79, 0]]
+n = 14
+
+[[part]]
+name = "shell"
+z = 14
+pts = [[459.5, 452], [459.5, 135]]
+hw = 132
+rest = [[3, 3.6], [-57, 3.6]]
+
+[[part]]
+name = "ant.l"
+z = 12
+pts = [[610, 530], [622, 556], [642, 590], [665, 626]]
+hw = 11
+n = 8
+fat = 1.7
+cap = [0, 0.4]
+rest = [[16, 5], [22, 8], [31, 12.5], [41, 17]]
+twin = "ant.r"
+
+[[part]]
+name = "ant.l2"
+z = 9
+pts = [[164, 548], [171, 580]]
+hw = 9
+n = 4
+fat = 1.4
+rest = [[19, 3.6], [28, 5.6]]
+twin = "ant.r2"

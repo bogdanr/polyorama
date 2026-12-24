@@ -1,0 +1,66 @@
+# European tree frog (Hyla arborea), painted on two CC0 scans of a Schlegel's green tree frog by ffish.asia / floraZia.com:
+# body and front legs https://sketchfab.com/3d-models/cc0-schlegels-green-tree-frog-4469ce4984b94cbebce13b3c7cb7720f
+# hind legs           https://sketchfab.com/3d-models/cc0-schlegels-green-tree-frog-218caec043db49d4b41855ab7e92765d
+# The scan is an 80 mm frog at 7.7 px a millimetre, drawn 1.15 times as big; body, front leg and hind leg lie side by side in it.
+species = "frog"
+view = "top"
+picture = "frog/paint.png"
+front = [393, 74]
+back = [393, 670]
+origin = [393, 400]
+length = 0.0890
+res = 1900
+quality = 83
+
+[grade]
+exposure = 1.15
+gamma = 0.95
+sat = 0.95
+rim = 0.15
+rim_mm = 0.7
+
+[k]
+cruise = 0.06
+sprint = 0.20
+dash0 = 0.05
+dash1 = 0.25
+wander = 0.3
+leap0 = 0.12
+leap1 = 0.32
+rest0 = 2.5
+rest1 = 10.0
+bouts = 8
+turn = 1.8
+shy = 0.24
+stride = 0.05
+sway = 4
+breath = 0.03
+
+[[part]]
+name = "body"
+z = 10
+pts = [[393, 74], [393, 670]]
+hw = 158
+cap = 0.05
+poly = [[200, 40], [590, 40], [590, 710], [200, 710]]
+
+# The bones of a leg lie apart in the picture, so none takes its neighbour's flesh along. What joins them there is a bone
+# of its own with next to no length on the animal (3 hundredths of a millimetre): it is never seen.
+[[part]]
+name = "leg.l1"
+z = 4
+pts = [[760, 446], [703, 446], [701, 326], [701, 215], [701, 92]]
+hw = [38, 3, 50, 92]
+rest = [[9.5, 14], [5.5, 25.5], [5.53, 25.5], [19.5, 32], [37, 38]]
+gain = 0.92
+twin = "leg.r1"
+
+[[part]]
+name = "leg.l2"
+z = [3, 3, 3, 2, 2]                  # the foot under the shin
+pts = [[1250, 190], [1045, 180], [1045, 335], [1045, 540], [1180, 808], [905, 790]]
+hw = [60, 3, 54, 3, 100]
+cap = 0.6
+rest = [[-28, 5], [-5, 26], [-5.03, 26], [-37, 22], [-37, 22.03], [-17, 49.5]]
+gain = 0.92
+twin = "leg.r2"

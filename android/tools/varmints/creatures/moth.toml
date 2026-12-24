@@ -1,0 +1,58 @@
+# Giant peacock moth (Saturnia pyri), scan YPM ENT.404179 by Yale Peabody Museum, CC-BY. Feelers painted,
+# abdomen made brown and tapered (tmp/varm3/moth/scripts/).
+species = "moth"
+view = "top"
+picture = "moth/wing.png"
+front = [684, 456]
+back = [682, 770]
+origin = [683, 560]
+length = 0.0469
+res = 1900
+quality = 84
+
+[grade]
+exposure = 1.7
+gamma = 0.85
+sat = 0.8
+rim = 0.12
+rim_mm = 1.0
+
+[k]
+turn = 3.6
+wander = 0.7
+beat = 7
+fold = 0.55
+cruise = 0.42
+sprint = 1.1
+look = 0
+feel = 0.35
+
+[[part]]
+name = "body"
+z = 10
+picture = "moth/body.png"
+pts = [[684, 456], [683, 560], [682, 796]]
+hw = 64
+cap = 0.05
+n = 4
+poly = [[650,470],[668,459],[700,459],[720,470],[734,500],[738,540],[746,600],[746,660],[740,720],[725,760],[700,798],[664,798],[640,760],[626,720],[620,660],[620,600],[630,540],[634,500]]
+
+# One strip straight out sideways, so that folding (y made narrower) is just the wing seen at a slant.
+[[part]]
+name = "wing.l1"
+z = 5
+pts = [[650, 498], [560, 498], [450, 498], [320, 498], [184, 498]]
+hw = 316
+n = 5
+cap = [0, 0.03]
+poly = [[652,490],[648,482],[630,470],[598,427],[560,385],[480,300],[400,235],[330,198],[270,184],[215,186],[184,215],[184,290],[215,400],[260,490],[330,522],[285,545],[262,590],[268,650],[310,720],[390,775],[495,800],[530,780],[555,730],[585,670],[622,612],[640,600]]
+twin = "wing.r1"
+
+[[part]]
+name = "ant.l"
+z = 9
+picture = "moth/ant.png"
+pts = [[668, 470], [651, 438], [622, 408], [582, 390]]
+hw = 19
+n = 6
+twin = "ant.r"

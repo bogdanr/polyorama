@@ -566,7 +566,8 @@ class HomeActivity : Activity(), Cluster.Listener {
             { io.github.bogdanr.polyorama.agent.gamepad.PadKeys.takeRemote("mouse") })
     }
 
-    override fun dispatchGenericMotionEvent(e: android.view.MotionEvent): Boolean = mouse.generic(e) || super.dispatchGenericMotionEvent(e)
+    override fun dispatchGenericMotionEvent(e: android.view.MotionEvent): Boolean =
+        mouse.generic(e) || io.github.bogdanr.polyorama.agent.scene.VarmintsInput.stick(e) || super.dispatchGenericMotionEvent(e)
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean = mouse.touch(e) || super.dispatchTouchEvent(e)
 

@@ -13,6 +13,8 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-24
 - en: The lamp goes off by itself after the set time even when another home's projector nearby keeps asking to be joined
   ro: Lampa se stinge singură după timpul ales și când un proiector din altă casă, aflat în aceeași rețea, tot cere să fie asociat
+- en: Varmints: 17 new creatures that really walk, turn, climb, hop and fly, from a gecko and a tree frog to a crow, a scorpion and a hornet. Lead one with a gamepad's stick or a mouse; with a Kinect they freeze when you walk by, flee from your hand and come out when you sit still. A very quiet sound, which can be turned off
+  ro: Gâzănii: 17 vietăți noi care chiar merg, se întorc, se cațără, sar și zboară, de la gecko și brotăcel la cioară, scorpion și viespe. Conduci una cu maneta sau cu mouse-ul; cu un Kinect îngheață când treci pe lângă ele, fug de mâna ta și ies când stai liniștit. Un sunet foarte discret, care se poate opri
 - en: Sampler and VMS-1: a new projector gets six ready sound kits and six songs by itself, instead of empty pads
   ro: Sampler și VMS-1: un proiector nou primește singur șase seturi de sunete și șase melodii gata făcute, în loc de paduri goale
 - en: More to discover, at the end of Apps: what your projector can do with a Kinect, a Muse headband or your own photos, and what comes back for Halloween or in winter. The first Kinect or headband says on the wall what it added to the menu

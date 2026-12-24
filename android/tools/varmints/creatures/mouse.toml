@@ -1,0 +1,112 @@
+# House mouse (Mus musculus), "House Mouse" by Jean-Christophe Sekinger, CC-BY-4.0,
+# https://sketchfab.com/3d-models/house-mouse-b2737ba987794081bfb9cebc6aa6b55e
+# Seen from its left side. Layers painted apart from the render by paint_rodents.py.
+species = "mouse"
+view = "side"
+picture = "mouse/p/body.png"
+front = [219, 363]
+back = [692, 363]
+origin = [500, 363]
+length = 0.104
+res = 2000
+quality = 84
+
+[grade]
+exposure = 1.35
+gamma = 0.86
+sat = 1.18
+rim = 0        # painted already
+
+[k]
+gallop = 1
+flat = 1
+cruise = 0.17
+sprint = 0.80
+dash0 = 0.15
+dash1 = 0.60
+rest0 = 0.6
+rest1 = 4.0
+shy = 0.35
+stride = 0.046
+lift = 0.0045
+bob = 0.0015
+look = 9
+tailwag = 9
+feel = 0.5
+breath = 0.014
+minpx = 2.2
+
+[[part]]
+name = "body"
+z = 10
+pts = [[336, 216], [694, 216]]
+hw = 103
+cap = 0.03
+
+[[part]]
+name = "head"
+z = 13
+picture = "mouse/p/head.png"
+pts = [[395, 186], [216, 158]]
+rest = [[23.1, 38.8], [62.9, 37.4]]
+hw = 66
+cap = [0.35, 0.05]
+
+[[part]]
+name = "h:ear.n"
+z = 14
+picture = "mouse/p/ear.png"
+pts = [[362, 176], [386, 90]]
+hw = 30
+cap = 0.1
+rest = [[29, 39.5], [26.5, 65]]
+fat = 1.35
+twin = "h:ear.f"
+twin_z = 9
+twin_shade = 0.55
+twin_shift = [5, 2]
+
+[[part]]
+name = "h:ant.l"
+z = 15
+picture = "mouse/p/whisk.png"
+pts = [[238, 152], [198, 155], [156, 160]]
+rest = [[58.4, 39.6], [66.9, 37.3], [75.8, 34.4]]
+hw = 48
+cap = 0.02
+n = 4
+
+[[part]]
+name = "leg.n1"
+z = 12
+picture = "mouse/p/fleg.png"
+pts = [[408, 226], [424, 282], [388, 337], [325, 344]]
+rest = [[21, 30], [14.5, 17], [25, 4], [37, 1.2]]
+hw = [36, 27, 17]
+cap = [0.7, 0.35]
+twin = "leg.f1"
+twin_z = 2
+twin_shade = 0.6
+twin_shift = [4, 0.6]
+
+[[part]]
+name = "leg.n2"
+z = 12
+picture = "mouse/p/hleg.png"
+pts = [[628, 222], [592, 276], [610, 337], [500, 343]]
+rest = [[-28, 30], [-11, 17], [-27, 4], [-8, 1.2]]
+hw = [48, 34, 17]
+cap = [0.7, 0.35]
+twin = "leg.f2"
+twin_z = 2
+twin_shade = 0.6
+twin_shift = [5, 0.6]
+
+[[part]]
+name = "tail"
+z = 5
+picture = "mouse/p/tail.png"
+pts = [[650, 285], [700, 298], [760, 305], [830, 290], [900, 250], [955, 234], [1020, 247], [1083, 292]]
+hw = 20
+n = 12
+fat = 0.75

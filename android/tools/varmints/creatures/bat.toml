@@ -1,0 +1,47 @@
+# Bat, model "Bat" by ice9 (theice9), CC-BY, at the flattest moment of its wing beat (tmp/varm3/bat/scripts/spread.py);
+# wing skin recoloured warm, as if lit through (warm.py there).
+species = "bat"
+view = "top"
+picture = "bat/warm.png"
+front = [371, 699]
+back = [60, 699]
+origin = [262, 699]
+length = 0.0773
+res = 1100
+quality = 82
+
+[grade]
+exposure = 1.08
+gamma = 0.88
+sat = 0.9
+rim = 0.10
+rim_mm = 1.6
+
+[k]
+bouts = 11
+turn = 3.2
+beat = 6
+fold = 0.45
+cruise = 1.05
+sprint = 2.2
+
+[[part]]
+name = "body"
+z = 10
+gain = 1.0
+pts = [[371, 699], [262, 699], [48, 699]]
+hw = 50
+cap = 0.05
+n = 5
+poly = [[374,699],[368,712],[354,722],[354,740],[335,744],[312,738],[298,728],[282,738],[262,748],[225,746],[170,738],[130,730],[60,747],[46,745],[46,734],[72,728],[58,699],[72,670],[46,664],[46,653],[60,651],[130,668],[170,660],[225,652],[262,650],[282,660],[298,670],[312,660],[335,654],[354,658],[354,676],[368,686]]
+
+# Straight out sideways, so folding is the wing seen at a slant; its root lies under the body.
+[[part]]
+name = "wing.l1"
+z = 5
+pts = [[250, 690], [250, 560], [250, 440], [250, 290], [250, 137]]
+hw = 200
+n = 5
+cap = [0, 0.03]
+poly = [[290,692],[280,640],[318,592],[350,522],[376,458],[390,450],[388,440],[380,436],[404,362],[426,296],[428,232],[441,134],[430,134],[378,176],[274,218],[240,278],[164,428],[172,510],[156,568],[86,654],[62,692]]
+twin = "wing.r1"

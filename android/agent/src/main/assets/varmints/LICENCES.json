@@ -1,74 +1,140 @@
 {
-  "centipede_a": {
-    "author": "ffish.asia / floraZia.com (Chinese Red-headed Centipede, Sketchfab)",
-    "licence": "CC0",
-    "note": "rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-29",
-    "source": "https://sketchfab.com/3d-models/8f8d1c0305d04637b7abaf4cb54d25a8",
-    "species": "centipede",
-    "view": "top"
-  },
-  "cockroach_a": {
-    "author": "ffish.asia / floraZia.com (American Cockroach, Sketchfab)",
-    "licence": "CC0",
-    "note": "rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-28",
-    "source": "https://sketchfab.com/3d-models/a2dc933f9c4f46b897fc041a1d9d3e47",
-    "species": "cockroach",
-    "view": "top"
-  },
-  "hornet_a": {
-    "author": "ffish.asia / floraZia.com (Japanese Giant Hornet, Sketchfab)",
-    "licence": "CC0",
-    "note": "rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-29",
-    "source": "https://sketchfab.com/3d-models/f9c1f7e3f373491fbf01adf94ec8169e",
-    "species": "hornet",
-    "view": "top"
-  },
-  "moth_a": {
-    "author": "Sketchfab CC0 scan (Oak Silkmoth, Antheraea yamamai)",
-    "licence": "CC0",
-    "note": "Sketchfab CC0 photogrammetry scan, dorsal (front) view, rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-20",
-    "source": "https://sketchfab.com/3d-models/cc0-oak-silkmoth-antheraea-yamamai-5e98803fdaa1419d82875213048d38a5",
-    "species": "moth",
-    "view": "front"
-  },
-  "mouse_a": {
-    "author": "jc.sekinger (House Mouse, Sketchfab)",
-    "licence": "CC-BY",
-    "note": "rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-28",
-    "source": "https://sketchfab.com/3d-models/house-mouse-b2737ba987794081bfb9cebc6aa6b55e",
-    "species": "mouse",
-    "view": "side"
-  },
-  "rat_a": {
-    "author": "Poly Haven",
-    "licence": "CC0",
-    "note": "Poly Haven CC0 scan, rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-19",
-    "source": "https://polyhaven.com/a/street_rat",
-    "species": "rat",
-    "view": "side"
-  },
-  "slug_a": {
-    "author": "Brandon Holt (Arion Rufus, Sketchfab)",
-    "licence": "CC-BY",
-    "note": "rendered once in Blender with render_creature.py; eye tips painted white (paint_spots.py --spot 12,610,11 --spot 270,610,11)",
-    "rendered": "2026-10-29",
-    "source": "https://sketchfab.com/3d-models/1777b0ce4ecb420193fe12f2cd597ebe",
-    "species": "slug",
-    "view": "top"
-  },
-  "wolfspider_a": {
-    "author": "Dreaming In Alternation 27 (Wolf Spider (Rigged), Sketchfab)",
-    "licence": "CC-BY",
-    "note": "rendered once in Blender with render_creature.py",
-    "rendered": "2026-10-29",
-    "source": "https://sketchfab.com/3d-models/6392e4cfb64d407182fdad2cea9e0abe",
-    "species": "wolfspider",
-    "view": "top"
-  }
+ "mouse": {
+  "title": "House Mouse",
+  "author": "Jean-Christophe Sekinger",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/house-mouse-b2737ba987794081bfb9cebc6aa6b55e"
+  ]
+ },
+ "gecko": {
+  "title": "House Gecko, H. frenatus",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/cc0-house-gecko-h-frenatus-af4f4bdf76e440cd898b4923f43d7d40"
+  ]
+ },
+ "frog": {
+  "title": "Schlegel's Green Tree Frog (two scans)",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/cc0-schlegels-green-tree-frog-4469ce4984b94cbebce13b3c7cb7720f",
+   "https://sketchfab.com/3d-models/cc0-schlegels-green-tree-frog-218caec043db49d4b41855ab7e92765d"
+  ]
+ },
+ "snail": {
+  "title": "Snail",
+  "author": "radiator",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/snail-654484ba9d024c068e3ae16157aa8f28"
+  ]
+ },
+ "moth": {
+  "title": "YPM ENT.404179 Giant peacock moth, Saturnia pyri",
+  "author": "Yale Peabody Museum",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/ypm-ent404179-giant-peacock-moth-saturnia-pyri-6226952a6cf4405bae11fa4bd7d48cd6"
+  ]
+ },
+ "pigeon": {
+  "title": "Pigeon; based on Pigeon #1",
+  "author": "kenchoo; nmcbc",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/pigeon-ddd5ef4a94eb4159937a9de25c45697c",
+   "https://sketchfab.com/3d-models/pigeon-1-640af0b61ea9454da08d4b75cb6bb6ae"
+  ]
+ },
+ "ladybug": {
+  "title": "Coccinella septempunctata",
+  "author": "nferre53",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/coccinella-septempunctata-57c931d808fc4436b68fe4703aa8ddb6"
+  ]
+ },
+ "rat": {
+  "title": "Street Rat",
+  "author": "Poly Haven",
+  "licence": "CC0",
+  "source": [
+   "https://polyhaven.com/a/street_rat"
+  ]
+ },
+ "cockroach": {
+  "title": "American Cockroach",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/a2dc933f9c4f46b897fc041a1d9d3e47"
+  ]
+ },
+ "mantis": {
+  "title": "Asian Mantis, Hierodula patellifera",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/eccb69c46a574d97ba0d755ed5a8b9a7"
+  ]
+ },
+ "huntsman": {
+  "title": "Huntsman Spider, H. venatoria",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/cc0-huntsman-spider-h-venatoria-c92eb0f93c5c4463919c64390ee82c37"
+  ]
+ },
+ "crow": {
+  "title": "Hooded Crow",
+  "author": "Fayer Wildlife 3D (faerbogdan99)",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/hooded-crow-4f630038706b4e5f9f923a6bc27547a9"
+  ]
+ },
+ "bat": {
+  "title": "Bat",
+  "author": "ice9 (theice9)",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/bat-8719886cf8f645ca9d53d766976baf9c"
+  ]
+ },
+ "centipede": {
+  "title": "Chinese Red-headed Centipede",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/cc0-chinese-red-headed-centipede-8f8d1c0305d04637b7abaf4cb54d25a8"
+  ]
+ },
+ "wolfspider": {
+  "title": "Wolf Spider (Rigged), Rabidosa rabida",
+  "author": "Dreaming In Alternation 27",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/wolf-spider-rigged-rabidosa-rabida-6392e4cfb64d407182fdad2cea9e0abe"
+  ]
+ },
+ "scorpion": {
+  "title": "Scorpion",
+  "author": "nhmdenmark (Natural History Museum of Denmark)",
+  "licence": "CC-BY-4.0",
+  "source": [
+   "https://sketchfab.com/3d-models/scorpion-272cba3af11448538fb0f6fcac04b2d7"
+  ]
+ },
+ "hornet": {
+  "title": "Japanese Giant Hornet",
+  "author": "ffish.asia / floraZia.com",
+  "licence": "CC0",
+  "source": [
+   "https://sketchfab.com/3d-models/cc0-japanese-giant-hornet-f9c1f7e3f373491fbf01adf94ec8169e"
+  ]
+ }
 }

@@ -66,6 +66,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         fitSurface(s)
         SceneAudio.play(s) // the Cimitir's sound; anything else silences it
         SnowGlobeInput.play(s) // the Snow Globe's pad and Kinect cues (only while it runs)
+        VarmintsInput.play(s) // the creatures' pad and mouse, and the other walls (only while they run)
         TimeMachineInput.play(s) // the time machine's ear (only while it runs)
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(s) // a mood's sound loop
         if (visibility != VISIBLE) visibility = VISIBLE
@@ -203,6 +204,7 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
         surfaceDark(false)
         SceneAudio.stop()
         SnowGlobeInput.stop()
+        VarmintsInput.stop()
         TimeMachineInput.stop()
         io.github.bogdanr.polyorama.agent.mood.MoodSound.play(null)
         keepScreenOn = false
@@ -258,8 +260,8 @@ class SceneView(ctx: Context) : GLSurfaceView(ctx) {
             "embers" to 20, "skin" to 20, "crescendo" to 20,
             // Jungle: 30 only in gusts and while someone rustles; 20 breeze, 10 calm (FloraDraw.wantFps).
             "jungle" to 30,
-            // Varmints: 20 fps is enough for a slow walk on the wall.
-            "varmints" to 20,
+            // Varmints: running feet and wings need 30; an empty wall asks for 10 (VarmintsDraw.wantFps).
+            "varmints" to 30,
             // Travellers: thin moving points step visibly at 20; 30 is cheap (one draw call).
             "travellers" to 30,
             // Archaeology: 30 while it turns; a still artefact asks for 5 (ArcheologyDraw.wantFps).
@@ -293,6 +295,7 @@ internal fun labSceneDraw(ctx: Context, id: String): SceneDraw? = when (id) {
     "constellation" -> ConstellationDraw(ctx)
     "jungle" -> io.github.bogdanr.polyorama.agent.scene.flora.FloraDraw(ctx)
     "travellers" -> TravellersDraw()
+    "varmints" -> VarmintsDraw(ctx, live = false)
     "archeology" -> ArcheologyDraw(ctx, sync = true)
     "vms", "sampler" -> io.github.bogdanr.polyorama.agent.scene.vms.VmsDraw()
     "stereo" -> StereoDraw(ctx)

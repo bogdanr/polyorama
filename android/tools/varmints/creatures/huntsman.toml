@@ -1,0 +1,98 @@
+# Huntsman spider (Heteropoda venatoria), scan by ffish.asia / floraZia.com, CC0,
+# https://sketchfab.com/3d-models/cc0-huntsman-spider-h-venatoria-c92eb0f93c5c4463919c64390ee82c37
+# Picture: render.sh top view, then $VARM/huntsman/prep.py and legs.py (legs laid out straight).
+species = "huntsman"
+view = "top"
+picture = "huntsman/pic2.png"
+front = [670, 1064]
+back = [1166, 1064]
+origin = [810, 1064]
+length = 0.047
+res = 1900
+quality = 84
+
+[grade]
+exposure = 1.75
+gamma = 0.88
+sat = 0.72
+rim = 0.12
+rim_mm = 0.6
+rim_colour = [1.0, 0.85, 0.65]
+
+[k]
+cruise = 0.14
+sprint = 0.7
+dash0 = 0.10
+dash1 = 0.40
+rest0 = 1.5
+rest1 = 8
+wander = 0.35
+turn = 3.2
+shy = 0.24
+stride = 0.044
+minpx = 1.4
+sway = 2
+feel = 0.4
+
+[[part]]
+name = "body"
+z = 10
+pts = [[670, 1064], [1166, 1064]]
+hw = 100
+cap = 0.03
+poly = [[668,1045],[676,1022],[695,1012],[715,1008],[735,985],[770,970],[805,966],[840,975],[865,995],[876,1030],[905,1032],[915,1005],[945,990],[1000,982],[1060,985],[1110,1000],[1145,1025],[1166,1050],[1165,1085],[1145,1115],[1110,1140],[1060,1152],[1000,1150],[945,1138],[912,1118],[902,1090],[876,1088],[866,1120],[840,1145],[805,1160],[770,1157],[735,1140],[712,1115],[690,1112],[674,1095],[668,1070]]
+
+[[part]]
+name = "ant.r"
+z = 9
+pts = [[722, 1012], [640, 968], [568, 925]]
+hw = 26
+rest = [[8, -4.5], [16, -9], [24, -9.5]]
+cap = 0.3
+fat = 1.15
+twin = "ant.l"
+
+[[part]]
+name = "leg.r1"
+z = 4
+picture = "huntsman/legs.png"
+pts = [[22, 80], [272, 80], [586, 80], [822, 80]]
+hw = 30
+rest = [[4, -6], [28, -17], [56, -22], [79, -16]]
+fat = 1.15
+cap = 0.45
+twin = "leg.l1"
+
+[[part]]
+name = "leg.r2"
+z = 3
+picture = "huntsman/legs.png"
+pts = [[22, 240], [302, 240], [690, 240], [890, 240]]
+hw = 30
+rest = [[0, -7], [7, -41], [25, -63], [45, -69]]
+fat = 1.15
+cap = 0.45
+twin = "leg.l2"
+
+[[part]]
+name = "leg.r3"
+z = 2
+picture = "huntsman/legs.png"
+pts = [[22, 400], [214, 400], [495, 400], [638, 400]]
+hw = 30
+rest = [[-3, -7], [-12, -34], [-9, -60], [2, -74]]
+fat = 1.15
+cap = 0.45
+twin = "leg.l3"
+
+[[part]]
+name = "leg.r4"
+z = 1
+picture = "huntsman/legs.png"
+pts = [[22, 560], [220, 560], [497, 560], [742, 560]]
+hw = 30
+rest = [[-6, -5], [-24, -24], [-43, -41], [-62, -55]]
+fat = 1.15
+cap = 0.45
+twin = "leg.l4"
+

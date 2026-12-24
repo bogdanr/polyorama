@@ -105,6 +105,7 @@ object SceneText {
         "varmints.spiders" -> ctx.getString(R.string.set_varmints_spiders)
         "varmints.size" -> ctx.getString(R.string.set_varmints_size)
         "varmints.brightness" -> ctx.getString(R.string.set_ghosts_brightness)
+        "varmints.sound" -> ctx.getString(R.string.set_cemetery_sound)
         "solids.shape" -> ctx.getString(R.string.set_solids_shape)
         "solids.depth" -> ctx.getString(R.string.set_solids_depth)
         "prism.shape" -> ctx.getString(R.string.set_solids_shape)

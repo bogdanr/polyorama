@@ -134,7 +134,7 @@ enum class Icon {
     FRAME,
     // Games (plan kinect-pong-game v4): two paddles and a ball.
     PONG,
-    // Varmints (plan city-varmints v2): a beetle seen from above.
+    // Varmints (plan varmints v3): a cockroach on its way up the wall (web icons.js, same geometry).
     BUG,
     // Stick Fight (plan kinect-stick-fight v4): two stick men, the left one punching.
     FIGHT,
@@ -416,17 +416,20 @@ enum class Icon {
                 path.moveTo(26f, 58f); path.lineTo(40f, 50f)
                 c.drawPath(path, p)
             }
-            // A beetle from above: head, oval body with a wing-case line, six legs, antennae.
+            // A cockroach on its way up the wall: collar, wing cases, bent legs, long feelers (web icons.js, same geometry).
             BUG -> {
-                c.drawOval(RectF(28f, 28f, 72f, 84f), p)
-                c.drawCircle(50f, 20f, 8f, p)
-                c.drawLine(50f, 36f, 50f, 80f, p)
-                for (k in 0 until 3) {
-                    val y = 42f + k * 14f
-                    c.drawLine(30f, y, 10f, y - 8f, p)
-                    c.drawLine(70f, y, 90f, y - 8f, p)
-                }
-                c.drawLine(44f, 12f, 34f, 4f, p); c.drawLine(56f, 12f, 66f, 4f, p)
+                path.moveTo(59.3f, 38.4f); path.cubicTo(66f, 43.6f, 62.4f, 55.1f, 54.9f, 64.7f); path.cubicTo(45.6f, 76.6f, 34.4f, 81f, 29.2f, 76.9f); path.cubicTo(24.1f, 72.9f, 25.6f, 61f, 34.9f, 49.1f); path.cubicTo(42.4f, 39.5f, 52.7f, 33.2f, 59.3f, 38.4f); path.close()
+                path.moveTo(41.8f, 42.6f); path.cubicTo(43.3f, 49.7f, 52.2f, 56.7f, 59.5f, 56.5f)
+                path.moveTo(47.8f, 53.2f); path.lineTo(29.8f, 76.2f)
+                path.moveTo(57f, 35.4f); path.cubicTo(64.3f, 24.4f, 62.1f, 11.9f, 49.3f, 5.5f)
+                path.moveTo(62.9f, 40f); path.cubicTo(71.7f, 30.2f, 84.3f, 29.3f, 93.7f, 40.2f)
+                path.moveTo(44.1f, 39.6f); path.lineTo(38.3f, 30.3f); path.lineTo(41.5f, 18.5f)
+                path.moveTo(61.9f, 53.5f); path.lineTo(72.3f, 56.9f); path.lineTo(83f, 50.9f)
+                path.moveTo(33.7f, 50.6f); path.lineTo(23f, 42.2f); path.lineTo(11.7f, 42.9f)
+                path.moveTo(53.7f, 66.2f); path.lineTo(64.5f, 74.6f); path.lineTo(66.5f, 85.7f)
+                path.moveTo(27.5f, 62.4f); path.lineTo(15.8f, 60.5f); path.lineTo(9.5f, 68.6f)
+                path.moveTo(43.8f, 75.1f); path.lineTo(48.4f, 86f); path.lineTo(42.1f, 94.1f)
+                c.drawPath(path, p)
             }
             // Two stick men face to face; the left one's punch reaches the right one's head.
             FIGHT -> {

@@ -1,0 +1,95 @@
+# Wolf spider: "Wolf Spider (Rigged) - (Rabidosa rabida)" by Dreaming In Alternation 27, CC-BY 4.0,
+# https://sketchfab.com/3d-models/wolf-spider-rigged-rabidosa-rabida-6392e4cfb64d407182fdad2cea9e0abe
+# Pictures: $VARM/wolfspider/shot3.py (posed flat, from above: flat4.png), legs.py (legs laid out straight, eyes lit).
+species = "wolfspider"
+view = "top"
+picture = "wolfspider/body.png"
+front = [1000, 686]
+back = [1000, 1492]
+origin = [1000, 870]
+length = 0.046
+res = 1900
+quality = 84
+
+[grade]
+exposure = 1.7
+gamma = 0.9
+sat = 0.9
+rim = 0.15
+rim_mm = 0.6
+rim_colour = [1.0, 0.88, 0.7]
+
+[k]
+cruise = 0.13
+sprint = 0.6
+dash0 = 0.08
+dash1 = 0.35
+rest0 = 1.0
+rest1 = 6
+wander = 0.5
+turn = 3.2
+shy = 0.20
+stride = 0.042
+sway = 2
+feel = 0.5
+minpx = 1.6
+
+[[part]]
+name = "body"
+z = 10
+pts = [[1000, 686], [1000, 1492]]
+rest = [[13, 0], [-34, 0]]
+hw = 128
+fat = 1.5
+cap = 0.02
+poly = [[1000,684],[1035,690],[1052,715],[1075,765],[1112,830],[1124,870],[1118,930],[1090,1000],[1050,1022],[1075,1060],[1100,1140],[1106,1200],[1095,1320],[1060,1420],[1022,1492],[978,1492],[940,1420],[905,1320],[894,1200],[900,1140],[925,1060],[950,1022],[910,1000],[882,930],[876,870],[888,830],[925,765],[948,715],[965,690]]
+
+[[part]]
+name = "ant.r"
+z = 9
+pts = [[1062, 715], [1078, 640], [1088, 510]]
+hw = 20
+rest = [[10, -4], [17, -7], [24, -6]]
+fat = 1.5
+cap = 0.2
+twin = "ant.l"
+
+[[part]]
+name = "leg.r1"
+z = 4
+picture = "wolfspider/legs.png"
+pts = [[24, 80], [190, 80], [520, 80], [800, 80]]
+hw = 48
+rest = [[5, -4], [17, -15], [34, -24], [49, -25]]
+cap = 0.45
+twin = "leg.l1"
+
+[[part]]
+name = "leg.r2"
+z = 3
+picture = "wolfspider/legs.png"
+pts = [[24, 240], [198, 240], [528, 240], [810, 240]]
+hw = 48
+rest = [[1, -5], [6, -21], [17, -38], [26, -47]]
+cap = 0.45
+twin = "leg.l2"
+
+[[part]]
+name = "leg.r3"
+z = 2
+picture = "wolfspider/legs.png"
+pts = [[24, 400], [198, 400], [522, 400], [812, 400]]
+hw = 48
+rest = [[-3, -5], [-6, -20], [-11, -38], [-9, -50]]
+cap = 0.45
+twin = "leg.l3"
+
+[[part]]
+name = "leg.r4"
+z = 1
+picture = "wolfspider/legs.png"
+pts = [[24, 560], [203, 560], [555, 560], [875, 560]]
+hw = 48
+rest = [[-7, -4], [-18, -17], [-36, -28], [-56, -34]]
+cap = 0.45
+twin = "leg.l4"
