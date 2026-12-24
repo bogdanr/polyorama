@@ -17,6 +17,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Fantomele și Cimitirul vin de Halloween, 15 octombrie - 5 noiembrie. Globul de iarnă stă din decembrie până la sfârșitul lui februarie, după 7 ianuarie fără Moș Crăciun și fără ghirlande
 - en: Learn: a new projector has all the lessons from the start, and Learn shows how to add a child from the phone
   ro: Învățăm: un proiector nou are toate lecțiile de la început, iar Învățăm arată cum adaugi un copil de pe telefon
+- en: Learn: time spent in Typing no longer uses up the day's lessons, and choosing a child with the remote no longer opens Typing instead
+  ro: Învățăm: timpul de la Tastez nu mai consumă lecțiile zilei, iar alegerea copilului din telecomandă nu mai deschide Tastez în loc de lecție
 - en: Web page, Library, Art: the light paintings come first and show right on their card, each with its picture, date and ✕. A painting deleted by mistake can be brought back for 7 days
   ro: Pagina web, Bibliotecă, Artă: picturile cu lumină sunt primele și se văd direct pe cardul lor, fiecare cu imagine, dată și ✕. O pictură ștearsă din greșeală se poate recupera timp de 7 zile
 - en: Light painting: a painting saved on one projector no longer hides those saved on another

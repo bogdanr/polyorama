@@ -160,9 +160,14 @@ class LearnService(private val svc: AgentService) {
 
     fun signal(child: String, kind: String, value: Long) { log.add { Rec.Signal(it, System.currentTimeMillis(), child, kind, value) } }
 
-    /** Minutes learnt today before the current session (finished sessions only). */
-    fun minutesToday(child: String): Int = log.read { p ->
-        ((p.kids[child]?.days?.get(p.dayOf(System.currentTimeMillis()))?.activeMs ?: 0L) / 60_000).toInt()
+    /** Minutes today, lessons and Tastez, before the current session (finished sessions only). */
+    fun minutesToday(child: String): Int = minutes(child) { it.activeMs }
+
+    /** The same, lessons alone: Tastez takes nothing from the lessons' time. */
+    fun lessonMinutesToday(child: String): Int = minutes(child) { it.lessonMs }
+
+    private fun minutes(child: String, ms: (Progress.Day) -> Long): Int = log.read { p ->
+        ((p.kids[child]?.days?.get(p.dayOf(System.currentTimeMillis()))?.let(ms) ?: 0L) / 60_000).toInt()
     }
 
     // ---- HTTP ---------------------------------------------------------------------------------------
@@ -336,7 +341,7 @@ class LearnService(private val svc: AgentService) {
             "id" to c.id, "name" to c.name, "grade" to c.grade, "accent" to c.accent,
             "daily" to c.dailyMin, "cap" to c.capMin, "preview" to c.preview, "heights" to c.stature.size,
             "height" to Recogniser.predict(c, now)?.toInt(),
-            "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
+            "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "lesson_minutes" to ((t?.lessonMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
             "next" to Composer.suggest(kid, c.grade, today, sees).map { it.id },
             "skills" to skills,
             "days" to days,

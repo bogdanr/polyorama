@@ -315,6 +315,32 @@ class LearnTest {
         assertEquals(Progress.Added.OLDER, inc.add("unitC.1", Rec.Start(1, t0, "c1", "wall")))
     }
 
+    @Test fun typingTakesNothingFromTheLessonsTime() {
+        val min = 60_000L
+        val a = "unitA.1"; val b = "unitB.1"
+        val lines = listOf(
+            // A Tastez session from before its sessions were marked: known by its round.
+            a to Rec.Start(1, t0, "c1", "wall"),
+            a to Rec.RoundEnd(2, t0 + 20 * min, "c1", "typing", 18, 20, true),
+            a to Rec.End(3, t0 + 26 * min, "c1", 26 * min, 1),
+            // A marked one, opened and left without a round, while a lesson runs on another wall.
+            a to Rec.Start(4, t0 + 30 * min, "c1", "typing-wall"),
+            b to Rec.Start(1, t0 + 31 * min, "c1", "wall"),
+            b to Rec.RoundEnd(2, t0 + 36 * min, "c1", "tab3", 8, 8, true),
+            a to Rec.End(5, t0 + 37 * min, "c1", 7 * min, 0),
+            b to Rec.End(3, t0 + 40 * min, "c1", 9 * min, 1),
+        )
+        val p = Progress.rebuild(lines, zone)
+        val d = p.kids["c1"]!!.days[p.dayOf(t0)]!!
+        assertEquals(42 * min, d.activeMs)
+        assertEquals(33 * min, d.typingMs)
+        assertEquals(9 * min, d.lessonMs)
+        // The next session on the same wall is a lesson again.
+        p.add(a, Rec.Start(6, t0 + 50 * min, "c1", "wall"))
+        p.add(a, Rec.End(7, t0 + 55 * min, "c1", 5 * min, 0))
+        assertEquals(14 * min, d.lessonMs)
+    }
+
     @Test fun aRedoNeverMovesTheRatingsAndMasteryNeedsTwoDays() {
         val p = Progress(zone)
         var seq = 0L

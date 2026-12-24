@@ -26,6 +26,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Guest
 import io.github.bogdanr.polyorama.core.learn.Pack
+import io.github.bogdanr.polyorama.core.learn.Rec
 import io.github.bogdanr.polyorama.core.learn.Release
 import io.github.bogdanr.polyorama.core.learn.Round
 import io.github.bogdanr.polyorama.core.learn.hack.Effect
@@ -89,6 +90,7 @@ class TypingActivity : Activity() {
         super.onResume()
         current = this
         KeyBus.attach(this)
+        AgentService.instance?.cluster?.keysHere()
         view.resume()
         view.requestFocus()
         view.postInvalidateOnAnimation()
@@ -259,7 +261,7 @@ class TypingView(private val act: Activity, private var askedWho: String?, priva
             who = p
             activeMs = 0; rounds = 0
             minutesBefore = learn?.minutesToday(p.id) ?: 0
-            learn?.sessionStart(p.id, source)
+            learn?.sessionStart(p.id, "${Rec.Start.TYPING}-$source")
             if (p.guest) learn?.guestSeen(p.id)
         }
         // The voice: released to the children, or the test profile; a guest hears it once it is released too.

@@ -111,6 +111,11 @@ class Progress(
     class Day {
         var activeMs = 0L
             internal set
+        /** The part of [activeMs] spent in Tastez. */
+        var typingMs = 0L
+            internal set
+        /** Lessons alone: what their daily limit counts (owner 2026-12-24: 33 minutes of typing had closed the lessons after 9). */
+        val lessonMs get() = activeMs - typingMs
         var sessions = 0
             internal set
         var rounds = 0
@@ -174,6 +179,9 @@ class Progress(
         /** Tastez (plan typing-v1): keys, games, the best races. */
         val typing = io.github.bogdanr.polyorama.core.learn.typing.TypingState()
 
+        /** The writers whose open session is Tastez. */
+        internal val typingOn = HashSet<String>()
+
         fun skill(id: String) = skills[id]
         internal fun day(d: Long) = days.getOrPut(d) { Day() }
     }
@@ -202,17 +210,26 @@ class Progress(
         if (c < 0) return Added.OLDER
         bits.set(idx)
         lastT = r.tMs; lastW = writer; lastS = r.seq
-        apply(r)
+        apply(writer, r)
         return Added.OK
     }
 
-    private fun apply(r: Rec) {
+    private fun apply(writer: String, r: Rec) {
         val kid = kid(r.child)
         when (r) {
             is Rec.Ans -> answer(kid, r.a)
-            is Rec.Start -> kid.day(dayOf(r.tMs)).sessions++
-            is Rec.End -> kid.day(dayOf(r.tMs)).activeMs += r.activeMs.coerceIn(0, 6 * 3_600_000L)
+            is Rec.Start -> {
+                kid.day(dayOf(r.tMs)).sessions++
+                if (r.typing) kid.typingOn += writer else kid.typingOn -= writer
+            }
+            is Rec.End -> kid.day(dayOf(r.tMs)).let {
+                val ms = r.activeMs.coerceIn(0, 6 * 3_600_000L)
+                it.activeMs += ms
+                if (kid.typingOn.remove(writer)) it.typingMs += ms
+            }
             is Rec.RoundEnd -> {
+                // Sessions logged before [Rec.Start.TYPING]: known by their rounds.
+                if (r.skill == Rec.Start.TYPING) kid.typingOn += writer
                 // A round left before its end keeps its points but is not a round done.
                 kid.day(dayOf(r.tMs)).apply { if (r.done) rounds++; points += r.points }
                 Skills.of(r.skill)?.let {
@@ -227,7 +244,7 @@ class Progress(
             }
             is Rec.Height -> Unit
             is Rec.Signal -> kid.signals.getOrPut(r.kind) { LongArray(2) }.let { it[0]++; it[1] += r.value }
-            is Rec.Typed -> kid.typing.apply(r.t, dayOf(r.tMs))
+            is Rec.Typed -> { kid.typingOn += writer; kid.typing.apply(r.t, dayOf(r.tMs)) }
         }
     }
 

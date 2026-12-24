@@ -6,7 +6,7 @@ package io.github.bogdanr.polyorama.core.learn
  * letter, the writer's sequence number, wall-clock ms, the child, then:
  *
  * - `A … skill item given ok rtMs deadlineMs attempt input`: an answer ([Answer]);
- * - `S … source`: a session started (`wall`, `web`);
+ * - `S … source`: a session started (`wall`, `web`; Tastez: `typing-wall`, `typing-web`);
  * - `E … activeMs rounds`: a session ended;
  * - `R … skill points steps done`: a round ended (done = 0: left before its end);
  * - `P … cm`: a confirmed height;
@@ -27,7 +27,15 @@ sealed class Rec {
         override val child get() = a.child
     }
 
-    data class Start(override val seq: Long, override val tMs: Long, override val child: String, val source: String) : Rec()
+    data class Start(override val seq: Long, override val tMs: Long, override val child: String, val source: String) : Rec() {
+        /** A Tastez session: its minutes are not the lessons' ([Progress.Day.lessonMs]). */
+        val typing get() = source.startsWith("$TYPING-")
+
+        companion object {
+            /** Tastez's sessions start with it, and its rounds have it as their skill. */
+            const val TYPING = "typing"
+        }
+    }
 
     data class End(override val seq: Long, override val tMs: Long, override val child: String, val activeMs: Long, val rounds: Int) : Rec()
 

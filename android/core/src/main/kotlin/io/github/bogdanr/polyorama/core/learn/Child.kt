@@ -21,7 +21,7 @@ data class Child(
     val accent: Int,
     /** Minutes a day that fill the day ring ("Gata pe azi"). */
     val dailyMin: Int = DAILY_MIN,
-    /** Minutes a day after which the wall stops offering new rounds. */
+    /** Minutes a day after which the wall stops offering new rounds: lessons count lessons alone, Tastez counts both. */
     val capMin: Int = CAP_MIN,
     val preview: Boolean = false,
     /** Confirmed heights, oldest first. */

@@ -28,7 +28,6 @@ import io.github.bogdanr.polyorama.agent.learn.WallKit
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Release
-import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.sport.ArmSignal
 import io.github.bogdanr.polyorama.core.sport.CoachFigure
 import io.github.bogdanr.polyorama.core.sport.CoachMoves
@@ -84,9 +83,7 @@ class SportActivity : Activity() {
         super.onResume()
         current = this
         KeyBus.attach(this)
-        // The room's remote is heard by every wall: while this screen is in front its keys are Sport's, never the menu's under it
-        // (2026-12-23: the arrows went to another wall and OK started things while somebody was choosing an exercise).
-        AgentService.instance?.cluster?.let { it.quietTarget(it.prefs.wall); it.setOverlay(Overlay.EXTERNAL) }
+        AgentService.instance?.cluster?.keysHere()
         view.resume()
         view.postInvalidateOnAnimation()
     }

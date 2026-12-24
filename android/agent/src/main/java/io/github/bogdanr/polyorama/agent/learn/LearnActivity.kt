@@ -84,6 +84,7 @@ class LearnActivity : Activity() {
         super.onResume()
         current = this
         KeyBus.attach(this)
+        AgentService.instance?.cluster?.keysHere()
         view.resume()
         view.postInvalidateOnAnimation()
     }
@@ -215,7 +216,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             endSession()
             child = c
             activeMs = 0; rounds = 0
-            minutesBefore = learn?.minutesToday(c.id) ?: 0
+            minutesBefore = learn?.lessonMinutesToday(c.id) ?: 0
             learn?.sessionStart(c.id, source)
         }
         voiceOn = learn?.releases()?.sees(c, Pack.VOICE) == true
@@ -245,6 +246,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
 
     private fun touched(now: Long) { lastTouch = now }
 
+    /** Today's lessons (not Tastez): the day ring and the daily limit. */
     private fun minutesToday() = minutesBefore + (activeMs / 60_000).toInt()
 
     // ---- The voice ---------------------------------------------------------------------------------

@@ -202,6 +202,14 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     fun setOverlay(o: Overlay) = exec { node.setOverlay(o, showMs()) }
 
     /**
+     * A screen of ours is in front here (its onResume) and takes the remote. Every wall hears the remote and passes the
+     * press on, so without this the menu under the screen acted on it too (Sport, 2026-12-23: OK started things; the
+     * lessons, 2026-12-24: → OK on the second child's name also opened Tastez, the next card). The launcher takes the
+     * menu back when it resumes.
+     */
+    fun keysHere() { quietTarget(prefs.wall); setOverlay(Overlay.EXTERNAL) }
+
+    /**
      * Start a scene on every wall (tile on the active wall, or the API on any wall). An adult scene
      * is refused while the adult section is locked (adult plan v2, 1.3): false, nothing changes.
      */

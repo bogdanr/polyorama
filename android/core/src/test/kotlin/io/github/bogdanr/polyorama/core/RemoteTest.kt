@@ -629,6 +629,24 @@ class RemoteNodeTest {
         nodes.forEach { assertEquals(2, it.activeWall(13000)) }
     }
 
+    /** A lesson in front on one wall (`Cluster.keysHere`): → OK, heard by the other walls, starts nothing in the menu under it. */
+    @Test
+    fun aScreenInFrontKeepsTheRemoteFromTheMenuUnderIt() {
+        fun started(front: Boolean): Boolean {
+            val nodes = List(3) { RemoteNode(it, layout) }
+            val bus = Bus(nodes)
+            bus.tick(0)
+            bus.run(2, nodes[2].quietTarget(2), 1500)
+            if (front) bus.run(2, nodes[2].setOverlay(Overlay.EXTERNAL, 1500), 1500)
+            val before = bus.effects
+            bus.hear(3000, Key.RIGHT, 0, 1)
+            bus.hear(4000, Key.OK, 0, 1)
+            return bus.effects > before
+        }
+        assertTrue(started(front = false))
+        assertFalse(started(front = true))
+    }
+
     /**
      * Snappy plan v1, H1: one remote press, heard by every receiver at once, reached a busy wall's
      * main thread 230 ms late and counted twice. Stamped with the key's own time it is one press;
