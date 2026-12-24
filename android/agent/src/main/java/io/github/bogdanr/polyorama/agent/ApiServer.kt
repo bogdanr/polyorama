@@ -195,7 +195,7 @@ import kotlin.concurrent.thread
  *   GET  /api/games/fight[?trace=1]           Stick Fight state (phase, round, life, sides, stats); trace = last 30 s of figures + punches
  *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
- *   POST /api/games/paint?action=open|close|clear|save|demo  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush
+ *   POST /api/games/paint?action=open|close|clear|save|demo[&quiet=1][&what=layers]  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush (or colours over white)
  *   GET  /api/games/paint/art/<paint-….png>  a saved painting (the other walls' gallery of them: collection light-paintings)
  *   GET  /api/games/paint/paintings           the saved paintings (unit, file, title, image) + this wall's trash
  *   POST /api/games/paint/paintings/delete?file= | restore?file=   on the wall that keeps it (else /api/u/<unit>/...); 7 days in the trash
@@ -2107,11 +2107,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             "clear" -> if (!g.open) err("409 Conflict", "the game is not open") else { g.clear(); ok(Json.write(g.json()) + "\n") }
             "save" -> if (!g.open) err("409 Conflict", "the game is not open") else ok("ok" to g.requestSave())
             // The demo needs no camera: it opens the screen itself.
-            "demo" -> if (g.open) ok("ok" to g.demo(quiet = q["quiet"] == "1")) else {
+            "demo" -> { g.demoLayers = q["what"] == "layers"; if (g.open) ok("ok" to g.demo(quiet = q["quiet"] == "1")) else {
                 g.demoNext = q["quiet"] == "1"
                 svc.catalog.openPaint()
                 ok("ok" to true, "opening" to true)
-            }
+            } }
             "trace" -> if (!g.open) err("409 Conflict", "the game is not open") else ok("ok" to g.trace(q["s"]?.toIntOrNull() ?: 20))
             "lead" -> {
                 val ms = q["ms"]?.toLongOrNull() ?: return bad("ms=0..200")

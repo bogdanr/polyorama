@@ -1965,7 +1965,7 @@
     <string name="paint_hint_push">Împinge mâna dreaptă spre perete până i se închide cercul, ca să pictezi</string>
     <string name="paint_hint_pick">Împinge o mână spre un punct ca să-l iei: culorile în dreapta, pensulele, guma și ↶ anulare în stânga</string>
     <string name="paint_hint_hidden">Camera e în spatele tău: pictează cu brațul întins în lateral, nu în fața ta</string>
-    <string name="paint_hint_gestures">Bate de 3 ori din palme ca să salvezi · Ambele mâini sus ca să ștergi</string>
+    <string name="paint_hint_gestures">Bate de 3 ori din palme ca să salvezi · Ține ambele mâini sus ca să ștergi</string>
     <string name="paint_hint_music">Pictura ta cântă · Ia ♪ din nou ca s-o oprești</string>
     <string name="paint_clearing">Coboară o mână ca să păstrezi pictura</string>
     <string name="paint_clap">Bate de 3 ori din palme ca să salvezi</string>

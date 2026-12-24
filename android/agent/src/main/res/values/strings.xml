@@ -1980,7 +1980,7 @@
     <string name="paint_hint_push">Push your right hand towards the wall until its ring closes, to paint</string>
     <string name="paint_hint_pick">Push a hand towards a dot to take it: colours on the right, brushes, the eraser and ↶ undo on the left</string>
     <string name="paint_hint_hidden">The camera is behind you: paint with your arm out to the side, not in front of you</string>
-    <string name="paint_hint_gestures">Clap 3 times to save · Both hands up to clear</string>
+    <string name="paint_hint_gestures">Clap 3 times to save · Keep both hands up to clear</string>
     <string name="paint_hint_music">Your painting plays · Take ♪ again to stop it</string>
     <string name="paint_clearing">Lower a hand to keep the painting</string>
     <string name="paint_clap">Clap 3 times to save</string>

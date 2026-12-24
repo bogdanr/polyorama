@@ -21,6 +21,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Pe modelele HY300 Pro mai noi lampa se aprinde la loc cum trebuie, proiectorul nu mai repornește după aceea, iar setările de imagine și de oglindire funcționează
 - en: Winter globe: the tree and the strings of lights stay lit when you come back to the scene after another one
   ro: Globul de iarnă: bradul și ghirlandele rămân aprinse și când revii la scenă după alta
+- en: Light painting: a colour over white shows again. Colours still mix into white where they cross, and the next colour covers it. The clear's countdown comes up only after both hands have stayed up for 3 seconds, no longer while somebody paints high on the wall
+  ro: Pictură cu lumină: o culoare pusă peste alb se vede din nou. Culorile se amestecă în continuare până la alb, iar următoarea culoare îl acoperă. Numărătoarea pentru ștergere apare doar după ce ambele mâini stau sus 3 secunde, nu și când pictează cineva sus pe perete
 
 ## 2026-12-23
 - en: Winter globe: with a subwoofer in the room the fireworks are felt, not only heard; the music stays as loud as it was, and the room's volume turns both

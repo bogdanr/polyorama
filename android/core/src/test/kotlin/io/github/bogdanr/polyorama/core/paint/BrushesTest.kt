@@ -528,7 +528,7 @@ class BrushesTest {
         assertTrue(s.clearProgress(t) < 0f)
         // Hands up, not pushed through: the clear counts down and nothing paints.
         t = s.lift(1, 1.1f, 0.1f, t)
-        for (k in 0 until 60) { s.handsUp(1, true, t); s.hand(1, 0, 1.1f, 0.1f, 0.05f, adult, true, t); s.sweep(t); t += 16 }
+        for (k in 0 until 260) { s.handsUp(1, true, t); s.hand(1, 0, 1.1f, 0.1f, 0.05f, adult, true, t); s.sweep(t); t += 16 }
         assertTrue(s.clearProgress(t) > 0f)
         assertEquals(1, s.strokes.size)
     }

@@ -239,6 +239,8 @@ class PaintGame(private val svc: AgentService) {
         Thread({
             try {
                 val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                // The canvas's alpha is its layers' bookkeeping (core Layers), not the picture's.
+                for (i in 3 until w * h * 4 step 4) rgba.put(i, -1)
                 rgba.position(0)
                 raw.copyPixelsFromBuffer(rgba)
                 val bmp = Bitmap.createBitmap(raw, 0, 0, w, h, Matrix().apply { preScale(1f, -1f) }, false)
@@ -286,13 +288,20 @@ class PaintGame(private val svc: AgentService) {
     // ---- demo: a ghost paints every brush ----------------------------------------------------------
 
     @Volatile private var demoAt = 0L
+    private var demoMoves = emptyList<Move>()
+    /** What a demo asked for before the screen was open paints: every brush, or the colours' layers. */
+    @Volatile var demoLayers = false
     /** A demo asked for before the screen was open (quiet or not): it starts with the screen. */
     @Volatile var demoNext: Boolean? = null
 
-    /** `POST /api/games/paint?action=demo`: a ghost paints one stroke with every brush (no camera needed). */
+    /**
+     * `POST /api/games/paint?action=demo`: a ghost paints one stroke with every brush (no camera
+     * needed), or with `what=layers` colours over colours until they are white, and over the white.
+     */
     fun demo(quiet: Boolean = false): Boolean {
         if (!open) return false
         sfx.muted = quiet
+        demoMoves = if (demoLayers) layerMoves else brushMoves
         demoAt = SystemClock.elapsedRealtime()
         AgentLog.add("paint: demo" + if (quiet) " (quiet)" else "")
         return true
@@ -301,7 +310,24 @@ class PaintGame(private val svc: AgentService) {
     /** One move of the demo: [brush] in [color] for [ms]; [path] gives x, y, down (1/0) at u 0..1. */
     private class Move(val brush: Brush, val color: Int, val ms: Long, val path: (Float) -> FloatArray)
 
-    private val demoMoves: List<Move> by lazy {
+    /** Bands of colour, each laid as a zigzag, one over the other; then lines, a splat and a rainbow on them. */
+    private val layerMoves: List<Move> by lazy {
+        val c = Palette.COLORS
+        fun band(color: Int, x0: Float, x1: Float, y0: Float, y1: Float) = Move(Brush.NEON, color, 1500) { u ->
+            val f = (u * 7) % 2f
+            floatArrayOf(x0 + (x1 - x0) * (if (f < 1f) f else 2f - f), y0 + (y1 - y0) * u, 1f)
+        }
+        fun line(b: Brush, color: Int, x: Float) = Move(b, color, 700) { u -> floatArrayOf(x + 0.02f * kotlin.math.sin(u * 9f), 0.15f + 0.7f * u, 1f) }
+        listOf(
+            band(c[0], 0.1f, 1.4f, 0.25f, 0.5f), band(c[2], 0.1f, 1.4f, 0.3f, 0.55f), band(c[1], 0.1f, 1.4f, 0.35f, 0.6f), band(c[6], 0.7f, 1.4f, 0.4f, 0.65f),
+            line(Brush.NEON, c[0], 0.2f), line(Brush.NEON, c[1], 0.35f), line(Brush.NEON, c[2], 0.5f), line(Brush.NEON, c[3], 0.65f),
+            line(Brush.NEON, c[4], 0.8f), line(Brush.NEON, c[5], 0.95f), line(Brush.SPLASH, c[2], 1.1f), line(Brush.NEON, Palette.RAINBOW, 1.25f),
+            // across them all, on what is white and what is coloured again
+            Move(Brush.NEON, c[5], 1200) { u -> floatArrayOf(0.1f + 1.3f * u, 0.45f + 0.03f * kotlin.math.sin(u * 20f), 1f) },
+        )
+    }
+
+    private val brushMoves: List<Move> by lazy {
         val c = Palette.COLORS
         fun at(x: Float, y: Float, down: Boolean) = floatArrayOf(x, y, if (down) 1f else 0f)
         listOf(

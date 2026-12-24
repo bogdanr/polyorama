@@ -33,8 +33,9 @@ import kotlin.math.hypot
  *   is time, height is pitch, the colour is the instrument). Taking the Music pot while holding
  *   Music stops or restarts it ([loopOn]); it also rests [LOOP_IDLE_MS] after the last music was
  *   painted and when nobody is there. The eraser rubs beads out of it, undo takes them back.
- * - Both hands up for [CLEAR_MS] wipes the wall ([clearProgress] for the countdown); lowering a hand
- *   cancels. Three claps within [CLAP_WINDOW_MS] save it ([saves]); a wall not changed since its
+ * - Both hands up for [CLEAR_MS] wipes the wall; lowering a hand cancels. The countdown
+ *   ([clearProgress]) comes up only after [CLEAR_QUIET_MS]: people painting high up have both hands
+ *   up for a second or two all the time. Three claps within [CLAP_WINDOW_MS] save it ([saves]); a wall not changed since its
  *   last save is not saved again ([saveUnchanged]).
  * - [hint] says which one-line hint the wall shows now, if any.
  * - Positions are picture heights (x 0..[aspect], y 0..1, y down).
@@ -506,11 +507,14 @@ class PaintStudio {
         }
     }
 
-    /** How far the clear is (0..1), from whoever has held both hands up longest; -1 = nobody. */
+    /**
+     * How far the clear's countdown is (0..1), from whoever has held both hands up longest; -1 =
+     * nobody, or not for [CLEAR_QUIET_MS] yet (the wall shows nothing of it).
+     */
     fun clearProgress(now: Long): Float {
-        var p = -1f
-        for (hd in holds.values) p = maxOf(p, ((now - hd.since).toFloat() / CLEAR_MS).coerceIn(0f, 1f))
-        return p
+        // Up for that long, not just held on by the grace after they came down.
+        val since = holds.values.filter { it.lastUp - it.since >= CLEAR_QUIET_MS }.minOfOrNull { it.since } ?: return -1f
+        return ((now - since - CLEAR_QUIET_MS).toFloat() / CLEAR_COUNT_MS).coerceIn(0f, 1f)
     }
 
     /**
@@ -595,7 +599,7 @@ class PaintStudio {
      * gestures (once, after some painting). Nothing while a gesture is under way.
      */
     fun hint(now: Long): Hint {
-        if (presentSince == 0L || holds.isNotEmpty() || clapCount(now) > 0) return Hint.NONE
+        if (presentSince == 0L || clearProgress(now) >= 0f || clapCount(now) > 0) return Hint.NONE
         if (hands.values.any { it.stroke != null && it.parkedAt == 0L }) return Hint.NONE
         if (strokesMade >= PICK_AFTER_STROKES && !picked && pickHintAt == 0L) pickHintAt = now
         if (paintMs >= GESTURES_AFTER_MS && gestureHintAt == 0L) gestureHintAt = now
@@ -722,6 +726,14 @@ class PaintStudio {
 
         /** Both hands up this long clears the wall; a hand down for longer than the grace cancels. */
         const val CLEAR_MS = 10_000L
+        /**
+         * ...and nothing shows for the first part of it (owner 2026-12-24: "the countdown keeps
+         * appearing for a second, very annoying"). Two boys painting for 5 minutes (recording of
+         * 2026-12-12) had both hands up 34 times: 33 of them for under 2.8 s, one for 8.6 s.
+         */
+        const val CLEAR_QUIET_MS = 3_000L
+        /** The countdown people see. */
+        const val CLEAR_COUNT_MS = CLEAR_MS - CLEAR_QUIET_MS
         const val HOLD_GRACE_MS = 400L
         /** Three claps within the window save; claps closer than [CLAP_SAME_MS] are one clap. */
         const val CLAPS_TO_SAVE = 3

@@ -298,11 +298,11 @@ class PaintStudioTest {
         var t = paintSome(s, t0)
         val end = t + 5000
         while (t < end) { frame(s, t, true); t += 33 }
-        assertTrue(s.clearProgress(t) > 0.4f)
+        assertTrue(s.clearProgress(t) > 0.25f)
         // A dip shorter than the grace is noise...
         frame(s, t, false); t += 33
         frame(s, t, true); t += 33
-        assertTrue(s.clearProgress(t) > 0.4f)
+        assertTrue(s.clearProgress(t) > 0.25f)
         // ...a hand down for real cancels, and the next try starts from zero.
         val down = t + 1000
         while (t < down) { frame(s, t, false); t += 33 }
@@ -310,6 +310,23 @@ class PaintStudioTest {
         frame(s, t, true)
         assertTrue(s.clearProgress(t) < 0.01f)
         assertEquals(0, s.clears)
+    }
+
+    @Test
+    fun handsUpWhilePaintingShowNoCountdown() {
+        // Owner 2026-12-24: the countdown kept flashing up for a second. The children's longest while painting: 2.7 s.
+        val s = PaintStudio()
+        var t = paintSome(s, t0)
+        for (round in 0 until 5) {
+            val up = t + 2750
+            while (t < up) { frame(s, t, true); assertEquals(-1f, s.clearProgress(t)); t += 33 }
+            val down = t + 600
+            while (t < down) { frame(s, t, false); assertEquals(-1f, s.clearProgress(t)); t += 33 }
+        }
+        // Meant: the count comes up, from its start.
+        val start = t
+        while (t < start + PaintStudio.CLEAR_QUIET_MS + 40) { frame(s, t, true); t += 33 }
+        assertTrue(s.clearProgress(t) in 0f..0.02f)
     }
 
     @Test

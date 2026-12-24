@@ -22,6 +22,7 @@ import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.kinect.PaintGame
 import io.github.bogdanr.polyorama.agent.scene.Gl
 import io.github.bogdanr.polyorama.core.paint.Brush
+import io.github.bogdanr.polyorama.core.paint.Layers
 import io.github.bogdanr.polyorama.core.paint.Mirror
 import io.github.bogdanr.polyorama.core.paint.Palette
 import io.github.bogdanr.polyorama.core.paint.PaintStudio
@@ -284,20 +285,24 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             busy = true
         }
 
-        // Both hands up: the seconds left, a ring running out, how to cancel.
+        // Both hands up and staying up: the seconds left, a ring running out, how to cancel. It fades in.
         if (clearP >= 0f) {
+            val a = (255 * (clearP * PaintStudio.CLEAR_COUNT_MS / Design.FOCUS_MS).coerceIn(0f, 1f)).toInt()
             val cx = mid; val cy = h * 0.42f; val r = 118f * k
             line.strokeWidth = Design.STROKE * k
-            line.color = Design.FAINT
+            line.color = Design.FAINT; line.alpha = a
             c.drawCircle(cx, cy, r, line)
-            line.color = Design.TEXT
+            line.color = Design.TEXT; line.alpha = a
             arc.set(cx - r, cy - r, cx + r, cy + r)
             c.drawArc(arc, -90f, 360f * (1f - clearP), false, line)
+            line.alpha = 255
             bigPaint.textSize = Design.CLOCK_IDLE * k * 0.8f
-            val secs = ceil((1f - clearP) * PaintStudio.CLEAR_MS / 1000f).toInt().coerceAtLeast(1)
+            bigPaint.alpha = a; labelPaint.alpha = a
+            val secs = ceil((1f - clearP) * PaintStudio.CLEAR_COUNT_MS / 1000f).toInt().coerceAtLeast(1)
             c.drawText(secs.toString(), cx, cy - (bigPaint.ascent() + bigPaint.descent()) / 2, bigPaint)
             labelPaint.textSize = Design.BODY * k
             c.drawText(context.getString(R.string.paint_clearing), cx, cy + r + 56f * k, labelPaint)
+            labelPaint.alpha = 255
             busy = true
         }
 
@@ -430,8 +435,10 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
 
 /**
  * The wall (GL thread):
- * - **Canvas**: a texture the strokes are painted into once, as they grow (MAX blending: a crossing
- *   keeps the brighter line, never a blown-out blob). Each brush's marks go in with it: the line,
+ * - **Canvas**: a texture the strokes are painted into once, as they grow. A crossing keeps the
+ *   brighter of the two in each channel (never a blown-out blob), and a colour that has nothing to add
+ *   there, as over white, covers it ([Layers], [LAYER_FS]: the shader reads the pixel it paints on;
+ *   on a GPU that can't, plain MAX blending). Its alpha is the layers' bookkeeping. Each brush's marks go in with it: the line,
  *   dots (droplets, splats, music beads), drips, the
  *   kaleidoscope's copies. A running drip is drawn over the canvas every frame (its bead moves down,
  *   and the canvas would keep every bead it passed); it goes into the canvas once it stops. So is the
@@ -457,11 +464,12 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var canvasFbo = 0
     private var canvasTex = 0
     private var lineProg = 0
+    /** The canvas's own program where the GPU can read the pixel under it ([LAYER_FS]); 0 = it can't. */
+    private var layerProg = 0
+    /** ...and the same for what is drawn over the canvas on the wall ([LAYER_FS], LIVE). */
+    private var liveProg = 0
     private var blitProg = 0
     private var ringProg = 0
-    private var uLineView = 0
-    private var uLineScale = 0
-    private var uLineGain = 0
     private var uRingView = 0
     private var uBlitTex = 0
     private var uBlitGain = 0
@@ -472,8 +480,11 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private var uBlitRipCol = 0
 
     /** How much of each stroke is already in the canvas; a clear or a new context starts again. */
-    private class Prog { var pts = 0; var dots = 0; var drips = 0; var widened = false }
+    private class Prog(val seq: Int) { var pts = 0; var dots = 0; var drips = 0; var widened = false }
     private val drawn = IdentityHashMap<Stroke, Prog>()
+    /** Strokes begun on this canvas so far, and the one whose vertices are being laid ([Layers.id]). */
+    private var seq = 0
+    private var laying = 0
     /** The map new vertices go through (a kaleidoscope copy), at [xo] in [xf]. */
     private var xf = IDENTITY
     private var xo = 0
@@ -511,9 +522,15 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         lineProg = Gl.program(LINE_VS, LINE_FS)
-        uLineView = glGetUniformLocation(lineProg, "u_view")
-        uLineScale = glGetUniformLocation(lineProg, "u_scale")
-        uLineGain = glGetUniformLocation(lineProg, "u_gain")
+        layerProg = 0; liveProg = 0
+        if (glGetString(GL_EXTENSIONS).orEmpty().contains(FETCH)) try {
+            layerProg = Gl.program(LINE_VS, layerFs(live = false))
+            liveProg = Gl.program(LINE_VS, layerFs(live = true))
+        } catch (t: Throwable) {
+            layerProg = 0; liveProg = 0
+            CrashLog.caught("paint layers", t)
+        }
+        if (layerProg == 0) AgentLog.add("paint: this GPU can't lay colours over white, they only add up")
         ringProg = Gl.program(RING_VS, RING_FS)
         uRingView = glGetUniformLocation(ringProg, "u_view")
         blitProg = Gl.program(BLIT_VS, BLIT_FS)
@@ -551,9 +568,9 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     private fun wipe() {
         glBindFramebuffer(GL_FRAMEBUFFER, canvasFbo)
         glViewport(0, 0, w, h)
-        glClearColor(0f, 0f, 0f, 1f)
+        glClearColor(0f, 0f, 0f, 0f)
         glClear(GL_COLOR_BUFFER_BIT)
-        drawn.clear(); doneUpTo = 0
+        drawn.clear(); doneUpTo = 0; seq = 0
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -619,12 +636,11 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         if (nv > 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, canvasFbo)
             glViewport(0, 0, w, h)
-            glUseProgram(lineProg)
-            glUniform2f(uLineView, w.toFloat(), h.toFloat())
-            glUniform1f(uLineScale, 1f); glUniform1f(uLineGain, 1f)
+            val layers = layerProg != 0
             buf = upload(buf, verts, nv * VERT_FLOATS)
-            lineAttribs(buf)
-            for (r in 0 until nRuns) {
+            lineProgram(if (layers) layerProg else lineProg, 1f, 1f, buf)
+            // The layers' shader blends (and erases) by itself, stroke after stroke.
+            if (layers) { glDisable(GL_BLEND); glDrawArrays(GL_TRIANGLES, 0, nv) } else for (r in 0 until nRuns) {
                 val first = runs[r * 2 + 1]
                 val end = if (r + 1 < nRuns) runs[r * 2 + 3] else nv
                 if (end <= first) continue
@@ -664,14 +680,17 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
         // Running drips over it, scaled and dimmed with the canvas.
         if (nLive > 0) {
-            glEnable(GL_BLEND)
-            glBlendEquation(GL_MAX)
-            glBlendFunc(GL_ONE, GL_ONE)
-            glUseProgram(lineProg)
-            glUniform2f(uLineView, w.toFloat(), h.toFloat())
-            glUniform1f(uLineScale, scale); glUniform1f(uLineGain, gain)
             liveBuf = upload(liveBuf, liveVerts, nLive * VERT_FLOATS)
-            lineAttribs(liveBuf)
+            if (liveProg != 0) {
+                // The canvas (still bound) says what each line does there, as when it goes in for good.
+                lineProgram(liveProg, scale, gain, liveBuf)
+                glUniform1i(glGetUniformLocation(liveProg, "u_tex"), 0)
+            } else {
+                glEnable(GL_BLEND)
+                glBlendEquation(GL_MAX)
+                glBlendFunc(GL_ONE, GL_ONE)
+                lineProgram(lineProg, scale, gain, liveBuf)
+            }
             glDrawArrays(GL_TRIANGLES, 0, nLive)
             glBlendEquation(GL_FUNC_ADD)
         }
@@ -691,12 +710,18 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         }
     }
 
-    private fun lineAttribs(b: FloatBuffer) {
-        attrib(lineProg, "a_pos", b, 0, 2, VERT_FLOATS)
-        attrib(lineProg, "a_off", b, 2, 2, VERT_FLOATS)
-        attrib(lineProg, "a_col", b, 4, 3, VERT_FLOATS)
-        attrib(lineProg, "a_kind", b, 7, 1, VERT_FLOATS)
-        attrib(lineProg, "a_seed", b, 8, 1, VERT_FLOATS)
+    /** [prog] (one of the three that draw strokes) over the picture, shrunk by [scale], dimmed by [gain], from [b]. */
+    private fun lineProgram(prog: Int, scale: Float, gain: Float, b: FloatBuffer) {
+        glUseProgram(prog)
+        glUniform2f(glGetUniformLocation(prog, "u_view"), w.toFloat(), h.toFloat())
+        glUniform1f(glGetUniformLocation(prog, "u_scale"), scale)
+        glUniform1f(glGetUniformLocation(prog, "u_gain"), gain)
+        attrib(prog, "a_pos", b, 0, 2, VERT_FLOATS)
+        attrib(prog, "a_off", b, 2, 2, VERT_FLOATS)
+        attrib(prog, "a_col", b, 4, 3, VERT_FLOATS)
+        attrib(prog, "a_kind", b, 7, 1, VERT_FLOATS)
+        attrib(prog, "a_seed", b, 8, 1, VERT_FLOATS)
+        attrib(prog, "a_id", b, 9, 1, VERT_FLOATS)
     }
 
     /** The canvas as it is now, read back for the game to write out. */
@@ -717,7 +742,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         var i = doneUpTo
         while (i < s.strokes.size && budget > 0) {
             val st = s.strokes[i]
-            val pr = drawn.getOrPut(st) { Prog() }
+            val pr = drawn.getOrPut(st) { Prog(seq++) }
             budget -= strokePiece(st, pr, budget, now)
             // Finished, fully painted, drips stopped: never looked at again.
             if (i == doneUpTo && active[st] == null && st.finished &&
@@ -735,6 +760,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         val widen = st.closed && !pr.widened && pts >= st.n
         if (pts == pr.pts && dots == pr.dots && pr.drips >= st.ndr && !tail && !widen) return 0
         mode(if (st.brush == Brush.ERASER) M_ERASE else M_PAINT)
+        laying = pr.seq
         val copies = if (st.brush == Brush.MIRROR) Mirror.transforms(st.ways, st.mirrorX * h, 0.5f * h) else IDENTITY
         val ms = now - st.startMs
         for (c in 0 until copies.size / 6) {
@@ -764,7 +790,12 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         val n = nv; nv = nLive; nLive = n
     }
 
-    private fun colorAt(st: Stroke, along: Float) = if (st.rainbow) Palette.rainbowAt(along) else st.color
+    /** [st]'s colour [along] its path; the vertices laid next belong to its layer there. */
+    private fun colorAt(st: Stroke, along: Float): Int {
+        id = if (st.brush == Brush.ERASER) 0f else Layers.id(laying, along, st.rainbow).toFloat()
+        return if (st.rainbow) Palette.rainbowAt(along) else st.color
+    }
+    private var id = 0f
 
     /** Points [from] until [upTo] of [st]'s line (the segment into [from] too, so pieces join); width 0 = no line there. */
     private fun linePiece(st: Stroke, from: Int, upTo: Int) {
@@ -859,7 +890,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
         verts[o] = m[q] * x + m[q + 1] * y + m[q + 2]; verts[o + 1] = m[q + 3] * x + m[q + 4] * y + m[q + 5]
         verts[o + 2] = ax; verts[o + 3] = ay
         verts[o + 4] = (c shr 16 and 0xFF) / 255f; verts[o + 5] = (c shr 8 and 0xFF) / 255f; verts[o + 6] = (c and 0xFF) / 255f
-        verts[o + 7] = kind; verts[o + 8] = seed
+        verts[o + 7] = kind; verts[o + 8] = seed; verts[o + 9] = id
         nv++
     }
 
@@ -989,6 +1020,7 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
                 val n = st.n
                 if (n > 0 && st.brush != Brush.SPLASH && st.w[n - 1] > 0f) {
                     val half = Stroke.LINE_HALF * fh * st.w[n - 1]
+                    laying = drawn[st]?.seq ?: seq
                     val lc = colorAt(st, st.len[n - 1])
                     swapLive(); segment(st.x[n - 1] * fh, st.y[n - 1] * fh, half, lc, x, y, half, lc); swapLive()
                 }
@@ -1058,11 +1090,13 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
     }
 
     companion object {
-        /** x, y (px), offset across (-1..1, two axes), r, g, b, kind (0 round, else a Shape), seed. */
-        const val VERT_FLOATS = 9
+        /** x, y (px), offset across (-1..1, two axes), r, g, b, kind (0 round, else a Shape), seed, layer ([Layers.id]; 0 = the eraser). */
+        const val VERT_FLOATS = 10
         /** A drip's pieces from top to bead. */
         const val DRIP_STEPS = 12
-        /** Canvas runs: paint (MAX) or erase. */
+        /** The extension the layers need: the shader reads the pixel it paints on (every Mali has it). */
+        const val FETCH = "GL_ARM_shader_framebuffer_fetch"
+        /** Canvas runs without the layers: paint (MAX) or erase. */
         const val M_PAINT = 0
         const val M_ERASE = 1
         val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
@@ -1137,23 +1171,21 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
 
         const val LINE_VS = """#version 300 es
             uniform vec2 u_view; uniform float u_scale;
-            in vec2 a_pos; in vec2 a_off; in vec3 a_col; in float a_kind; in float a_seed;
+            in vec2 a_pos; in vec2 a_off; in vec3 a_col; in float a_kind; in float a_seed; in float a_id;
             out vec2 v_off; out vec3 v_col; flat out int v_kind; flat out float v_seed;
+            flat out int v_id; out vec2 v_px;
             $VIEW
             void main() {
                 v_off = a_off; v_col = a_col; v_kind = int(a_kind + 0.5); v_seed = a_seed;
+                v_id = int(a_id + 0.5); v_px = vec2(a_pos.x, u_view.y - a_pos.y);
                 gl_Position = clip(a_pos); gl_Position.xy *= u_scale;
             }
         """
 
         // Solid colour to the edge, one pixel of antialiasing, from a distance function: round (lines,
-        // drops), a splat or a teardrop (Shape; y down, so shapes flip y). Alpha is
-        // the coverage: the eraser's blend uses it.
-        const val LINE_FS = """#version 300 es
-            precision highp float;
-            uniform float u_gain;
+        // drops), a splat or a teardrop (Shape; y down, so shapes flip y).
+        private const val SHAPES = """
             in vec2 v_off; in vec3 v_col; flat in int v_kind; flat in float v_seed;
-            out vec4 o;
             // A splat: a lumpy outline (slow waves) with a few blunt fingers of paint, all from its seed.
             float splat(vec2 p, float s) {
                 float a = atan(p.y, p.x);
@@ -1172,18 +1204,62 @@ private class PaintRenderer(private val attach: () -> PaintGame?, private val br
                 if (k > a * hh) return length(q - vec2(0.0, hh)) - r2;
                 return dot(q, vec2(a, b)) - r1;
             }
-            void main() {
+            float coverage() {
                 vec2 p = vec2(v_off.x, -v_off.y);
                 float sd;
                 if (v_kind == 1) sd = splat(p, v_seed);
                 else if (v_kind == 2) sd = streak(vec2(v_off.x, v_off.y));
                 else sd = length(p) - 1.0;
                 float aa = max(fwidth(sd), 0.001);
-                float a = 1.0 - smoothstep(-aa, 0.0, sd);
+                return 1.0 - smoothstep(-aa, 0.0, sd);
+            }
+        """
+
+        // Without the layers: MAX blending, and alpha is the coverage (the eraser's blend uses it).
+        const val LINE_FS = """#version 300 es
+            precision highp float;
+            uniform float u_gain;
+            out vec4 o;
+            $SHAPES
+            void main() {
+                float a = coverage();
                 if (a <= 0.0) discard;
                 o = vec4(v_col * a * u_gain, a);
             }
         """
+
+        /**
+         * A stroke on the canvas by [Layers]' rule: the pixel under it says, where this stroke (v_id)
+         * first comes, whether it adds light or covers; alpha remembers both for the rest of the
+         * stroke. The eraser (v_id 0) takes the light away. [live]: over the canvas already on the
+         * wall (dimmed, rippling); the canvas's texture then says which, so nothing changes colour
+         * when it goes into the canvas.
+         */
+        fun layerFs(live: Boolean) = """#version 300 es
+            #extension $FETCH : require
+            precision highp float;
+            uniform float u_gain; uniform sampler2D u_tex;
+            flat in int v_id; in vec2 v_px;
+            out vec4 o;
+            $SHAPES
+            bool covers(vec3 under) {
+                float m = max(under.r, max(under.g, under.b));
+                if (m < ${Layers.DARK}) return false;
+                vec3 g = v_col - under / m;
+                return max(g.r, max(g.g, g.b)) < ${Layers.GAIN};
+            }
+            void main() {
+                float a = coverage();
+                if (a <= 0.0) discard;
+                vec4 d = gl_LastFragColorARM;
+                vec4 c = ${if (live) "texelFetch(u_tex, clamp(ivec2(v_px), ivec2(0), textureSize(u_tex, 0) - 1), 0)" else "d"};
+                if (v_id == 0) { o = vec4(d.rgb * (1.0 - a), 0.0); return; }
+                int was = int(c.a * 255.0 + 0.5);
+                bool over = (was & ${Layers.ID_MASK}) == v_id ? was >= ${Layers.OVER} : covers(c.rgb);
+                vec3 col = v_col * u_gain;
+                o = vec4(over ? mix(d.rgb, col, a) : max(d.rgb, col * a), float(v_id + (over ? ${Layers.OVER} : 0)) / 255.0);
+            }
+        """.trimIndent()
 
         const val BLIT_VS = """#version 300 es
             uniform float u_scale;
