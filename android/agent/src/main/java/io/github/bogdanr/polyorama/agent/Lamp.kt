@@ -144,6 +144,7 @@ class Lamp(private val svc: AgentService) {
     fun adopt() {
         if (!svc.power.interactive || Sys.getprop(Sys.PROP_GUARD) != Guard.DISARMED || Sys.read(Sys.BL) != Sys.BL_OFF) return
         if (!svc.guard.turnLampOff("adopted at start")) return
+        if (!Sys.lampPin(false)) AgentLog.add("lamp: its own switch did not go off")
         offSinceMs = SystemClock.elapsedRealtime()
         reason = "off: kept across an agent restart"
         AgentLog.add("lamp: found off at start, kept off")
@@ -217,6 +218,11 @@ class Lamp(private val svc: AgentService) {
             svc.pokeGuard()
             return offFailed(manual, note("lamp did not switch off (bl_power=$bl): watchdog given back"))
         }
+        if (!Sys.lampPin(false)) {
+            Sys.lampPin(true)
+            on("switch failed")
+            return offFailed(manual, note("lamp off undone: its own switch did not go off"))
+        }
         // HY300 Pro+: its firmware powers the projector off ~14 s after the fan stops. The lamp is dark
         // already (the wait is not seen); if the vendor's handler cannot be stopped, light it again.
         FanErrorGuard.disarm()?.let { why2 ->
@@ -264,6 +270,7 @@ class Lamp(private val svc: AgentService) {
         if (why != "hot") videoDarkUntilMs = 0
         // Presence and heat light the lamp by themselves: only the idle clock, not a person's input.
         if (why == "presence" || why == "hot") touchQuiet(why) else touch(why)
+        if (Sys.lampPinOff() && !Sys.lampPin(true)) AgentLog.add("lamp on: its own switch did not go on")
         if (!svc.power.interactive) {
             reason = "on: $why"
             litSinceMs = now
@@ -590,6 +597,8 @@ class Lamp(private val svc: AgentService) {
 
     /** Fan stopped with the lamp (D2): shed first, light the lamp for the fan only as the last resort (HY450: the fan alone). */
     private fun hotInTheDark(now: Long) {
+        // Awake or woken by another way than [on]: the light and the fan must not stay off.
+        if (!off && Sys.lampPinOff()) synchronized(this) { if (!off) AgentLog.add("lamp: its own switch on (${if (Sys.lampPin(true)) "ok" else "FAILED"})") }
         val mc = Sys.milliC(Sys.T_CPU)
         if (Sys.FAN_ALONE) coolInTheDark(mc)
         // A person's input keeps a hot relight lit; presence alone doesn't (it would hold it for good).

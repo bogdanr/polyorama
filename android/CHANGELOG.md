@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: HY300HIFI: the lamp really goes off, with Power and after the set time; before, the picture stayed lit
+  ro: HY300HIFI: lampa se stinge cu adevărat, din Power și după timpul ales; înainte imaginea rămânea aprinsă
 - en: The lamp goes off by itself after the set time even when another home's projector nearby keeps asking to be joined
   ro: Lampa se stinge singură după timpul ales și când un proiector din altă casă, aflat în aceeași rețea, tot cere să fie asociat
 - en: Varmints: 17 new creatures that really walk, turn, climb, hop and fly, from a gecko and a tree frog to a crow, a scorpion and a hornet. Lead one with a gamepad's stick or a mouse; with a Kinect they freeze when you walk by, flee from your hand and come out when you sit still. A very quiet sound, which can be turned off

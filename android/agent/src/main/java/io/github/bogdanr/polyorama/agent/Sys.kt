@@ -96,6 +96,25 @@ object Sys {
      */
     val FAN_WATCHDOG: Boolean by lazy { !HY450 && File(FAN).exists() }
 
+    private const val LAMP_PIN = "/sys/class/ashdbt_mode/mio_ctl"
+
+    /**
+     * HY300HIFI: `bl_power` 5 only stops the brightness signal there and the picture stays lit. The maker's "Bluetooth
+     * speaker" switch (btmode.ko) is what switches the light source: 0 = lamp and fan off, 1 = both on. It reads as 0
+     * after a boot too, with both on: only what was written since counts.
+     */
+    val HAS_LAMP_PIN: Boolean by lazy { File(LAMP_PIN).exists() && read("/sys/class/ashd_led/kernel_model").contains("HY300HIFI") }
+
+    /** The lamp and fan switch of [HAS_LAMP_PIN]; true elsewhere, where there is nothing to do. */
+    fun lampPin(on: Boolean): Boolean {
+        if (!HAS_LAMP_PIN) return true
+        val v = if (on) "1" else "0"
+        return try { File(LAMP_PIN).writeText(v); read(LAMP_PIN) == v } catch (e: Exception) { false }
+    }
+
+    /** The switch stands at off, or was not written since the boot. */
+    fun lampPinOff(): Boolean = HAS_LAMP_PIN && read(LAMP_PIN) == "0"
+
     /** `bl_power` after the property switched the lamp off. */
     val BL_OFF: String get() = if (FAN_ALONE) "1" else "5"
 
