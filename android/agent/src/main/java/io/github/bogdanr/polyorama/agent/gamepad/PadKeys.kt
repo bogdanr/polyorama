@@ -14,11 +14,13 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Window
 import android.view.accessibility.AccessibilityEvent
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.launcher.KeyLog
+import io.github.bogdanr.polyorama.agent.launcher.Mouse
 import io.github.bogdanr.polyorama.agent.launcher.QuickMenuActivity
 import io.github.bogdanr.polyorama.core.remote.Key
 import io.github.bogdanr.polyorama.core.remote.KeyboardKeys
@@ -60,6 +62,7 @@ class PadKeys : AccessibilityService() {
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && fromKeyboard(e)) synchronized(typed) { typed[e.downTime] = true }
         val taken = ((!passThrough || e.keyCode in VOLUME) && key(this, e)) || remote(e)
         // A release goes where its press went, whatever changed in between. A press that went on and
         // lost its release repeats for ever (Cross on p3 kept "down" for 7 minutes, 2026-11-02, when
@@ -202,6 +205,9 @@ class PadKeys : AccessibilityService() {
          * (Cross OK, Circle Back, Options menu, PS Home, R1 next wall) and nothing happens here.
          */
         private fun key(ctx: Context, e: KeyEvent): Boolean {
+            // A mouse button Android turned into a key (the right or a side one as Back): on our screens only the left one
+            // and the wheel do anything, children press the others by accident (owner 2026-12-24).
+            if (e.isFromSource(InputDevice.SOURCE_MOUSE) && e.keyCode in MOUSE_KEYS && oursInFront()) return true
             VOLUME[e.keyCode]?.let { return volume(it, e) }
             val mode = e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
             // A computer keyboard is the room's remote too (keyboard plan KB2): its own keys first (KB4, KB5).
@@ -249,6 +255,8 @@ class PadKeys : AccessibilityService() {
             return true
         }
 
+        private val MOUSE_KEYS = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_FORWARD, KeyEvent.KEYCODE_MENU)
+
         private val PAD_KEYS = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to Key.UP, KeyEvent.KEYCODE_DPAD_DOWN to Key.DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT to Key.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Key.RIGHT,
@@ -257,13 +265,22 @@ class PadKeys : AccessibilityService() {
             KeyEvent.KEYCODE_BUTTON_R1 to Key.NEXT_WALL,
         )
 
+        /** When the last keys were pressed that the filter saw on a computer keyboard (a [KeyEvent.getDownTime]). */
+        private val typed = object : LinkedHashMap<Long, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Boolean>?) = size > 64
+        }
+
         /**
          * A computer keyboard, Bluetooth or USB (keyboard plan KB2): external and alphabetic. The projector's own IR
          * receiver and button (internal) and a pad (not alphabetic) are not; a BT remote with a full keyboard report
          * would be, and then it acts like a keyboard (the room's remote, from the one projector that hears it).
+         *
+         * Android 11 hands a key that went through a key filter (ours, [onKeyEvent]) to the screen without its device
+         * (id -1; p6, 2026-12-24): the filter saw it with one, so it is asked by the press's own time ([typed]).
          */
-        private fun fromKeyboard(e: KeyEvent): Boolean {
+        fun fromKeyboard(e: KeyEvent): Boolean {
             if (!e.isFromSource(InputDevice.SOURCE_KEYBOARD) || e.isFromSource(InputDevice.SOURCE_GAMEPAD)) return false
+            if (e.deviceId == -1) return synchronized(typed) { typed.containsKey(e.downTime) }
             val d = InputDevice.getDevice(e.deviceId) ?: return false
             return !d.isVirtual && d.isExternal && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
         }
@@ -339,20 +356,23 @@ class PadKeys : AccessibilityService() {
         /** Set while a screen of ours takes digits itself (the PIN pad): 1-9 type, they don't pick a wall. */
         @Volatile var digitsTaken = false
 
+        /** This wall takes the remote and shows its number: [who] (the mouse) clicked on it. */
+        fun takeRemote(who: String) { AgentService.instance?.let { pickWall(it.cluster.prefs.wall, who) } }
+
         /** Keyboard 1-9 (KB4): wall [n] (0-based) takes the remote and shows its number, as the pad's wall arrows do. */
-        private fun pickWall(n: Int) {
+        private fun pickWall(n: Int, who: String = "keyboard") {
             val svc = AgentService.instance ?: return
             relay.execute {
                 try {
                     val v = svc.cluster.view()
-                    if (n !in v.live) { KeyLog.note(System.currentTimeMillis(), "keyboard ${n + 1}: no such wall awake"); return@execute }
-                    svc.lamp.touch("keyboard")
-                    KeyLog.note(System.currentTimeMillis(), "keyboard ${n + 1}: wall ${n + 1} takes the remote")
+                    if (n !in v.live) { KeyLog.note(System.currentTimeMillis(), "$who ${n + 1}: no such wall awake"); return@execute }
+                    svc.lamp.touch(who)
+                    KeyLog.note(System.currentTimeMillis(), "$who ${n + 1}: wall ${n + 1} takes the remote")
                     svc.cluster.quietTarget(n)
                     if (svc.server?.onWall(n, "/api/midi/remote?arrived=1") == null && n == svc.cluster.prefs.wall)
                         io.github.bogdanr.polyorama.agent.midi.PadRemote.arrived(svc)
                 } catch (ex: Exception) {
-                    AgentLog.add("keyboard: wall ${n + 1}: ${ex.message}")
+                    AgentLog.add("$who: wall ${n + 1}: ${ex.message}")
                 }
             }
         }
@@ -436,6 +456,7 @@ class PadKeys : AccessibilityService() {
                 val w = a.window ?: return
                 val cb = w.callback ?: return
                 if (cb !is PsWindow) w.callback = PsWindow(a, cb)
+                Mouse.resumed(a)
             }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
@@ -451,6 +472,8 @@ class PadKeys : AccessibilityService() {
         private class PsWindow(private val a: Activity, private val inner: Window.Callback) : Window.Callback by inner {
             override fun dispatchKeyEvent(e: KeyEvent): Boolean =
                 (!passThrough && key(a, e)) || inner.dispatchKeyEvent(forScreens(a, e))
+            override fun dispatchTouchEvent(e: MotionEvent): Boolean { Mouse.seen(a, e); return inner.dispatchTouchEvent(e) }
+            override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean { Mouse.seen(a, e); return inner.dispatchGenericMotionEvent(e) }
         }
 
         private const val REFUSED_MAX = 5

@@ -167,6 +167,16 @@ class RemoteNode(
     /** The wall the remote commands (the phone's projector rail); the menu stays as it is. */
     fun quietTarget(target: Int): Out = write(Nav.quietTarget(state, wall, target))
 
+    /** The mouse on this wall's menu ([Nav.point]); nothing on a wall the remote doesn't command (its menu isn't drawn). */
+    fun point(page: Int, card: Int, open: Boolean, nowMs: Long, tMs: Long = nowMs): Out {
+        if (!isActive(nowMs)) return Out()
+        lastInputMs = maxOf(lastInputMs, nowMs)
+        val base = mine(claim = state.menu && !state.picker)
+        val r = Nav.point(base, layout, wall, page, card, open, minOf(tMs, nowMs))
+        val effects = Out(effects = listOfNotNull(r.effect))
+        return if (r.changed) write(r.state, base) + effects else effects
+    }
+
     /** Back to the menu everywhere (the scene stays in the state, stopped). */
     fun stopScene(): Out =
         if (state.overlay == Overlay.SCENE) write(Nav.overlay(state, wall, Overlay.MENU).copy(strip = -1)) else Out()

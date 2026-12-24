@@ -1981,13 +1981,14 @@
     <!-- Light painting (plan light-painting v1) -->
     <string name="item_paint">Light Painting</string>
     <string name="item_paint_hint">Paint with light on the wall, together</string>
-    <string name="paint_how_detail">Push your right hand towards the wall until its ring closes to paint (push on for a bigger brush), pull it back to lift · push a hand towards a dot (or hold it there) to take a colour (on the right) or a brush (on the left: Line, Splash, Kaleidoscope, Music), the eraser, or ↶ to undo your last line · with Splash, throw your hand at the wall · take Kaleidoscope again for 4, 6 or 2 mirrors · with Music, each colour is an instrument and the painting plays itself from left to right; take Music again to stop or start it · clap 3 times to save · both hands up for 10 seconds to clear</string>
+    <string name="paint_how_detail">Push your right hand towards the wall until its ring closes to paint (push on for a bigger brush), pull it back to lift · push a hand towards a dot (or hold it there) to take a colour (on the right) or a brush (on the left: Line, Splash, Kaleidoscope, Music), the eraser, or ↶ to undo your last line · with Splash, throw your hand at the wall · take Kaleidoscope again for 4, 6 or 2 mirrors · with Music, each colour is an instrument and the painting plays itself from left to right; take Music again to stop or start it · clap 3 times to save · both hands up for 10 seconds to clear · with a mouse, hold the left button to paint and click a dot to take it · on a keyboard, Ctrl+S saves and Enter held for 3 seconds clears</string>
     <string name="paint_hint_push">Push your right hand towards the wall until its ring closes, to paint</string>
     <string name="paint_hint_pick">Push a hand towards a dot to take it: colours on the right, brushes, the eraser and ↶ undo on the left</string>
     <string name="paint_hint_hidden">The camera is behind you: paint with your arm out to the side, not in front of you</string>
     <string name="paint_hint_gestures">Clap 3 times to save · Keep both hands up to clear</string>
     <string name="paint_hint_music">Your painting plays · Take ♪ again to stop it</string>
     <string name="paint_clearing">Lower a hand to keep the painting</string>
+    <string name="paint_clearing_key">Let go of Enter to keep the painting</string>
     <string name="paint_clap">Clap 3 times to save</string>
     <string name="paint_saved">Saved</string>
     <string name="paint_already_saved">Already saved</string>

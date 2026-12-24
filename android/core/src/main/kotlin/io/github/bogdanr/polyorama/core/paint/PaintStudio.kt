@@ -302,6 +302,11 @@ class PaintStudio {
         // cancels the clear.
         if (holds.containsKey(person)) { if (down) holds.remove(person) else { end(h); return } }
         if (!down) { end(h); return }
+        lay(h, p, fx, fy, wasDown, now)
+    }
+
+    /** The brush [h] is down at ([fx], [fy]) this frame ([wasDown]: also the last one): its line goes on, or starts. */
+    private fun lay(h: Hand, p: Painter, fx: Float, fy: Float, wasDown: Boolean, now: Long) {
         if (!wasDown) { h.downAt = now; h.downX = fx; h.downY = fy; if (p.brush != Brush.MUSIC) touches++ }
         h.margin = h.pen.margin
         val want = (1.3f - 0.3f * h.speed).coerceIn(0.5f, 1.3f) * grow(h.pen.depth)
@@ -327,6 +332,66 @@ class PaintStudio {
         if (lastPaintAt > 0 && now - lastPaintAt < 200) paintMs += now - lastPaintAt
         lastPaintAt = now
     }
+
+    /**
+     * A mouse (plan mouse v1): one more painter ([MOUSE_ID]) with a brush of its own, down while the button is
+     * [pressed]. It says exactly where it is, so none of what steadies a tracked hand applies; a pot is taken by a click
+     * (each click takes it again), never by resting on it, and the button held on undo goes on undoing.
+     */
+    fun mouse(x: Float, y: Float, pressed: Boolean, now: Long) {
+        val h = hands.getOrPut(MOUSE_ID * 2) { Hand(MOUSE_ID, 0).also { it.x = x; it.y = y; it.touchedAt = now } }
+        val p = painter(MOUSE_ID, now)
+        val dt = (now - h.touchedAt).coerceAtLeast(1L) / 1000f
+        h.touchedAt = now; h.seenAt = now
+        h.speed += (hypot(x - h.x, y - h.y) / dt - h.speed) * 0.35f
+        h.x = x; h.y = y
+        val click = pressed && !mouseDown
+        mouseDown = pressed
+        val pot = Pots.hit(x, y, aspect, h.pot)
+        if (pot >= 0) {
+            end(h)
+            if (pot != h.pot || !pressed) h.took = -1
+            if (h.took < 0) h.potSince = now
+            h.pot = pot
+            if (pot == Pots.UNDO) {
+                if (click || (h.took == pot && now >= h.tookAt + UNDO_REPEAT_MS)) { undo(MOUSE_ID); took(h, pot, now) }
+            } else if (click) {
+                take(p, pot, now); took(h, pot, now)
+                picked = true; picks++
+            }
+            return
+        }
+        h.pot = -1; h.took = -1
+        if (!pressed) {
+            // A click that never moved is a dot: a line that short would be all taper.
+            h.stroke?.let { s ->
+                if (s.tapers && s.n == 1) { val was = s.weight; s.dot(s.x[0], s.y[0], Stroke.LINE_HALF * h.width, Shape.DISC, 0f, 0f); points += s.weight - was; version++ }
+            }
+            end(h)
+            h.pen.update(MOUSE_NEAR, 0f)
+            return
+        }
+        val wasDown = h.pen.down
+        h.pen.update(MOUSE_PUSH, 0f)
+        // Splash: a click throws the paint.
+        h.reachV = if (click) SPLAT_REACH_V + SPLAT_RANGE / 2 else 0f
+        lay(h, p, x, y, wasDown, now)
+    }
+
+    private var mouseDown = false
+
+    /** The mouse was left alone: its brush goes at once (a camera's lost hand waits, [park]); it keeps its colour. */
+    fun mouseGone() {
+        hands.remove(MOUSE_ID * 2)?.let { end(it) }
+        mouseDown = false
+    }
+
+    /** Enter on a keyboard, held (plan mouse v1): [KEY_CLEAR_MS] of it clears the wall, letting go keeps the painting. */
+    fun clearKey(held: Boolean, now: Long) { keyClearAt = if (held) now else 0L }
+    private var keyClearAt = 0L
+
+    /** The countdown under way is the keyboard's (it runs [KEY_CLEAR_MS], and letting go of the key stops it). */
+    fun clearingByKey(now: Long) = keyClearAt != 0L && now - keyClearAt >= KEY_QUIET_MS
 
     /**
      * Whether ([x], [y]) is a move a hand can make (owner 2026-11-04: the line "jumps a little,
@@ -512,6 +577,7 @@ class PaintStudio {
      * nobody, or not for [CLEAR_QUIET_MS] yet (the wall shows nothing of it).
      */
     fun clearProgress(now: Long): Float {
+        if (clearingByKey(now)) return ((now - keyClearAt - KEY_QUIET_MS).toFloat() / KEY_CLEAR_MS).coerceIn(0f, 1f)
         // Up for that long, not just held on by the grace after they came down.
         val since = holds.values.filter { it.lastUp - it.since >= CLEAR_QUIET_MS }.minOfOrNull { it.since } ?: return -1f
         return ((now - since - CLEAR_QUIET_MS).toFloat() / CLEAR_COUNT_MS).coerceIn(0f, 1f)
@@ -573,13 +639,14 @@ class PaintStudio {
         var present = false
         while (it.hasNext()) {
             val h = it.next()
-            if (now - h.touchedAt > LOST_MS) park(h, now) else present = true
+            // (a mouse says nothing about people standing there: no hint about pushing a hand)
+            if (now - h.touchedAt > LOST_MS) park(h, now) else if (h.person == MOUSE_ID) lastSeenAt = now else present = true
             if (now - h.touchedAt > FORGET_MS) it.remove()
         }
         presentSince = if (!present) 0L else if (presentSince == 0L) now else presentSince
         if (present) lastSeenAt = now
         loop(now)
-        painters.values.removeAll { now - it.seenAt > PAINTER_FORGET_MS }
+        painters.values.removeAll { it.id != MOUSE_ID && now - it.seenAt > PAINTER_FORGET_MS }
         holds.entries.removeAll { (person, hold) -> now - hold.lastUp > HOLD_GRACE_MS || painters[person].let { it == null || now - it.seenAt > LOST_MS } }
         if (clearProgress(now) >= 1f) clear()
         for (i in potGlow.indices) {
@@ -620,7 +687,7 @@ class PaintStudio {
         strokes.clear(); points = 0; clears++
         beats.clear(); loopOn = true; loopFrom = 0L; loopStep = -1
         for (h in hands.values) h.stroke = null
-        holds.clear(); claps.clear()
+        holds.clear(); claps.clear(); keyClearAt = 0L
     }
 
     /** The line stops here, the brush stays down: the next point starts a new line. */
@@ -646,6 +713,14 @@ class PaintStudio {
     }
 
     companion object {
+        /** The mouse's painter: no body the camera tracks has this id (nor the demo's ghost, 9000). */
+        const val MOUSE_ID = 9100
+        /** The mouse as a reach (m, for [PenPlane.DEFAULT_ARM]): near the air canvas; and through it, at the brush's plain size. */
+        const val MOUSE_NEAR = PenPlane.DEFAULT_ARM * 0.34f
+        const val MOUSE_PUSH = PenPlane.DEFAULT_ARM * (PenPlane.DOWN + PenPlane.FULL) / 2
+        /** Enter held: nothing shows for a tap, then the countdown (3, 2, 1). */
+        const val KEY_QUIET_MS = 300L
+        const val KEY_CLEAR_MS = 3000L
         /** Hold a hand on a pot this long to take its colour... */
         const val DWELL_MS = 400L
         /**

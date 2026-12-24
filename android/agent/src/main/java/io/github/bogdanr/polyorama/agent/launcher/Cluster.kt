@@ -195,6 +195,12 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
             .put("active", node.activeWall(showMs())))
     }
 
+    /** The mouse on this wall's menu (plan mouse v1): item [card] of mood [page] (-1 = its remembered one) takes the focus, [open] starts it. */
+    fun point(page: Int, card: Int, open: Boolean, eventUptime: Long) = exec {
+        val now = showMs()
+        node.point(page, card, open, now, now - (android.os.SystemClock.uptimeMillis() - eventUptime).coerceIn(0L, 5_000L))
+    }
+
     /** Up held over an app on the active wall: the wall picker over what runs. */
     fun pickOver() = exec { node.pickOver(showMs()) }
 

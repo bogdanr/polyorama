@@ -1966,13 +1966,14 @@
     <!-- Light painting (plan light-painting v1) -->
     <string name="item_paint">Pictură cu lumină</string>
     <string name="item_paint_hint">Pictați cu lumină pe perete, împreună</string>
-    <string name="paint_how_detail">Împinge mâna dreaptă spre perete până i se închide cercul ca să pictezi (împinge mai departe pentru o pensulă mai mare), trage-o înapoi ca să te oprești · împinge o mână spre un punct (sau ține-o acolo) ca să iei o culoare (în dreapta) sau o pensulă (în stânga: Linie, Stropi, Caleidoscop, Muzică), guma, sau ↶ ca să anulezi ultima linie · cu Stropi, aruncă mâna spre perete · ia Caleidoscopul din nou pentru 4, 6 sau 2 oglinzi · cu Muzică, fiecare culoare e un instrument și pictura cântă singură de la stânga la dreapta; ia Muzica din nou ca s-o oprești sau s-o pornești · bate de 3 ori din palme ca să salvezi · ambele mâini sus 10 secunde ca să ștergi</string>
+    <string name="paint_how_detail">Împinge mâna dreaptă spre perete până i se închide cercul ca să pictezi (împinge mai departe pentru o pensulă mai mare), trage-o înapoi ca să te oprești · împinge o mână spre un punct (sau ține-o acolo) ca să iei o culoare (în dreapta) sau o pensulă (în stânga: Linie, Stropi, Caleidoscop, Muzică), guma, sau ↶ ca să anulezi ultima linie · cu Stropi, aruncă mâna spre perete · ia Caleidoscopul din nou pentru 4, 6 sau 2 oglinzi · cu Muzică, fiecare culoare e un instrument și pictura cântă singură de la stânga la dreapta; ia Muzica din nou ca s-o oprești sau s-o pornești · bate de 3 ori din palme ca să salvezi · ambele mâini sus 10 secunde ca să ștergi · cu mouse-ul, ține apăsat butonul stâng ca să pictezi și dă clic pe un punct ca să-l iei · de la tastatură, Ctrl+S salvează, iar Enter ținut 3 secunde șterge</string>
     <string name="paint_hint_push">Împinge mâna dreaptă spre perete până i se închide cercul, ca să pictezi</string>
     <string name="paint_hint_pick">Împinge o mână spre un punct ca să-l iei: culorile în dreapta, pensulele, guma și ↶ anulare în stânga</string>
     <string name="paint_hint_hidden">Camera e în spatele tău: pictează cu brațul întins în lateral, nu în fața ta</string>
     <string name="paint_hint_gestures">Bate de 3 ori din palme ca să salvezi · Ține ambele mâini sus ca să ștergi</string>
     <string name="paint_hint_music">Pictura ta cântă · Ia ♪ din nou ca s-o oprești</string>
     <string name="paint_clearing">Coboară o mână ca să păstrezi pictura</string>
+    <string name="paint_clearing_key">Ia degetul de pe Enter ca să păstrezi pictura</string>
     <string name="paint_clap">Bate de 3 ori din palme ca să salvezi</string>
     <string name="paint_saved">Salvat</string>
     <string name="paint_already_saved">Deja salvat</string>

@@ -13,6 +13,9 @@ object ArchInput {
     private const val TAP_DEG = 15.0
     private const val HOLD_DEG = 6.0
     private const val ZOOM_STEP = 1.25
+    /** A drag right across the wall turns this far; one wheel notch zooms this much. */
+    private const val DRAG_DEG = 270.0
+    private const val WHEEL_STEP = 1.12
 
     @Volatile var yawDeg = 0.0
     @Volatile var zoom = 1.0
@@ -50,6 +53,19 @@ object ArchInput {
             Key.DOWN -> zoom = (zoom / ZOOM_STEP).coerceAtLeast(1.0)
             else -> return
         }
+        touched()
+    }
+
+    /** The mouse drags the artefact round by its front (plan mouse v1): [share] of the wall's width, + = to the right. */
+    fun drag(share: Double) { yawDeg += share * DRAG_DEG; touched() }
+
+    /** The mouse wheel: [notches] up (closer) or down. */
+    fun wheel(notches: Double) {
+        zoom = (zoom * Math.pow(WHEEL_STEP, notches)).coerceIn(1.0, io.github.bogdanr.polyorama.core.archeology.ArchView.ZOOM_MAX.toDouble())
+        touched()
+    }
+
+    private fun touched() {
         val lim = turnMaxDeg
         if (lim > 0) yawDeg = yawDeg.coerceIn(-lim, lim)
         lastMs = SystemClock.elapsedRealtime()

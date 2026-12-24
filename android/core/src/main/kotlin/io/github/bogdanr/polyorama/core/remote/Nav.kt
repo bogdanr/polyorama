@@ -332,6 +332,31 @@ object Nav {
     }
 
     /**
+     * The mouse on the menu (plan mouse v1): item [card] of mood [page] takes the focus (-1 = the item that mood
+     * remembers), and [open] also starts it, as OK does. Only on an open menu; the wall picker keeps the remote's keys.
+     *
+     * No press is recorded: [UiState.appliedKey] null says a pointer moved the focus last (the row then stays where it is
+     * under the pointer, [MenuRow]). [UiState.appliedMs] stops [POINT_SLACK_MS] before [tMs]: a key reaches the launcher
+     * a little after the mouse does (the key filter), and an Enter pressed just before the pointer moved must still count.
+     */
+    fun point(s: UiState, layout: Layout, writer: Int, page: Int, card: Int, open: Boolean, tMs: Long): Result {
+        val clean = s.sanitized(layout)
+        val none = Result(s, changed = false)
+        if (!clean.menu || clean.picker || clean.overlay !in MENU_OVER || page !in layout.shown) return none
+        val c = if (card < 0) clean.focusOn(page) else card
+        if (c >= layout.cards[page]) return none
+        val effect = if (open) Effect.Activate(page, c, false) else null
+        if (page == clean.page && c == clean.focusOn(page) && !clean.bar) return Result(s, effect, changed = false)
+        return Result(clean.copy(
+            rev = s.rev + 1, writer = writer, appliedMs = maxOf(s.appliedMs, tMs - POINT_SLACK_MS), appliedKey = null, appliedRepeat = 0,
+            page = page, focus = clean.focus.toMutableList().also { it[page] = c }, bar = false, strip = -1,
+        ), effect)
+    }
+
+    private val MENU_OVER = setOf(Overlay.MENU, Overlay.SCENE, Overlay.AMBIENT)
+    const val POINT_SLACK_MS = 300L
+
+    /**
      * Keys while something runs with the menu closed. A scene's settings strip (art plan v3) keeps
      * its keys while open: Left/Right pick a setting, Up/Down change it, OK/Menu/Back close it.
      * Closed: Left/Right = the neighbouring wall ([side]; alone: nothing), Up/Down = the scene's own

@@ -15,6 +15,10 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Mai multe de descoperit, la capătul rândului Aplicații: ce poate face proiectorul cu un Kinect, cu o bandă Muse sau cu pozele tale și ce revine de Halloween sau iarna. Primul Kinect sau prima bandă spune pe perete ce a adus în meniu
 - en: A code to scan with the phone opens the projector's web page, at the end of the first start and in System
   ro: Un cod de scanat cu telefonul deschide pagina web a proiectorului, la sfârșitul primei porniri și în Sistem
+- en: A mouse or a keyboard with a touchpad works on the projector it is plugged into: point at an item in the menu and click it, paint with light with the button held, turn an artefact in Archaeology by dragging it and zoom with the wheel. The right button does nothing
+  ro: Un mouse sau o tastatură cu touchpad merge pe proiectorul la care e conectat: arăți un element din meniu și dai clic pe el, pictezi cu lumină ținând butonul apăsat, iar în Arheologie rotești obiectul trăgând de el și apropii cu rotița. Butonul drept nu face nimic
+- en: Light painting with a keyboard: Ctrl+S saves, and Enter clears the wall only when held for 3 seconds
+  ro: Pictură cu lumină de la tastatură: Ctrl+S salvează, iar Enter șterge peretele doar dacă îl ții 3 secunde
 - en: The menu shows only what your home can use: no Kinect or headband items if you never had one, no family photos or Constellation without a photo server, no entity without fono. What you own but isn't plugged in stays, dimmed
   ro: Meniul arată doar ce se poate folosi la tine acasă: fără jocuri de Kinect sau de bentiță dacă nu ai avut niciodată una, fără pozele familiei sau Constelația fără server de poze, fără entitate fără fono. Ce ai, dar nu e conectat, rămâne, estompat
 - en: Ghosts and Cemetery come for Halloween, October 15 to November 5. The winter globe stays from December to the end of February, without Santa and the strings of lights after January 7

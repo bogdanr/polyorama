@@ -106,6 +106,8 @@ class PaintGame(private val svc: AgentService) {
         if (open) return
         synchronized(studio.lock) {
             studio.clear()
+            studio.mouseGone(); studio.painters.remove(PaintStudio.MOUSE_ID)
+            mouseIn.clear(); mouseNow = null
             heard = studio.clapsHeard; savesHeard = studio.saves; savedAtHeard = studio.savedAt
             undosHeard = studio.undos; picksHeard = studio.picks
             splatsHeard = studio.splats; flungHeard = studio.flung
@@ -138,6 +140,45 @@ class PaintGame(private val svc: AgentService) {
         AgentLog.add("paint: cleared")
     }
 
+    /** Enter on a keyboard, held or let go: the countdown to a fresh wall ([PaintStudio.clearKey]). */
+    fun clearKey(held: Boolean) = synchronized(studio.lock) { studio.clearKey(held && open, SystemClock.elapsedRealtime()) }
+
+    // ---- the mouse (plan mouse v1) ----------------------------------------------------------------
+
+    private class MouseAt(val x: Float, val y: Float, val pressed: Boolean, val atMs: Long)
+    /** Every point the mouse went through since the last frame (a fast stroke has several a frame). */
+    private val mouseIn = java.util.concurrent.ConcurrentLinkedQueue<MouseAt>()
+    /** GL thread: where it is now (null = not in use), when it last got there, and the last time the studio was given. */
+    private var mouseNow: MouseAt? = null
+    private var mouseFed = 0L
+
+    /** The mouse at ([x], [y]) (picture heights), its left button [pressed], at [uptimeMs] (the event's own time). */
+    fun mouse(x: Float, y: Float, pressed: Boolean, uptimeMs: Long) {
+        if (open) mouseIn.add(MouseAt(x, y, pressed, uptimeMs + SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()))
+    }
+
+    /** Under the studio's lock, once a frame: the mouse's way since the last one, then where it rests, until it is left alone. */
+    private fun feedMouse(now: Long) {
+        while (true) {
+            val m = mouseIn.poll() ?: break
+            mouseNow = m
+            mouseFed = minOf(maxOf(m.atMs, mouseFed + 1), maxOf(now, mouseFed))
+            studio.mouse(m.x, m.y, m.pressed, mouseFed)
+        }
+        val m = mouseNow ?: return
+        if (!m.pressed && now - m.atMs > MOUSE_REST_MS) { studio.mouseGone(); mouseNow = null; return }
+        if (now > mouseFed) { mouseFed = now; studio.mouse(m.x, m.y, m.pressed, now) }
+    }
+
+    /** A frame without the camera (none here, or nothing from it yet): the mouse, the keyboard's clear and the music go on. */
+    private fun withoutCamera(w: Int, h: Int) = synchronized(studio.lock) {
+        studio.aspect = w / h.toFloat()
+        val now = SystemClock.elapsedRealtime()
+        feedMouse(now)
+        studio.sweep(now)
+        sounds()
+    }
+
     /** One drawn frame on a [w] x [h] picture (GL thread): every hand in view into the studio. */
     fun step(w: Int, h: Int) {
         if (!open || w <= 0 || h <= 0) return
@@ -152,11 +193,11 @@ class PaintGame(private val svc: AgentService) {
             return
         }
         val kb = svc.kinect
-        if (!kb.enabled || kb.state?.optBoolean("present") != true) return
+        if (!kb.enabled || kb.state?.optBoolean("present") != true) return withoutCamera(w, h)
         val hub = kb.body
         hub.lease(2500) // the feed runs while the screen draws, and idles 2.5 s after
         val now = SystemClock.elapsedRealtime()
-        if (!hub.snapshot(snap, now + leadMs)) return
+        if (!hub.snapshot(snap, now + leadMs)) return withoutCamera(w, h)
         frames.feed(snap.frameMs, now)
         val r = snap.room
         val fh = h.toFloat()
@@ -196,6 +237,7 @@ class PaintGame(private val svc: AgentService) {
                     if (side == 0 && trace != null) traceLine(p, o, reach, now, w, h)
                 }
             }
+            feedMouse(now)
             studio.sweep(now)
             sounds()
         }
@@ -487,6 +529,8 @@ class PaintGame(private val svc: AgentService) {
         const val UP_ABOVE_HEAD = 0.05f
         /** The demo's ghost painter. */
         const val DEMO_ID = 9000
+        /** A mouse left alone this long (its button up) leaves the wall, as the arrow does elsewhere. */
+        const val MOUSE_REST_MS = io.github.bogdanr.polyorama.agent.launcher.Mouse.HIDE_MS
         const val DEMO_STATURE = 1.75f
         const val DEMO_LIFT_MS = 350L
         const val DEMO_W = 1.51f

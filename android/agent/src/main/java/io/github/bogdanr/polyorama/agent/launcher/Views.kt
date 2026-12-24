@@ -18,6 +18,7 @@ import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.core.catalog.Mood
 import io.github.bogdanr.polyorama.core.remote.Bar
 import io.github.bogdanr.polyorama.core.remote.Layout
+import io.github.bogdanr.polyorama.core.remote.MenuRow
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -48,8 +49,23 @@ class MenuView(ctx: Context) : View(ctx) {
     var layout: Layout? = null
     var pageIndex = 0
         private set
-    private var focus = 0
-    private var onBar = false
+    var focus = 0
+        private set
+    var onBar = false
+        private set
+    /** The first item in view as last drawn, and where the row is held while a mouse moves the focus ([MenuRow]; -1 = not). */
+    private var firstDrawn = 0
+    private var pin = -1
+    /** What the mouse can point at, as last drawn (design units): the items (mood, item) and the moods (mood, -1). */
+    private class Spot(val page: Int, val card: Int, val at: RectF)
+    private val spots = ArrayList<Spot>()
+
+    /** The (mood, item) at ([x], [y]) in this view's px; item -1 = the mood's name in the bar; null = nothing there. */
+    fun hit(x: Float, y: Float): Pair<Int, Int>? {
+        if (width == 0 || height == 0) return null
+        val dx = x * Design.W / width; val dy = y * Design.H / height
+        return spots.firstOrNull { it.at.contains(dx, dy) }?.let { it.page to it.card }
+    }
     private var showFocus = true
     private var shown = false
     private var targetAlpha = -1f
@@ -122,8 +138,8 @@ class MenuView(ctx: Context) : View(ctx) {
 
     init { setBackgroundColor(Color.BLACK) }
 
-    /** Show mood position [pageIn] with item [focus]; [onBar] = the bar holds the focus. */
-    fun show(pageIn: Int, focus: Int, onBar: Boolean, showFocus: Boolean = true) {
+    /** Show mood position [pageIn] with item [focus]; [onBar] = the bar holds the focus; [pointed] = a mouse moved it there. */
+    fun show(pageIn: Int, focus: Int, onBar: Boolean, showFocus: Boolean = true, pointed: Boolean = false) {
         // The rows can change locally (apps added/removed) after the core clamped the state:
         // clamp again here, never index out of range (plan light-fixtures v5, P.2).
         if (rows.isEmpty()) return
@@ -133,6 +149,7 @@ class MenuView(ctx: Context) : View(ctx) {
         // render() runs on every cluster tick: nothing changed = no animation, no redraw.
         if (shown && page == pageIndex && f == this.focus && onBar == this.onBar && showFocus == this.showFocus) return
         val pageChanged = !shown || page != pageIndex
+        pin = if (pointed && !pageChanged) firstDrawn else -1
         shown = true
         pageIndex = page
         this.focus = f
@@ -162,6 +179,7 @@ class MenuView(ctx: Context) : View(ctx) {
         val lay = layout ?: return
         val row = rows.getOrNull(pageIndex) ?: return
         drawTopLine(c)
+        spots.clear()
 
         // Where things go, by bar position (1280x720 canvas, SAFE margins).
         val vertical = lay.bar.vertical
@@ -228,7 +246,7 @@ class MenuView(ctx: Context) : View(ctx) {
                     c.drawLine(x, y - 34f, x2, y - 34f, pLine)
                     y += 22f
                 }
-                drawMood(c, names[i], x, y, m == pageIndex, if (lay.bar == Bar.LEFT) 1 else -1)
+                drawMood(c, m, names[i], x, y, m == pageIndex, if (lay.bar == Bar.LEFT) 1 else -1)
                 y += step
             }
             pMood.textAlign = Paint.Align.CENTER
@@ -256,14 +274,14 @@ class MenuView(ctx: Context) : View(ctx) {
                 c.drawLine(lx, y - 34f, lx, y + 6f, pLine)
                 x += divider
             }
-            drawMood(c, names[i], x + widths[i] / 2, y, m == pageIndex, 0)
+            drawMood(c, m, names[i], x + widths[i] / 2, y, m == pageIndex, 0)
             x += widths[i] + gap
         }
         pMood.textSize = Design.LABEL
     }
 
     /** One mood label; [side] = 0 centred, 1 left-aligned, -1 right-aligned (for the underline). */
-    private fun drawMood(c: Canvas, name: String, x: Float, y: Float, current: Boolean, side: Int) {
+    private fun drawMood(c: Canvas, mood: Int, name: String, x: Float, y: Float, current: Boolean, side: Int) {
         val w = pMood.measureText(name)
         val cx = when (side) { 1 -> x + w / 2; -1 -> x - w / 2; else -> x }
         if (current && onBar && showFocus) {
@@ -275,6 +293,7 @@ class MenuView(ctx: Context) : View(ctx) {
         }
         pMood.color = if (current) Design.TEXT else Design.DIM
         c.drawText(name, x, y, pMood)
+        spots.add(Spot(mood, -1, RectF(cx - w / 2 - 22f, y - 46f, cx + w / 2 + 22f, y + 16f)))
         if (current) {
             pLine.strokeWidth = 4f
             pLine.color = if (showFocus) accent else Design.FAINT
@@ -287,7 +306,8 @@ class MenuView(ctx: Context) : View(ctx) {
         val n = row.size
         if (n == 0) return
         val visible = maxOf(1, ((right - left - BIG) / PITCH).toInt() + 1)
-        val first = (focus - visible / 2).coerceIn(0, maxOf(0, n - visible))
+        val first = MenuRow.first(focus, n, visible, pin)
+        firstDrawn = first
         val last = minOf(n, first + visible)
         // A row that fits is centred, so it sits above the centred name; a longer one scrolls from the left.
         val x0 = if (n <= visible) (left + right) / 2 - (n - 1) * PITCH / 2 else left + BIG / 2
@@ -301,9 +321,12 @@ class MenuView(ctx: Context) : View(ctx) {
                 pLine.pathEffect = null
             }
             drawCard(c, row[i], cx, cy, prog.getOrElse(i) { 0f })
+            spots.add(Spot(pageIndex, i, RectF(cx - PITCH / 2, cy - BIG / 2, cx + PITCH / 2, cy + BIG / 2)))
             if (i == focus) focusBox = if (showFocus && !onBar) RectF(cx - BIG / 2, cy - BIG / 2, cx + BIG / 2, cy + BIG / 2) else null
         }
-        // More items beyond the edges.
+        // More items beyond the edges (a click on the mark goes to the next one there).
+        if (first > 0) spots.add(Spot(pageIndex, MORE + first - 1, RectF(0f, cy - BIG / 2, x0 - PITCH / 2, cy + BIG / 2)))
+        if (last < n) spots.add(Spot(pageIndex, MORE + last, RectF(x0 + (last - first) * PITCH - PITCH / 2, cy - BIG / 2, Design.W, cy + BIG / 2)))
         if (first > 0) c.drawText("‹", left - 18f, cy + 16f, pMore)
         if (last < n) c.drawText("›", x0 + (last - first) * PITCH - PITCH / 2 + 8f, cy + 16f, pMore)
     }
@@ -363,6 +386,8 @@ class MenuView(ctx: Context) : View(ctx) {
         const val NAME = 44f
         const val SMALL = 140f
         const val PITCH = 196f
+        /** [hit]: the ‹ and › at the row's ends answer with the item beyond them plus this (a click goes there, a hover doesn't). */
+        const val MORE = 1000
         private val DASH = android.graphics.DashPathEffect(floatArrayOf(6f, 8f), 0f)
     }
 }

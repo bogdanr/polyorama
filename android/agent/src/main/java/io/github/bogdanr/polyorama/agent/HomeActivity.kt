@@ -560,6 +560,16 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     // ---- Input -------------------------------------------------------------------------------
 
+    /** The mouse on this wall (plan mouse v1). */
+    private val mouse by lazy {
+        io.github.bogdanr.polyorama.agent.launcher.HomeMouse(menu, { cluster }, { scene.wake() },
+            { io.github.bogdanr.polyorama.agent.gamepad.PadKeys.takeRemote("mouse") })
+    }
+
+    override fun dispatchGenericMotionEvent(e: android.view.MotionEvent): Boolean = mouse.generic(e) || super.dispatchGenericMotionEvent(e)
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean = mouse.touch(e) || super.dispatchTouchEvent(e)
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val t0 = android.os.SystemClock.uptimeMillis()
         try {
@@ -768,7 +778,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                 menu.reset()
             }
             menu.visibility = View.VISIBLE
-            menu.show(s.page, s.focusOn(s.page), s.bar && !layout.bar.vertical)
+            menu.show(s.page, s.focusOn(s.page), s.bar && !layout.bar.vertical, pointed = s.appliedKey == null)
             // While the wall shows its number, the menu stays out (render() runs every tick).
             menu.fadeTo(if (SystemClock.uptimeMillis() < identifyUntil) 0f else 1f)
         } else {

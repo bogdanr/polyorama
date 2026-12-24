@@ -12,6 +12,7 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -41,15 +42,16 @@ import kotlin.math.hypot
  * Light painting on the Kinect wall (plan `2026-10-30-polyorama-light-painting-v1`): full screen in
  * front of the launcher, like [FightActivity]. The game is [PaintGame] in the agent service; this
  * screen draws it ([PaintRenderer]), puts the few words on top ([PaintHud]) and takes the remote:
- * OK = a fresh wall, Back = menu.
+ * OK = a fresh wall, Back = menu. A keyboard and a mouse work here too: [onKeyDown], [mouse].
  *
  * Look (AGENTS.md "Design system"): a black wall, crisp lines in the six accents, crisp rings and
  * pots, text only in the HUD in the launcher's type and neutrals.
  */
-class PaintActivity : Activity() {
+class PaintActivity : Activity(), Mouse.OwnCursor {
     companion object {
         @Volatile var current: PaintActivity? = null
             private set
+        private val OK = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
     }
 
     private var game: PaintGame? = null
@@ -113,12 +115,45 @@ class PaintActivity : Activity() {
         if (!isFinishing) finish()
     }
 
+    /**
+     * OK on the remote is a fresh wall at once; Enter on a keyboard only after it is held (a countdown shows), since a
+     * child at the keyboard presses it by accident (owner 2026-12-24). Ctrl+S saves, as in any program.
+     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val g = game ?: return super.onKeyDown(keyCode, event)
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> g.clear()
+        when {
+            keyCode in OK -> if (!io.github.bogdanr.polyorama.agent.gamepad.PadKeys.fromKeyboard(event)) g.clear() else if (event.repeatCount == 0) g.clearKey(true)
+            keyCode == KeyEvent.KEYCODE_S && event.isCtrlPressed -> if (event.repeatCount == 0) g.requestSave()
             else -> return super.onKeyDown(keyCode, event)
         }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode !in OK) return super.onKeyUp(keyCode, event)
+        game?.clearKey(false)
+        return true
+    }
+
+    /** The mouse is one more painter (plan mouse v1): [PaintGame.mouse]. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean = mouse(e) || super.dispatchTouchEvent(e)
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean = mouse(e) || super.dispatchGenericMotionEvent(e)
+
+    private val travel = io.github.bogdanr.polyorama.core.remote.MouseTravel(1f)
+
+    private fun mouse(e: MotionEvent): Boolean {
+        if (!Mouse.from(e)) return false
+        val g = game ?: return true
+        val h = view.height.toFloat()
+        if (h <= 0f || Mouse.asleep) return true
+        val pressed = when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> Mouse.left(e)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+            MotionEvent.ACTION_HOVER_MOVE -> { if (!travel.moved(e.x, e.y)) return true; false }
+            else -> return true
+        }
+        for (i in 0 until e.historySize) g.mouse(e.getHistoricalX(i) / h, e.getHistoricalY(i) / h, pressed, e.getHistoricalEventTime(i))
+        g.mouse(e.x / h, e.y / h, pressed, e.eventTime)
         return true
     }
 }
@@ -198,10 +233,13 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
         val s = g.studio
         val now = SystemClock.elapsedRealtime()
         var clearP: Float; var claps: Int; var savedAt: Long; var unchanged: Boolean; var aspect: Float; var ways: Int
+        val byKey: Boolean; val clearMs: Long
         var head: Float; var playing: Boolean; var music: Boolean; var nRings = 0
         synchronized(s.lock) {
             hint = s.hint(now)
             clearP = s.clearProgress(now)
+            byKey = s.clearingByKey(now)
+            clearMs = if (byKey) PaintStudio.KEY_CLEAR_MS else PaintStudio.CLEAR_COUNT_MS
             claps = s.clapCount(now)
             savedAt = s.savedAt; unchanged = s.saveUnchanged
             System.arraycopy(s.potGlow, 0, glow, 0, glow.size); aspect = s.aspect
@@ -287,7 +325,7 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
 
         // Both hands up and staying up: the seconds left, a ring running out, how to cancel. It fades in.
         if (clearP >= 0f) {
-            val a = (255 * (clearP * PaintStudio.CLEAR_COUNT_MS / Design.FOCUS_MS).coerceIn(0f, 1f)).toInt()
+            val a = (255 * (clearP * clearMs / Design.FOCUS_MS).coerceIn(0f, 1f)).toInt()
             val cx = mid; val cy = h * 0.42f; val r = 118f * k
             line.strokeWidth = Design.STROKE * k
             line.color = Design.FAINT; line.alpha = a
@@ -298,10 +336,10 @@ private class PaintHud(ctx: Context, private val game: () -> PaintGame?) : View(
             line.alpha = 255
             bigPaint.textSize = Design.CLOCK_IDLE * k * 0.8f
             bigPaint.alpha = a; labelPaint.alpha = a
-            val secs = ceil((1f - clearP) * PaintStudio.CLEAR_COUNT_MS / 1000f).toInt().coerceAtLeast(1)
+            val secs = ceil((1f - clearP) * clearMs / 1000f).toInt().coerceAtLeast(1)
             c.drawText(secs.toString(), cx, cy - (bigPaint.ascent() + bigPaint.descent()) / 2, bigPaint)
             labelPaint.textSize = Design.BODY * k
-            c.drawText(context.getString(R.string.paint_clearing), cx, cy + r + 56f * k, labelPaint)
+            c.drawText(context.getString(if (byKey) R.string.paint_clearing_key else R.string.paint_clearing), cx, cy + r + 56f * k, labelPaint)
             labelPaint.alpha = 255
             busy = true
         }
