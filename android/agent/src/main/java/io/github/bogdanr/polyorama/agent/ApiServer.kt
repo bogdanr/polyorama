@@ -506,7 +506,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // A command from a person or HA (not a member's sync) holds the lamp's auto-off (lamp plan 2026-10-18).
         // Repeats an open web screen sends by itself (`X-Polyorama-Background: 1`) don't: a forgotten
         // tab must not keep the lamp on (lamp failsafes v1).
-        if (m == "POST" && caller0?.startsWith("peer:") != true && r.header("X-Polyorama-Background") != "1") svc.lamp.touch("api $p")
+        // Nor does another home's projector asking by itself to be joined: it asked every 24 s and the lamp never went off (2026-12-24).
+        val byItself = r.header("X-Polyorama-Background") == "1" || (p == "/api/pair/finish" && q["auto"] == "1")
+        if (m == "POST" && caller0?.startsWith("peer:") != true && !byItself) svc.lamp.touch("api $p")
         return when {
             m == "GET" && p == "/api/info" -> ok(info())
             m == "GET" && p == "/api/hardening" -> ok(*Hardening.json(svc).pairs.toTypedArray())

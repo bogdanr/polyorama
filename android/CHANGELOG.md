@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: The lamp goes off by itself after the set time even when another home's projector nearby keeps asking to be joined
+  ro: Lampa se stinge singură după timpul ales și când un proiector din altă casă, aflat în aceeași rețea, tot cere să fie asociat
 - en: Sampler and VMS-1: a new projector gets six ready sound kits and six songs by itself, instead of empty pads
   ro: Sampler și VMS-1: un proiector nou primește singur șase seturi de sunete și șase melodii gata făcute, în loc de paduri goale
 - en: More to discover, at the end of Apps: what your projector can do with a Kinect, a Muse headband or your own photos, and what comes back for Halloween or in winter. The first Kinect or headband says on the wall what it added to the menu
