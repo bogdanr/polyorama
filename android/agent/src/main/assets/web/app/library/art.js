@@ -108,7 +108,11 @@ const i18nClean = v => {
   return Object.keys(o).length ? o : undefined
 }
 
-export const artThumb = u => /Special:FilePath/.test(u || '') ? u.replace(/width=\d+/, 'width=320') : u
+/** Where the browser finds a work: a light painting's address (core PaintHang.url) is no real host, the wall that keeps it has it. */
+export const LIGHT_PAINTINGS = 'light-paintings'
+const PAINTING = /^http:\/\/polyorama\.paint\/([^/]+)\/(paint-[0-9-]+\.png)$/
+export const artSrc = u => { const m = PAINTING.exec(u || ''); return m ? `/api/u/${m[1]}/api/games/paint/art/${m[2]}` : u }
+export const artThumb = u => /Special:FilePath/.test(u || '') ? u.replace(/width=\d+/, 'width=320') : artSrc(u)
 
 // The file as typed (api() would re-encode it); 422 = the collection has issues, shown in the editor.
 export const postText = (path, text) => api(path, { method: 'POST', text }).catch(e => { if (e.status === 422 && e.data) return e.data; throw e })
@@ -208,7 +212,7 @@ export function ArtPreview({ look, item, works, lang = LANG, autoH = 0.7 }) {
   useEffect(() => {
     for (const u of urls ? urls.split('\n') : []) {
       if (imgs[u] !== undefined) continue
-      const i = new Image(); i.onload = () => setImgs(m => ({ ...m, [u]: i })); i.onerror = () => setImgs(m => ({ ...m, [u]: null })); i.src = u
+      const i = new Image(); i.onload = () => setImgs(m => ({ ...m, [u]: i })); i.onerror = () => setImgs(m => ({ ...m, [u]: null })); i.src = artSrc(u)
     }
   }, [urls])
   useEffect(() => {
@@ -364,7 +368,7 @@ export function ArtItemRow({ it, i, n, lang, look, onChange, onMove, onDelete })
         <span class="artitem-btns">
           <button class="iconbtn" disabled=${i === 0} onClick=${() => onMove(-1)} title=${t('art_move_up')} aria-label=${t('art_move_up')}>↑</button>
           <button class="iconbtn" disabled=${i === n - 1} onClick=${() => onMove(1)} title=${t('art_move_down')} aria-label=${t('art_move_down')}>↓</button>
-          <button class="iconbtn danger" onClick=${onDelete} title=${t('web_delete')} aria-label=${t('web_delete')}>✕</button></span>
+          ${!PAINTING.test(it.url) && html`<button class="iconbtn danger" onClick=${onDelete} title=${t('web_delete')} aria-label=${t('web_delete')}>✕</button>`}</span>
       </div>
       <details>
         <summary><span class="artchip">${t('art_style_' + frame)}</span><span class=${'artchip' + (sz ? '' : ' warn')}>${sz || t('art_no_size')}</span>
@@ -663,7 +667,8 @@ export function ArtEditor({ start, isNew, builtIn, onCancel, onSaved, toast }) {
     </div>
 
     <h3>${t('art_works')} (${items.length})</h3>
-    <${ArtSearch} onAdd=${add} onLink=${addLink} has=${has} toast=${toast} />
+    ${p.id === LIGHT_PAINTINGS ? html`<p class="muted small">${t('paint_edit_hint')}</p>`
+      : html`<${ArtSearch} onAdd=${add} onLink=${addLink} has=${has} toast=${toast} />`}
     <div class="artitems">${items.map((it, i) => html`<div key=${it.url + i} onFocusIn=${() => setSel(i)} onClick=${() => setSel(i)}
       class=${i === cur ? 'sel' : ''}>
       <${ArtItemRow} it=${it} i=${i} n=${items.length} lang=${lang} look=${p.look} onChange=${v => setItems(l => l.map((x, j) => j === i ? v : x))}
@@ -680,41 +685,71 @@ export function paintedAt(file) {
 }
 
 /**
- * The light paintings one by one, each with Delete (plan light-painting-kids v2 PK7, owner 2026-12-12:
- * the ones saved by accident). The wall that keeps a painting deletes it, reached through /api/u/.
+ * The saved light paintings (plan light-painting-kids v2 PK7; PG, owner 2026-12-24): the ones that hang,
+ * from the collection every wall has, and the deleted ones still kept, which only the wall that
+ * painted them knows: every wall that is on is asked. A painting just deleted or restored may still
+ * be the old way round in this wall's copy, so the keeper's word goes first and it is read once more.
  */
-export function Paintings({ toast, onChanged }) {
-  const [list, setList] = useState(null)
-  const load = useCallback(() => api('/api/games/paint/paintings').then(setList).catch(e => toast(e.message, true)), [])
-  useEffect(() => { load() }, [])
-  const del = async p => {
-    const when = paintedAt(p.file)
-    if (!confirm(t('paint_delete_confirm', when))) return
+function usePaintings(toast, onChanged) {
+  const [st, setSt] = useState({ hung: null, trash: [] })
+  const load = useCallback(async () => {
+    const mine = await api('/api/games/paint/paintings')
+    const cell = p => ({ ...p, key: p.unit + '/' + p.file })
+    setSt(x => x.hung ? x : { ...x, hung: (mine.paintings || []).map(cell) })
+    const members = (await api('/api/cluster/members').catch(() => null))?.members || []
+    const others = members.filter(m => m.online && m.unit_id !== mine.unit).map(m =>
+      api('/api/u/' + encodeURIComponent(m.unit_id) + '/api/games/paint/paintings').then(r => ({ ...r, unit: m.unit_id })).catch(() => null))
+    const trash = [mine, ...await Promise.all(others)].flatMap(r => (r?.trash || []).map(file =>
+      cell({ unit: r.unit, file, image: artSrc(`http://polyorama.paint/${r.unit}/${file}`) })))
+    const gone = new Set(trash.map(p => p.key))
+    setSt({ hung: (mine.paintings || []).map(cell).filter(p => !gone.has(p.key)), trash })
+  }, [])
+  const again = useRef(0)
+  useEffect(() => { load().catch(e => toast(e.message, true)); return () => clearTimeout(again.current) }, [])
+  const act = async (p, what, done) => {
     try {
-      const r = await post('/api/u/' + encodeURIComponent(p.unit) + '/api/games/paint/paintings/delete?' + q({ file: p.file }))
+      const r = await post('/api/u/' + encodeURIComponent(p.unit) + '/api/games/paint/paintings/' + what + '?' + q({ file: p.file }))
       if (r && r.ok === false) throw new Error(r.error || '?')
-      toast(t('paint_deleted')); load(); onChanged?.()
+      toast(t(done))
+      const refresh = () => { load().catch(() => {}); onChanged() }
+      refresh(); clearTimeout(again.current); again.current = setTimeout(refresh, 2500)
     } catch (e) { toast(e.message, true) }
   }
-  if (!list) return null
-  const items = list.paintings || []
-  return html`<div class="paintings">
-    <p class="muted" style="font-size:13px">${items.length ? t('paint_manage_hint') : t('paint_none')}</p>
-    <div class="paintgrid">${items.map(p => html`<div class="paintcell" key=${p.unit + '/' + p.file}>
-      <img src=${p.image} alt=${(LANG === 'ro' && p.title_ro) || p.title} loading="lazy" onError=${e => { e.target.style.visibility = 'hidden' }} />
-      <div class="row paintrow"><span class="muted" style="font-size:12px">${paintedAt(p.file)}</span>
-        <button class="iconbtn danger" onClick=${() => del(p)} title=${t('web_delete')} aria-label=${t('web_delete') + ' ' + paintedAt(p.file)}>✕</button></div>
-    </div>`)}</div>
-  </div>`
+  return { ...st, del: p => { if (confirm(t('paint_delete_confirm', paintedAt(p.file)))) act(p, 'delete', 'paint_deleted') },
+    restore: p => act(p, 'restore', 'paint_restored') }
 }
 
-export function ArtCard({ c, onShow, onEdit, onExport, onDelete, onOffline, toast, reload }) {
-  const [paints, setPaints] = useState(false)
-  const light = c.id === 'light-paintings'
+/** The paintings on their card, each with Delete, the newest first; under them the deleted ones, each with Restore. */
+function Paintings({ paints }) {
+  const [all, setAll] = useState(false)
+  const { hung, trash, del, restore } = paints
+  if (!hung) return null
+  const cell = (p, button) => html`<div class="paintcell" key=${p.key}>
+    <a href=${p.image} target="_blank" rel="noopener"><img src=${p.image} alt=${(LANG === 'ro' && p.title_ro) || p.title || paintedAt(p.file)} loading="lazy"
+      onError=${e => { e.target.style.visibility = 'hidden' }} /></a>
+    <div class="row paintrow"><span class="muted" style="font-size:12px">${paintedAt(p.file)}</span>${button}</div>
+  </div>`
+  return html`<div class="paintings">
+    <p class="muted" style="font-size:13px">${hung.length ? t('paint_manage_hint') : t('paint_none')}</p>
+    <div class="paintgrid">${(all ? hung : hung.slice(0, PAINTS_SHOWN)).map(p => cell(p, html`
+      <button class="iconbtn danger" onClick=${() => del(p)} title=${t('web_delete')} aria-label=${t('web_delete') + ' ' + paintedAt(p.file)}>✕</button>`))}</div>
+    ${!all && hung.length > PAINTS_SHOWN && html`<button class="btn small" style="margin-top:10px" onClick=${() => setAll(true)}>${t('ux_all')} (${hung.length})</button>`}
+    ${trash.length > 0 && html`<details class="painttrash"><summary class="muted">${t('paint_trash')} (${trash.length})</summary>
+      <div class="paintgrid">${trash.map(p => cell(p, html`
+        <button class="btn small" onClick=${() => restore(p)} aria-label=${t('paint_restore') + ' ' + paintedAt(p.file)}>${t('paint_restore')}</button>`))}</div>
+    </details>`}
+  </div>`
+}
+/** This many paintings show on the card before "All". */
+const PAINTS_SHOWN = 12
+
+export function ArtCard({ c, paints, onShow, onEdit, onExport, onDelete, onOffline, toast, reload }) {
   const status = [t('art_count', c.items), c.cached < c.items ? t('art_offline_n', c.cached, c.items) : t('art_offline_all'),
     c.broken ? t('art_broken', c.broken) : null].filter(Boolean)
-  return html`<div class="card artcard">
-    ${c.thumb && html`<img class="artcover" src=${c.thumb} alt="" loading="lazy" onError=${e => { e.target.style.display = 'none' }} />`}
+  // The light paintings' card shows them all, so no cover; one goes with its own ✕, not the collection
+  // (the Kinect's wall would only hang it again).
+  return html`<div class=${'card artcard' + (paints ? ' wide' : '')}>
+    ${c.thumb && !paints && html`<img class="artcover" src=${c.thumb} alt="" loading="lazy" onError=${e => { e.target.style.display = 'none' }} />`}
     <div class="title" style="font-size:18px">${c.title}<${R18} on=${c.r18} /></div>
     <div class="muted" style="font-size:13px">${[c.curator, c.built_in ? t('art_builtin') : c.edited ? t('art_edited') : null].filter(Boolean).join(' · ')}</div>
     <div class="muted" style="font-size:13px;margin:6px 0">${status.join(' · ')}
@@ -724,11 +759,10 @@ export function ArtCard({ c, onShow, onEdit, onExport, onDelete, onOffline, toas
       <button class="btn small" onClick=${onEdit}>${t('web_edit')}</button>
       <button class="btn small" onClick=${onExport}>${t('art_export')}</button>
       ${c.cached < c.items && !c.warming && html`<button class="btn small" onClick=${onOffline}>${t('art_keep_offline')}</button>`}
-      ${!c.built_in && html`<button class="btn small danger" onClick=${onDelete}>${c.edited ? t('art_reset') : t('web_delete')}</button>`}
-      ${light && html`<button class=${'btn small' + (paints ? ' primary' : '')} aria-expanded=${paints} onClick=${() => setPaints(v => !v)}>${t('paint_manage')}</button>`}
+      ${!c.built_in && !paints && html`<button class="btn small danger" onClick=${onDelete}>${c.edited ? t('art_reset') : t('web_delete')}</button>`}
       ${c.slot && html`<${R18Toggle} k=${'gallery:' + c.slot} on=${c.r18} toast=${toast} after=${reload} />`}
     </div>
-    ${light && paints && html`<${Paintings} toast=${toast} onChanged=${reload} />`}
+    ${paints && html`<${Paintings} paints=${paints} />`}
   </div>`
 }
 
@@ -743,7 +777,11 @@ export function Art({ toast, query }) {
     if (!(st?.collections || []).some(c => c.warming)) return
     const h = setTimeout(load, 3000); return () => clearTimeout(h)
   }, [st])
-  const colls = (st?.collections || []).filter(c => !query?.get('collection') || c.id === query.get('collection'))
+  const paints = usePaintings(toast, load)
+  const only = query?.get('collection')
+  // The home's own paintings come first; with all of them deleted the collection is gone, its card stays while one can come back.
+  const colls = (st?.collections || []).filter(c => !only || c.id === only).sort((a, b) => (b.id === LIGHT_PAINTINGS) - (a.id === LIGHT_PAINTINGS))
+  const onlyTrash = st && paints.trash.length > 0 && (!only || only === LIGHT_PAINTINGS) && !colls.some(c => c.id === LIGHT_PAINTINGS)
   const text = async id => { const r = await fetch('/api/art/' + encodeURIComponent(id)); if (!r.ok) throw new Error(r.statusText); return r.text() }
   const edit = async c => {
     try { setEditing({ p: JSON.parse(await text(c.id)), isNew: false, builtIn: c.built_in || c.edited }) } catch (e) { toast(e.message, true) }
@@ -785,8 +823,10 @@ export function Art({ toast, query }) {
     </div>
     <div class="grid setgrid">
       ${editing?.isNew && editor()}
+      ${onlyTrash && html`<div class="card artcard wide" key="paint-trash"><div class="title" style="font-size:18px">${t('paint_manage')}</div>
+        <${Paintings} paints=${paints} /></div>`}
       ${colls.map(c => editing && !editing.isNew && editing.p.id === c.id ? editor()
-        : html`<${ArtCard} key=${c.id} c=${c} onShow=${() => show(c)} onEdit=${() => edit(c)}
+        : html`<${ArtCard} key=${c.id} c=${c} paints=${c.id === LIGHT_PAINTINGS ? paints : null} onShow=${() => show(c)} onEdit=${() => edit(c)}
         onExport=${() => exp(c)} onDelete=${() => del(c)} onOffline=${() => offline(c)} toast=${toast} reload=${load} />`)}
     </div>`
 }

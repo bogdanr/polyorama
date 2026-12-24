@@ -196,7 +196,7 @@ import kotlin.concurrent.thread
  *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
  *   POST /api/games/paint?action=open|close|clear|save|demo[&quiet=1][&what=layers]  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush (or colours over white)
- *   GET  /api/games/paint/art/<paint-….png>  a saved painting (the other walls' gallery of them: collection light-paintings)
+ *   GET  /api/games/paint/art/<paint-….png>  a saved painting, or a deleted one still kept (the other walls' gallery of them: collection light-paintings)
  *   GET  /api/games/paint/paintings           the saved paintings (unit, file, title, image) + this wall's trash
  *   POST /api/games/paint/paintings/delete?file= | restore?file=   on the wall that keeps it (else /api/u/<unit>/...); 7 days in the trash
  *   POST /api/games/paint?action=trace[&s=20] | lead&ms= | splash&v=   record the brush hands to files/paint-trace.csv | hand prediction, ms (tuning) | Splash's sound 0 heavy, 1 wet, 2 wetter (plays a soft and a hard throw)
@@ -703,7 +703,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             // A saved painting, for the other walls' gallery (PaintGallery) and the web UI.
             p.startsWith("/api/games/paint/paintings") -> paintings(m, p, q)
             m == "GET" && p.startsWith("/api/games/paint/art/") ->
-                svc.paint.gallery.file(p.removePrefix("/api/games/paint/art/"))?.let { Reply("200 OK", it.readBytes(), "image/png") }
+                svc.paint.gallery.picture(p.removePrefix("/api/games/paint/art/"))?.let { Reply("200 OK", it.readBytes(), "image/png") }
                     ?: err("404 Not Found", "no such painting")
             // The entity (plan entity-v1): status open; key, talk and stop need a caller (like Immich).
             m == "GET" && p == "/api/entity" -> ok(Json.write(svc.entity.statusJson()) + "\n")

@@ -371,6 +371,7 @@ FIX['/api/learn']['guests'][0]['typing'] = _typing(22, True)
 
 class Unit(http.server.BaseHTTPRequestHandler):
     state = {}
+    paint_trash = []  # light paintings deleted on u2
     room_video_calls = 0
     event_streams = []
     chats = []   # POST /api/assistant/chat: (path, body, Authorization)
@@ -455,7 +456,16 @@ class Unit(http.server.BaseHTTPRequestHandler):
             if Unit.breakdowns_enabled:
                 storage['breakdown'] = {'status': 'ok', 'sampled_ms': int(time.time()*1000), 'total_bytes': 8192*1048576, 'free_bytes': free*1048576, 'polyorama_bytes': 384*1048576, 'other_apps_bytes': 2048*1048576, 'os_other_bytes': (8192-free-384-2048)*1048576}
             return self._json({'storage': storage})
-        if p == '/api/games/paint/paintings': return self._json(FIX[p])
+        if p == '/api/games/paint/paintings':
+            # u2 keeps the paintings, and what was deleted there.
+            d = dict(FIX[p], unit=unit); trash = Unit.paint_trash
+            d['paintings'] = [x for x in d['paintings'] if x['file'] not in trash]; d['trash'] = list(trash) if unit == 'u2' else []
+            return self._json(d)
+        if p.startswith('/api/games/paint/art/'):
+            self.send_response(200); self.send_header('Content-Type', 'image/jpeg'); self.send_header('Content-Length', str(len(STRIP))); self.end_headers(); self.wfile.write(STRIP); return
+        if p == '/api/art/light-paintings':
+            return self._json({'format': 'polyorama.gallery', 'version': 1, 'id': 'light-paintings', 'name': {'en': 'Light paintings'}, 'items': [
+                {'url': 'http://polyorama.paint/u2/' + x['file'], 'title': x['title']} for x in FIX['/api/games/paint/paintings']['paintings']]})
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p == '/api/apps': return self._json(apps_json(unit))
@@ -490,6 +500,10 @@ class Unit(http.server.BaseHTTPRequestHandler):
         Unit.post_paths.append(self.path.split('?', 1)[0])
         Unit.requests.append((self.path, body, self.headers.get('Authorization')))
         unit = self.path.split('/')[3] if self.path.startswith('/api/u/') else 'u1'
+        if p in ('/api/games/paint/paintings/delete', '/api/games/paint/paintings/restore'):
+            f = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)['file'][0]
+            Unit.paint_trash = [x for x in Unit.paint_trash if x != f] + ([f] if p.endswith('delete') else [])
+            return self._json({'ok': True})
         if p in ('/api/apps/wanted', '/api/apps/launch', '/api/apps/close', '/api/launcher'):
             params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
             a = Unit.apps; pkg = params.get('package', '')

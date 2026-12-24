@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: Web page, Library, Art: the light paintings come first and show right on their card, each with its picture, date and ✕. A painting deleted by mistake can be brought back for 7 days
+  ro: Pagina web, Bibliotecă, Artă: picturile cu lumină sunt primele și se văd direct pe cardul lor, fiecare cu imagine, dată și ✕. O pictură ștearsă din greșeală se poate recupera timp de 7 zile
+- en: Light painting: a painting saved on one projector no longer hides those saved on another
+  ro: Pictura cu lumină: o pictură salvată la un proiector nu le mai ascunde pe cele salvate la altul
 - en: A new projector asks for the language and the Wi-Fi the first time it starts, all with the remote. The Wi-Fi password has its own keyboard on the wall: hold OK for a capital, and a wrong password can be mended instead of typed again
   ro: Un proiector nou întreabă de limbă și de Wi-Fi la prima pornire, totul din telecomandă. Parola de Wi-Fi are tastatura ei pe perete: ții OK pentru majusculă, iar o parolă greșită se corectează, nu se scrie din nou
 - en: A projector on its own no longer lists what needs a Kinect or a headband it doesn't have, nor Learn before you add a child

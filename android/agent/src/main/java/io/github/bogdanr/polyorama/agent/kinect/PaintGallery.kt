@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.agent.launcher.Peers
 import io.github.bogdanr.polyorama.core.paint.ArtBlurb
 import io.github.bogdanr.polyorama.core.paint.Brush
 import io.github.bogdanr.polyorama.core.paint.PaintStudio
+import io.github.bogdanr.polyorama.core.paint.PaintHang
 import io.github.bogdanr.polyorama.core.paint.Palette
 import java.io.File
 import java.util.Calendar
@@ -24,7 +25,7 @@ import org.json.JSONObject
  *   paintings without one get their colours from their pixels.
  * - [publish] turns them into the collection [ID] (newest first, a baroque gold frame, the label
  *   from [ArtBlurb]) and installs it like any collection: every wall gets it.
- * - A work's URL is `http://polyorama.paint/<unit>/<file>` ([url]): no such host; the art cache
+ * - A work's URL is `http://polyorama.paint/<unit>/<file>` ([PaintHang.url]): no such host; the art cache
  *   asks that unit for the file over the signed peer API ([fetch]), and the walls share their
  *   copies as for any work.
  */
@@ -94,18 +95,29 @@ class PaintGallery(private val svc: AgentService) {
 
     private fun sq(v: Int) = v * v
 
-    /** Installs the collection of every painting here (nothing when there are none). Any thread. */
+    private fun own() = dir.listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty().sortedByDescending { it.name }.take(MAX)
+
+    /**
+     * Installs the collection with every painting here, the other walls' left in it ([PaintHang]).
+     * Nothing to do when there are none here, unless the last one was just deleted ([emptied]). Any thread.
+     */
     @Synchronized
-    fun publish() {
+    fun publish(emptied: Boolean = false) {
         try {
-            val pngs = dir.listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty().sortedByDescending { it.name }.take(MAX)
-            if (pngs.isEmpty()) return
+            val pngs = own()
+            if (pngs.isEmpty() && !emptied) return
             val unit = svc.store.unitId
-            val items = pngs.map { png ->
+            val mine = pngs.map { png ->
                 val m = meta(png)
                 val l = ArtBlurb.label(m)
-                Json.obj("url" to url(unit, png.name), "title" to l.title, "artist" to ARTIST, "year" to m.year.toString(),
+                mapOf("url" to PaintHang.url(unit, png.name), "title" to l.title, "artist" to ARTIST, "year" to m.year.toString(),
                     "description" to l.description, "credit" to CREDIT)
+            }
+            val items = PaintHang.works(svc.art.get(ID)?.text, unit, mine, MAX, svc.store::isMember)
+            if (items.isEmpty()) {
+                if (svc.art.get(ID) != null) svc.art.delete(ID)
+                AgentLog.add("paint: gallery removed (no paintings left)")
+                return
             }
             val pack = Json.obj(
                 "format" to "polyorama.gallery", "version" to 1, "id" to ID,
@@ -121,7 +133,7 @@ class PaintGallery(private val svc: AgentService) {
             val text = Json.write(pack)
             if (svc.art.get(ID)?.text == text) return
             val r = svc.art.install(text)
-            AgentLog.add("paint: gallery ${if (r.pack != null) "published" else "not published (${r.error ?: r.issues})"}: ${pngs.size} paintings")
+            AgentLog.add("paint: gallery ${if (r.pack != null) "published" else "not published (${r.error ?: r.issues})"}: ${pngs.size} paintings here, ${items.size} in all")
         } catch (e: Exception) {
             CrashLog.caught("paint gallery", e)
         }
@@ -135,8 +147,7 @@ class PaintGallery(private val svc: AgentService) {
     fun list(): List<Json.Obj> {
         val pack = svc.art.get(ID) ?: return emptyList()
         return pack.items.mapNotNull { it ->
-            val rest = it.url.removePrefix("http://$HOST/").takeIf { r -> r != it.url } ?: return@mapNotNull null
-            val unit = rest.substringBefore('/'); val name = rest.substringAfter('/')
+            val (unit, name) = PaintHang.parts(it.url) ?: return@mapNotNull null
             if (!name.matches(FILE)) return@mapNotNull null
             Json.obj("unit" to unit, "file" to name, "title" to (it.title["en"] ?: it.title.values.firstOrNull() ?: name),
                 "title_ro" to it.title["ro"], "year" to it.year, "image" to "/api/u/$unit/api/games/paint/art/$name")
@@ -146,7 +157,7 @@ class PaintGallery(private val svc: AgentService) {
     /**
      * Deletes the painting [name] here (PK7): its PNG and record go to `files/[TRASH]` for
      * [TRASH_DAYS] days ([restore] brings it back), and the collection is published again without
-     * it on every wall; the last one gone takes the collection with it. False = no such painting.
+     * it on every wall; the home's last one gone takes the collection with it. False = no such painting.
      */
     @Synchronized
     fun delete(name: String): Boolean {
@@ -158,7 +169,7 @@ class PaintGallery(private val svc: AgentService) {
         File(dir, png.nameWithoutExtension + ".json").takeIf { it.isFile }?.renameTo(File(trash, png.nameWithoutExtension + ".json"))
         prune(trash)
         AgentLog.add("paint: deleted $name (kept $TRASH_DAYS days in $TRASH)")
-        republish()
+        publish(emptied = true)
         return true
     }
 
@@ -172,19 +183,13 @@ class PaintGallery(private val svc: AgentService) {
         if (!png.renameTo(File(dir, name))) return false
         File(trash, png.nameWithoutExtension + ".json").takeIf { it.isFile }?.renameTo(File(dir, png.nameWithoutExtension + ".json"))
         AgentLog.add("paint: restored $name")
-        republish()
+        publish(emptied = true)
         return true
     }
 
     /** The deleted paintings still kept, newest deletion first. */
     fun trashed(): List<String> = File(svc.filesDir, TRASH).listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty()
         .sortedByDescending { it.lastModified() }.map { it.name }
-
-    private fun republish() {
-        val left = dir.listFiles { f -> f.isFile && f.name.matches(FILE) }.orEmpty()
-        if (left.isEmpty()) { if (svc.art.get(ID) != null) svc.art.delete(ID); AgentLog.add("paint: gallery removed (no paintings left)") }
-        else publish()
-    }
 
     private fun prune(trash: File) {
         val old = System.currentTimeMillis() - TRASH_DAYS * 86_400_000L
@@ -194,12 +199,14 @@ class PaintGallery(private val svc: AgentService) {
     /** The painting [name] here, or null (a name from outside is checked). */
     fun file(name: String): File? = name.takeIf { it.matches(FILE) }?.let { File(dir, it) }?.takeIf { it.isFile }
 
+    /** The picture [name] here, hanging or deleted and still kept (the web app shows what it can bring back). */
+    fun picture(name: String): File? = file(name) ?: name.takeIf { it.matches(FILE) }?.let { File(File(svc.filesDir, TRASH), it) }?.takeIf { it.isFile }
+
     companion object {
         const val ID = "light-paintings"
         /** Deleted paintings wait here this long (a child's painting can't be made again). */
         const val TRASH = "artworks-trash"
         const val TRASH_DAYS = 7
-        const val HOST = "polyorama.paint"
         const val ARTIST = "Atelier Polyorama"
         const val CREDIT = "Light on a wall · Polyorama"
         /** The other walls change painting this often while someone paints. */
@@ -210,15 +217,12 @@ class PaintGallery(private val svc: AgentService) {
         const val MIN_SHARE = 0.06
         val FILE = Regex("""^paint-[0-9-]{8,40}\.png$""")
 
-        fun url(unit: String, name: String) = "http://$HOST/$unit/$name"
-
         /**
-         * A painting's bytes for the art cache, when [url] is one of ours ([url]); null for any
+         * A painting's bytes for the art cache, when [url] is one of ours ([PaintHang.url]); null for any
          * other URL. From this unit's files, or from the unit that painted it.
          */
         fun fetch(svc: AgentService, url: String): ByteArray? {
-            val rest = url.removePrefix("http://$HOST/").takeIf { it != url } ?: return null
-            val unit = rest.substringBefore('/'); val name = rest.substringAfter('/')
+            val (unit, name) = PaintHang.parts(url) ?: return null
             if (!name.matches(FILE)) return null
             if (unit == svc.store.unitId) return svc.paint.gallery.file(name)?.readBytes()
             val addr = svc.store.addrOf(unit) ?: return null
