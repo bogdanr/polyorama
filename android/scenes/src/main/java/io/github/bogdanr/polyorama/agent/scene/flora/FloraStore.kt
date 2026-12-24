@@ -55,10 +55,10 @@ class FloraStore(ctx: Context) {
             } catch (e: Exception) { SceneHost.current.log("flora: cached catalog unreadable: ${e.message}") }
             rescan()
             while (true) {
-                refresh()
+                val ok = refresh()
                 // The bare minimum, ahead of the first visit: what the default entry shows.
                 ensure(FloraMix.packs(0))
-                try { Thread.sleep(REFRESH_MS) } catch (e: InterruptedException) { return@Thread }
+                try { Thread.sleep(if (ok) REFRESH_MS else 60_000L) } catch (e: InterruptedException) { return@Thread }
             }
         }, "flora-catalog").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }

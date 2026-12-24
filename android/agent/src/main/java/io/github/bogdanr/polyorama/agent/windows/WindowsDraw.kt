@@ -419,10 +419,13 @@ internal class WindowsDraw(
 
     private var titleOf: String? = null
     private var titleAt = 0L
+    private var titleCam: String? = null
 
     /** Where the room has just arrived, on the front wall for a few seconds: the place, its time and weather. */
     private fun drawTitle(p: io.github.bogdanr.polyorama.core.windows.WindowPlace?, w: Int, h: Int, scale: Float, now: Long) {
+        val cam = if (p == null) null else WindowsStore.soloSource()?.let { WindowsStore.sources[it] }
         val id = p?.id ?: WindowsStore.placeId()
+        if (cam?.id != titleCam) { titleCam = cam?.id; titleAt = now }
         if (id != titleOf) { titleOf = id; titleAt = now }
         if (now - titleAt > TITLE_MS || WindowsStore.mySurface() != io.github.bogdanr.polyorama.core.room.Surface.FRONT) return
         if (p == null) {
@@ -431,7 +434,8 @@ internal class WindowsDraw(
             return
         }
         val name = p.title(ctx.resources.configuration.locales[0]?.language ?: "en")
-        val at = Source("place-${p.id}", name, "", place = name, tz = p.tz, lat = p.lat, lon = p.lon)
+        // One camera at a time: its own name and place ("Jellies, Georgia Aquarium").
+        val at = cam?.let { it.copy(place = listOf(it.name, it.place).filter { s -> s.isNotEmpty() }.distinct().joinToString(", ")) } ?: Source("place-${p.id}", name, "", place = name, tz = p.tz, lat = p.lat, lon = p.lon)
         val t = label("title", PlaceLine.text(at, System.currentTimeMillis(), WindowsPlaces.tempC(at)).ifEmpty { name }, scale * 1.3f, null)
         quad(t, w / 2.0 - t.w / 2, (48 * scale).toDouble(), w, h)
     }

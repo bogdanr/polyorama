@@ -43,7 +43,7 @@ object EntityModels {
                 refresh()
                 wanted()?.let { fetch(it) }
                 for (m in models) fetch(m.id)
-                try { Thread.sleep(REFRESH_MS) } catch (e: InterruptedException) { return@Thread }
+                try { Thread.sleep(if (catalogError == null) REFRESH_MS else 60_000L) } catch (e: InterruptedException) { return@Thread }
             }
         }, "entity-models").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }

@@ -193,6 +193,14 @@ class WindowsHttp(private val svc: AgentService) {
 
     /** The next ([d] = 1) or previous place that looks good now, for the whole room. */
     fun step(d: Int, who: String): Out {
+        // Alone in the room: camera by camera (a place's other cameras are for walls that are not there).
+        if (WindowsStore.solo() && !WindowsStore.hasOwn()) {
+            val views = WindowPlaces.views(WindowsStore.places.values, svc.showMs()).filter { it.source in WindowsStore.sources }
+            val now = WindowPlaces.View(WindowsStore.placeId(), WindowsStore.soloSource() ?: WindowsStore.here().firstOrNull()?.source.orEmpty())
+            val next = WindowPlaces.stepView(views, now, d) ?: return ok("ok" to true, "place" to now.place)
+            if (next != now) WindowsStore.choose(next.place, who, next.source)
+            return ok("ok" to true, "place" to next.place, "source" to next.source)
+        }
         val id = WindowPlaces.step(WindowsStore.places.values, WindowsStore.hasOwn(), WindowsStore.placeId(), d, svc.showMs())
         if (id != WindowsStore.placeId()) WindowsStore.choose(id, who)
         return ok("ok" to true, "place" to id)

@@ -54,8 +54,10 @@ class SnowGlobeStore(ctx: Context) {
             } catch (e: Exception) { SceneHost.current.log("snowglobe: cached catalog unreadable: ${e.message}") }
             rescan()
             while (true) {
-                refresh()
-                try { Thread.sleep(REFRESH_MS) } catch (e: InterruptedException) { return@Thread }
+                val ok = refresh()
+                // The agent starts before its Wi-Fi: until the list is here it is asked again every minute (a new
+                // projector showed stars without the globe for three hours, owner 2026-12-24).
+                try { Thread.sleep(if (ok) REFRESH_MS else RETRY_MS) } catch (e: InterruptedException) { return@Thread }
             }
         }, "snowglobe-catalog").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }

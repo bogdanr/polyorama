@@ -129,12 +129,13 @@ object WindowPlaces {
     }
 
     /** What someone chose, and when ("sea 1797950137339"). */
-    data class Choice(val id: String, val atMs: Long) {
-        fun encode() = "$id $atMs"
+    data class Choice(val id: String, val atMs: Long, val source: String = "") {
+        fun encode() = "$id $atMs" + if (source.isEmpty()) "" else " $source"
         companion object {
             fun decode(s: String?): Choice? {
                 val f = s?.trim()?.split(' ') ?: return null
-                return Choice(f.getOrNull(0)?.takeIf { Windows.validId(it) } ?: return null, f.getOrNull(1)?.toLongOrNull() ?: return null)
+                return Choice(f.getOrNull(0)?.takeIf { Windows.validId(it) } ?: return null, f.getOrNull(1)?.toLongOrNull() ?: return null,
+                    f.getOrNull(2)?.takeIf { Windows.validId(it) }.orEmpty())
             }
         }
     }
@@ -146,6 +147,42 @@ object WindowPlaces {
     fun current(all: Map<String, WindowPlace>, choice: Choice?, t0Ms: Long): String {
         if (choice != null && choice.atMs >= t0Ms - EARLY_MS && (choice.id == OWN || choice.id in all)) return choice.id
         return auto(all.values, t0Ms)?.id ?: OWN
+    }
+
+    /** One camera of a place on its own: what a projector alone in its room shows. */
+    data class View(val place: String, val source: String)
+
+    /**
+     * Every camera with something to see now, place by place, each once, the front one first (owner 2026-12-24: alone in a
+     * room the arrows did nothing by day, one place was lit and its other cameras were for walls that are not there).
+     * Stand-ins stay stand-ins (Ocean Voyager opens with an advertisement).
+     * A harbour made for the night is worth a look by day too; the Pacific at night is black.
+     */
+    fun views(all: Collection<WindowPlace>, tMs: Long): List<View> = sorted(all)
+        .filter { inSeason(it, tMs) && (it.light == WindowPlace.Light.NIGHT || lit(it, tMs)) }
+        .flatMap { p ->
+            val panes = p.walls.entries.sortedBy { if (it.key == Surface.FRONT) -1 else it.key.ordinal }.flatMap { it.value }
+            panes.map { View(p.id, it.source) }
+        }.distinctBy { it.source }
+
+    /** The next ([d] = 1) or previous of [views], round. */
+    fun stepView(views: List<View>, cur: View, d: Int): View? {
+        if (views.isEmpty()) return null
+        val i = views.indexOf(cur).takeIf { it >= 0 } ?: views.indexOfFirst { it.source == cur.source }
+        return views[if (i < 0) 0 else Math.floorMod(i + d, views.size)]
+    }
+
+    /**
+     * [source] alone on the wall, in the window the place gives it (a porthole for the aquaria, the aluminium one at the
+     * front wall's size for a view), with the place's stand-ins for it. Full only where the place has it full everywhere.
+     */
+    fun paneOf(p: WindowPlace, source: String): Pane? {
+        val panes = p.walls.values.flatten()
+        val own = panes.filter { it.source == source }
+        val like = own.ifEmpty { panes.filter { source in it.alt } }
+        val frame = like.firstOrNull { it.style != Style.FULL } ?: like.firstOrNull() ?: return null
+        val size = panes.filter { it.style == frame.style }.maxByOrNull { it.w * it.h } ?: frame
+        return Pane(source, 0.0, 0.0, size.w, size.h, frame.style, sound = own.any { it.sound }, alt = own.firstOrNull()?.alt.orEmpty())
     }
 
     /** Up / Down on the remote: the next place that looks good now, round; the home's own windows are one of them. */

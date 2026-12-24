@@ -55,6 +55,28 @@ class WindowPlaceTest {
         assertNull(WindowPlaces.Choice.decode("sea"))
     }
 
+    @Test fun aloneTheArrowsGoCameraByCamera() {
+        val noon = t("2026-12-22T10:00:00Z") // the Pacific is dark
+        val views = WindowPlaces.views(listOf(under, sea, mountain), noon)
+        assertTrue(views.isNotEmpty() && views.all { it.place == "under" })
+        assertEquals(views.size, views.map { it.source }.toSet().size)
+        val first = views.first()
+        assertEquals(first, WindowPlaces.stepView(views, WindowPlaces.stepView(views, first, 1)!!, -1))
+        assertEquals(first, (1..views.size).fold(first) { v, _ -> WindowPlaces.stepView(views, v, 1)!! })
+        assertNull(WindowPlaces.stepView(emptyList(), first, 1))
+        for (v in views) assertEquals(v.source, WindowPlaces.paneOf(under, v.source)?.source)
+        assertNull(WindowPlaces.paneOf(under, "elsewhere"))
+        // Each keeps its place's window, the biggest of that look (owner 2026-12-24: "all of them are full screen").
+        for (p in listOf(under, sea, mountain)) for (pane in p.walls.values.flatten()) {
+            val alone = WindowPlaces.paneOf(p, pane.source)!!
+            val looks = p.walls.values.flatten().filter { it.source == pane.source }
+            if (looks.any { it.style != Style.FULL }) assertTrue(alone.style != Style.FULL)
+            assertEquals(p.walls.values.flatten().filter { it.style == alone.style }.maxOf { it.w * it.h }, alone.w * alone.h, 1e-9)
+        }
+        val c = WindowPlaces.Choice("under", noon, first.source)
+        assertEquals(c, WindowPlaces.Choice.decode(c.encode()))
+    }
+
     @Test fun upAndDownGoRoundThePlacesThatLookGoodNow() {
         val now = t("2026-12-22T19:00:00Z") // 21:00 at home: morning in the Pacific
         var id = "romania"

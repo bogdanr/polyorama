@@ -152,16 +152,23 @@ object WindowsStore {
         val s = svc ?: return emptyList()
         val all = sources
         val p = place()
+        if (p != null) soloSource()?.let { one -> WindowPlaces.paneOf(p, one) }?.takeIf { it.source in all || it.alt.any { a -> a in all } }?.let { return listOf(it) }
         val panes = if (p == null) homeOf(s.store.unitId) else mySurface()?.let { p.walls[it] }.orEmpty()
         return panes.filter { it.source in all || it.alt.any { a -> a in all } }
     }
 
+    /** This projector is the only one in its room: it shows one camera at a time. */
+    fun solo(): Boolean = (svc?.roomOrNull?.units()?.size ?: 0) == 1
+
+    /** The camera chosen with the arrows on a projector alone; null = the place's own front. */
+    fun soloSource(): String? = choice?.takeIf { it.source.isNotEmpty() && it.id == placeId() && it.source in sources && solo() }?.source
+
     /** There is a Home to go to: a window somebody put on a wall. */
     fun hasOwn(): Boolean = walls.any { it.value.isNotEmpty() }
 
-    fun choose(id: String, who: String) {
+    fun choose(id: String, who: String, source: String = "") {
         val svc = svc ?: return
-        svc.store.put(Keys.WINDOWS_NOW, if (id == WindowPlaces.AUTO) null else WindowPlaces.Choice(id, svc.showMs()).encode(), "windows: place $id by $who")
+        svc.store.put(Keys.WINDOWS_NOW, if (id == WindowPlaces.AUTO) null else WindowPlaces.Choice(id, svc.showMs(), source).encode(), "windows: place $id${if (source.isEmpty()) "" else ", $source"} by $who")
     }
 
     /** Places with their cameras, in one write; a camera already here stays as the home has it. */

@@ -23,6 +23,12 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Globul de iarnă: bradul și ghirlandele rămân aprinse și când revii la scenă după alta
 - en: Light painting: a colour over white shows again. Colours still mix into white where they cross, and the next colour covers it. The clear's countdown comes up only after both hands have stayed up for 3 seconds, no longer while somebody paints high on the wall
   ro: Pictură cu lumină: o culoare pusă peste alb se vede din nou. Culorile se amestecă în continuare până la alb, iar următoarea culoare îl acoperă. Numărătoarea pentru ștergere apare doar după ce ambele mâini stau sus 3 secunde, nu și când pictează cineva sus pe perete
+- en: Power held a little too long no longer shuts the projector down: up to three seconds it switches the lamp, longer turns the projector off
+  ro: Dacă ții Power puțin prea mult, proiectorul nu se mai oprește: până la trei secunde stinge sau aprinde lampa, mai mult îl oprește de tot
+- en: Windows on a projector alone in its room: up and down go camera by camera, each in its own window and with its name
+  ro: Ferestre pe un proiector singur în cameră: sus și jos trec de la o cameră la alta, fiecare în fereastra ei și cu numele ei
+- en: On a new projector the winter globe no longer stays without its globe for hours: what a scene needs is fetched as soon as there is Wi-Fi
+  ro: Pe un proiector nou globul de iarnă nu mai rămâne ore întregi fără glob: ce-i trebuie unei scene se descarcă imediat ce are Wi-Fi
 
 ## 2026-12-23
 - en: Winter globe: with a subwoofer in the room the fireworks are felt, not only heard; the music stays as loud as it was, and the room's volume turns both

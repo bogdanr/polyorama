@@ -35,6 +35,10 @@ import kotlin.concurrent.thread
  * press does nothing; the rest of the app (fan error, over-temperature shutdown) keeps running. The
  * IR remote's device is world-readable; the rear button's (`gpio_keys`) is made readable with root.
  * A long press still shuts down (LONG_PRESS_POWER_SHUT_OFF_NO_CONFIRM), so the button is never dead.
+ *
+ * HY300HIFI: see [closeVendorConfirm].
+ *
+ * HY300 family with root: Android's half-second long press is off too, the hold is ours ([HOLD_MS]).
  */
 class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     companion object {
@@ -52,6 +56,11 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         private const val EVENT_BYTES = 16
         /** The framework's long press (getDeviceGlobalActionKeyTimeout, 500 ms) shuts down: never also toggle. */
         const val LONG_MS = 450L
+        /** HY300HIFI: "0" while the framework's own power-off question is open. */
+        private const val CONFIRM_OPEN = "persist.sys.power.cancel"
+        private const val LONG_SETTING = "power_button_long_press"
+        /** With root the hold is ours: up to here a press is the lamp switch, from here the projector shuts down. */
+        const val HOLD_MS = 3_000L
         /** One press can arrive on two devices (IR decoder + its uinput twin): count it once. */
         private const val DEBOUNCE_MS = 400L
         private const val RESCAN_MS = 10_000L
@@ -62,6 +71,9 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     @Volatile var active = false; private set
     @Volatile var presses = 0; private set
     private var lastPressAt = 0L
+    /** Android's own long press (0.5 s: it shut a gift projector down under a slow finger, owner 2026-12-24) is off. */
+    @Volatile private var holdOurs = false
+    private val holds = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "power-key-hold").apply { isDaemon = true } }
 
     fun start() {
         // H726: only where the framework's short press is the vendor dialog (8) and root can disable it.
@@ -91,8 +103,8 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
             val path = "/dev/input/${e.name}"
             if (reading.containsKey(path) || path in unreadable || !hasPowerKey(e)) return@forEach
             val name = runCatching { File(e, "device/name").readText().trim() }.getOrDefault(e.name)
-            if (!File(path).canRead() && Sys.FAN_ALONE) {
-                // The rear button (gpio_keys) is group input only; ueventd puts it back at every boot.
+            if (!File(path).canRead() && File(Sys.SU).exists()) {
+                // The rear button (gpio_keys; H726, and p10's H713) is group input only; ueventd puts it back at every boot.
                 Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "chmod o+r $path", timeoutS = 10)
                 if (!File(path).canRead()) { unreadable += path; AgentLog.add("power key: $path ($name) not readable"); return@forEach }
             }
@@ -114,6 +126,7 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
 
     private fun read(path: String, name: String) {
         var downAt = -1L
+        var hold: java.util.concurrent.ScheduledFuture<*>? = null
         try {
             FileInputStream(path).use { input ->
                 val buf = ByteArray(EVENT_BYTES)
@@ -130,16 +143,49 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
                     if (type != EV_KEY || code != KEY_POWER) continue
                     val now = SystemClock.elapsedRealtime()
                     when (ev.getInt(12)) {
-                        1 -> downAt = now
-                        0 -> { if (downAt >= 0 && now - downAt < LONG_MS) press(name); downAt = -1 }
+                        1 -> {
+                            downAt = now
+                            hold?.cancel(false)
+                            hold = if (holdOurs) holds.schedule({ powerOff(name) }, HOLD_MS, java.util.concurrent.TimeUnit.MILLISECONDS) else null
+                        }
+                        0 -> {
+                            hold?.cancel(false)
+                            if (downAt >= 0 && now - downAt < (if (holdOurs) HOLD_MS else LONG_MS)) press(name)
+                            downAt = -1
+                        }
                     }
                 }
             }
         } catch (e: Exception) {
             AgentLog.add("power key: $path ($name) closed: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
+            hold?.cancel(false) // a remote that went away with its key down is no hold
             reading.remove(path) // a Bluetooth remote that disconnects; the next scan picks it up again
         }
+    }
+
+    /** Held for [HOLD_MS]: off for real, the way Android's own long press did it. */
+    private fun powerOff(device: String) {
+        AgentLog.add("power key: held ${HOLD_MS / 1000} s ($device): shutting down")
+        val r = Sys.exec(Sys.SU, "-c", MagiskQuiet.prefix() + "svc power shutdown", timeoutS = 10)
+        if (!r.ok) AgentLog.add("power key: shutdown refused ($r)")
+    }
+
+    /**
+     * Android's long press off while we can both read the key and shut down (root), the factory's back otherwise. Its very long
+     * press is only looked at when the long one does something (PhoneWindowManager), so the hold is timed here.
+     */
+    private fun quietLongPress(quiet: Boolean) {
+        val cr = ctx.contentResolver
+        val want = quiet && File(Sys.SU).exists()
+        val cur = runCatching { Settings.Global.getString(cr, LONG_SETTING) }.getOrNull()
+        val ok = when {
+            want && cur == "0" -> true
+            want -> runCatching { Settings.Global.putString(cr, LONG_SETTING, "0") }.getOrDefault(false)
+                .also { AgentLog.add(if (it) "power key: held under ${HOLD_MS / 1000} s it is the lamp switch, longer shuts down" else "power key: $LONG_SETTING not writable") }
+            else -> { if (cur == "0") runCatching { Settings.Global.putString(cr, LONG_SETTING, null) }; false }
+        }
+        holdOurs = ok
     }
 
     @Synchronized
@@ -150,6 +196,19 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         presses++
         AgentLog.add("power key: short press ($device)")
         try { onShortPress() } catch (e: Throwable) { AgentLog.add("power key: ${e.javaClass.simpleName}: ${e.message}") }
+        holds.schedule({ closeVendorConfirm() }, 700, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * HY300HIFI (p10): 0.5 s after every press, whatever the settings say, the framework asks "Power off? Cancel / OK", and a
+     * second press while that is open shuts down (lamp off, lamp on, gone: owner 2026-12-24). Closed, it does no harm. The
+     * property says it is open; where the key layout has no POWER (`hy300-power-layout.sh`) it never opens.
+     */
+    private fun closeVendorConfirm() {
+        try {
+            if (Sys.getprop(CONFIRM_OPEN).trim() != "0") return
+            ctx.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+        } catch (e: Throwable) { AgentLog.add("power key: vendor's power-off question not closed: ${e.message}") }
     }
 
     /**
@@ -208,6 +267,7 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
     private fun quietFramework(quiet: Boolean) {
         if (Sys.FAN_ALONE) { quietH726(quiet); return }
         quietDialog(quiet)
+        quietLongPress(quiet)
         val cr = ctx.contentResolver
         val orig = File(ctx.filesDir, ORIG_FILE)
         val cur = runCatching { Settings.Global.getInt(cr, SETTING) }.getOrNull()
