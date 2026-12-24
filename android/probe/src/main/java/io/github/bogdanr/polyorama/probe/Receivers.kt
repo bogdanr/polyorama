@@ -16,6 +16,8 @@ class BootReceiver : BroadcastReceiver() {
             }
             // Standby plan v3 4.1: after an update the agent watchdog must run again.
             Intent.ACTION_MY_PACKAGE_REPLACED -> Probes.log("MY_PACKAGE_REPLACED received")
+            // The agent found us stopped (Updater.wakeProbe).
+            null -> Probes.log("woken by the agent")
             else -> return
         }
         ProbeService.start(ctx)
