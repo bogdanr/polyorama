@@ -108,15 +108,43 @@ class RoomService(private val svc: AgentService) {
     /** The accelerometer model (HY450 boards differ: [PoseSensor.chipAxes]); null = unknown. */
     private val chip: Int? by lazy { runCatching { File(PoseSensor.TYPE_PATH).readText().trim().toInt() }.getOrNull() }
 
+    // Softwinner / AOSP-TV firmware (e.g. p10, h713m) has no `prj343x/xyz_data` sysfs node: the
+    // accelerometer (msa3s02) reports only through the Android sensor HAL. Read it there instead,
+    // mapped into the pipeline frame (gravity on -z at level, +y = lens up). The map x=ax, y=-ay,
+    // z=-az was measured on p10 at rest (HAL -0.06,-2.94,9.22 m/s² -> elevation +17.6°, roll 0°,
+    // ~1 g -> front wall), matching the HY300's lens mount. Signs confirmed by a tilt test.
+    private val halSensor: Boolean = !File(PoseSensor.PATH).exists()
+    @Volatile private var halXyz: DoubleArray? = null
+    @Volatile private var halName: String? = null
+
+    private fun startHalSensor() {
+        val sm = svc.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val s = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        if (sm == null || s == null) { sensorError = "no accelerometer (HAL)"; AgentLog.add("room: no HAL accelerometer"); return }
+        halName = s.name
+        val k: Double = PoseClassifier.ONE_G.toDouble() / 9.80665
+        sm.registerListener(object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val a = e.values
+                halXyz = doubleArrayOf(a[0].toDouble() * k, -a[1].toDouble() * k, -a[2].toDouble() * k)
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }, s, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        AgentLog.add("room: sensor via HAL (${s.name})")
+    }
+
     private fun loop() {
         val f = File(PoseSensor.PATH)
+        if (halSensor) startHalSensor()
         var logged = false
         while (running) {
             try {
                 // The HY450's chip sits turned around the lens axis: upright it reads z +1 g, the
                 // HY300's -1 g (p4 upright read "upside down", 2026-11-02). Turn it to the HY300's axes.
                 // The HY300 Pro+ reads the same way (p9 by hand, 2026-11-18): [Sys.HY450], not [Sys.H726].
-                val v = PoseFilter.parse(f.readText())?.let { if (Sys.HY450) PoseSensor.chipAxes(chip, doubleArrayOf(-it[0], it[1], -it[2])) else it }
+                // On HAL-only firmware the reading is already mapped in [startHalSensor].
+                val v = if (halSensor) halXyz?.copyOf()
+                        else PoseFilter.parse(f.readText())?.let { if (Sys.HY450) PoseSensor.chipAxes(chip, doubleArrayOf(-it[0], it[1], -it[2])) else it }
                 if (v != null) {
                     raw = v
                     sensorError = null
@@ -1321,7 +1349,7 @@ class RoomService(private val svc: AgentService) {
 
     /** This unit's sensor, for `GET /api/room/sensor` (read only). */
     fun sensorJson(): Json.Obj = Json.obj(
-        "path" to PoseSensor.PATH,
+        "path" to if (halSensor) "sensor-hal:${halName ?: "accelerometer"}" else PoseSensor.PATH,
         "chip" to chip,
         "xyz" to raw?.map { it.toInt() },
         // Live angles for the calibrate screens: lens elevation (+ up), roll around the lens, and

@@ -71,8 +71,8 @@ class LearnService(private val svc: AgentService) {
     fun start() {
         svc.store.onChange { es ->
             if (es.any { it.key.startsWith(Child.KEY) || it.key.startsWith(Guest.KEY) || it.key == Releases.KEY }) publish()
-            // Tastez's menu card shows once its pack is released (plan typing-v1).
-            if (es.any { it.key == Releases.KEY }) runCatching { svc.cluster.relayout() }
+            // Tastez's menu card shows once its pack is released (plan typing-v1), Learn's with the first child.
+            if (es.any { it.key == Releases.KEY || it.key.startsWith(Child.KEY) }) runCatching { svc.cluster.relayout() }
         }
         // Replay the log now, off the main thread, so the wall never waits for it.
         Thread({ try { log } catch (e: Exception) { AgentLog.add("learn: log not read (${e.message})") } }, "learn-log").start()

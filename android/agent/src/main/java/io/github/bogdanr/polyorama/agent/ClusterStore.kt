@@ -377,9 +377,9 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
     /** A home accepts new projectors without a code for this long after the last one was added. */
     private val openMs get() = 30 * 60_000L
 
-    /** True while this home is open to new projectors (no PIN, recently set up or extended). */
+    /** True while this home is open to new projectors (no PIN, recently set up or extended, joining by itself not turned off). */
     fun openForJoin(): Boolean {
-        if (doc.get(Keys.PIN) != null) return false
+        if (doc.get(Keys.PIN) != null || !autoJoinAllowed()) return false
         val opened = doc.get(Keys.OPENED)?.toLongOrNull() ?: return false
         return System.currentTimeMillis() - opened in 0..openMs
     }
@@ -389,7 +389,7 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
      * home by itself. Anything a person configured (a room, a PIN, a member) turns this off.
      */
     fun autoJoinWanted(): Boolean =
-        others().isEmpty() && doc.get(Keys.PIN) == null && doc.get(Keys.ROOMS) == null &&
+        autoJoinAllowed() && others().isEmpty() && doc.get(Keys.PIN) == null && doc.get(Keys.ROOMS) == null &&
             doc.get(Keys.LEGACY_ROOM) == null && !blocked(identity.clusterId)
 
     /**

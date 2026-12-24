@@ -74,7 +74,7 @@ data class LineSpec(val lo: Int, val hi: Int, val target: Int) {
     }
 
     /**
-     * How much of the line is drawn for a child (owner 2026-12-17: a child guessed on a bare 0..100 line). It starts with
+     * How much of the line is drawn for a child (a child guessed on a bare 0..100 line). It starts with
      * every mark numbered and fades: [UP_AFTER] precise jumps in a row take one support away, a jump outside [NEAR_SHARE]
      * gives one back. Counted from the child's own jumps (fading scaffolds; Siegler & Booth 2004 on anchors).
      */

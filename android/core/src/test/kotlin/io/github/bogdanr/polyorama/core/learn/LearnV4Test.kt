@@ -103,7 +103,7 @@ class LearnV4Test {
     }
 
     @Test fun theHandsAreTheChildsOwn() {
-        // a child: even 3 + 1 takes 4.5 s on the remote. His quickest tenth is his hands.
+        // A child: even 3 + 1 takes 4.5 s on the remote. His quickest tenth is his hands.
         val p = Progress(zone)
         assertEquals(4000L, TablePace.motorMs(null, Input.REMOTE, 1), "a guess by age before any answer")
         repeat(20) { i -> ans(p, "add10", "add10:3+$i", true, 4500L + 300L * i, t0 + i * 1000L) }
@@ -198,7 +198,7 @@ class LearnV4Test {
         assertTrue(Track.METHODS in Skills.tracks(3) { true } && Track.METHODS !in Skills.tracks(1) { true })
     }
 
-    // --- Drumul (owner 2026-12-17: a child guessed on 0..100 and was moved to 0..1000) ---
+    // --- Drumul (a child guessed on 0..100 and was moved to 0..1000) ---
 
     private fun jump(p: Progress, skill: String, target: Int, given: Int, t: Long) {
         val l = assertNotNull(Progress.mathLine("$skill:$target"))

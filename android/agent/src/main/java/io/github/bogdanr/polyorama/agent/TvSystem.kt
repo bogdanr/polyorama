@@ -103,8 +103,7 @@ object TvSystem {
 
     /**
      * PQ 19 = 1 through the vendor class (`setBacklightEnable(true)` = `setPQValue(19, 1)`, read
-     * from the HY450's com.softwinner.tv.jar). Used on the HY450, whose raw codes below 135 are
-     * not verified (`getPictureMode` answers HwBinder -61 there). Null when unavailable.
+     * from the HY450's com.softwinner.tv.jar). Used wherever the raw codes moved ([movedCodes]). Null when unavailable.
      */
     fun fwLightOn(ctx: Context): Int? {
         val m = fwManager(ctx) ?: return null
@@ -230,7 +229,18 @@ object TvSystem {
     private const val DM_CLASS = "com.softwinner.tv.AwTvDisplayManager"
     private const val DM_TYPES = "com.softwinner.tv.common.AwTvDisplayTypes\$"
     private val dmClass by lazy { runCatching { Class.forName(DM_CLASS) }.getOrNull() }
-    private val dmPicture: Boolean get() = Sys.H726 && dmClass != null
+    private val dmPicture: Boolean get() = movedCodes && dmClass != null
+
+    /**
+     * This firmware's tvserver has the longer interface: every raw code from 97 on is another method (the light's 97 is
+     * 102 there, the mirror's 127 sets the overscan). The HY450 family, and H713s of 2025 (p9, p10; their jars read
+     * 2026-12-24): p10's lamp answered "ok" and stayed dark. The interface's own method list tells.
+     */
+    val movedCodes: Boolean by lazy {
+        Sys.HY450 || runCatching {
+            Class.forName("vendor.aw.homlet.tvsystem.tvserver.V1_0.ITvServer").methods.any { it.name == "SubDeviceSeamlessEnable" }
+        }.getOrDefault(false)
+    }
     private val dm: Any by lazy { dmClass!!.getMethod("getInstance").invoke(null) ?: error("AwTvDisplayManager.getInstance null") }
     private fun dmType(name: String): Class<*> = Class.forName(DM_TYPES + name)
     private fun dmConst(type: String, field: String): Any = dmType(type).getField(field).get(null)!!

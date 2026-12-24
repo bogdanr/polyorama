@@ -205,7 +205,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
         StorageUsage.request(ctx)
         val fs = StatFs(Environment.getDataDirectory().path)
 
-        if (interactive && (fanAt < 0 || mono - fanAt >= FAN_EVERY_MS)) { fan = Sys.fanPeak(); fanAt = mono }
+        if (interactive && (fanAt < 0 || mono - fanAt >= FAN_EVERY_MS)) { fan = if (Sys.HY450 || Sys.FAN_WATCHDOG) Sys.fanPeak() else -1; fanAt = mono }
         if (!interactive) { fan = 0; fanAt = -1 } // stopped in standby; not measured
 
         @Suppress("DEPRECATION")

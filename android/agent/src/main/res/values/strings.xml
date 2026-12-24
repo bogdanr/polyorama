@@ -3051,7 +3051,7 @@
     <string name="wifi_open">Open</string>
     <string name="wifi_hint_list">OK to join · Back to leave</string>
     <string name="wifi_password_for">Password for %1$s</string>
-    <string name="wifi_hint_password">Type the password, then Done · Back to cancel</string>
+    <string name="wifi_hint_password">Hold OK on a letter for its capital · Back for the networks</string>
     <string name="wifi_joining">Joining %1$s…</string>
     <string name="wifi_connected_to">Connected to %1$s</string>
     <string name="wifi_failed_password">%1$s didn\'t connect. Wrong password?</string>
@@ -3060,6 +3060,30 @@
     <string name="wifi_hint_done">OK to close</string>
     <string name="wifi_hint_retry">OK or Back to try again</string>
     <string name="wifi_system_screen">Android\'s own Wi-Fi settings</string>
+    <string name="wifi_password_min">At least %1$d characters</string>
+    <string name="wifi_joining_wait">This can take a minute</string>
+    <string name="wifi_failed_help">Is the password right? Capitals and small letters matter. If it is, try closer to the router.</string>
+    <string name="wifi_check_password">Check the password</string>
+    <string name="wifi_other_network">Another network</string>
+    <string name="wifi_none_found">No network found yet. Is the router on, and near enough?</string>
+    <string name="wifi_weak">Weak signal here: films may stop. Closer to the router is better</string>
+    <string name="wifi_no_internet">Connected to %1$s, but it has no internet right now</string>
+    <string name="key_space">space</string>
+    <string name="key_delete">delete</string>
+    <string name="key_connect">Connect</string>
+    <string name="first_wifi_title">Connect to your Wi-Fi</string>
+    <string name="first_wifi_sub">For films, photos and updates. You do this only once</string>
+    <string name="first_wifi_hint">Up and down to choose, OK to join</string>
+    <string name="first_skip">Continue without Wi-Fi</string>
+    <string name="first_no_wifi">Without Wi-Fi for now. Later: System, Connections, Wi-Fi networks</string>
+    <string name="first_ready">Ready</string>
+    <string name="first_tip_remote">Arrows to look around, OK to start something, Back to leave it</string>
+    <string name="first_tip_power">Switch it off with Power on the remote, not from the wall socket: it updates itself while the light is off</string>
+    <string name="first_tip_phone">From a phone on the same Wi-Fi: %1$s</string>
+    <string name="first_start">Start</string>
+    <string name="first_language" translatable="false">Choose your language  ·  Alege limba</string>
+    <string name="first_language_hint" translatable="false">Arrows, then OK  ·  Săgețile, apoi OK</string>
+    <string name="first_blurry" translatable="false">Picture blurry? Focus it now  ·  Imagine neclară? Reglează focalizarea</string>
     <!-- The test card for red-blue glasses (plan stereo-test-card v1) -->
     <string name="scene_stereo">3D glasses test</string>
     <string name="scene_solids">Anaglyph</string>

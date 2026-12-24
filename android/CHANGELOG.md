@@ -10,6 +10,16 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-24
+- en: A new projector asks for the language and the Wi-Fi the first time it starts, all with the remote. The Wi-Fi password has its own keyboard on the wall: hold OK for a capital, and a wrong password can be mended instead of typed again
+  ro: Un proiector nou întreabă de limbă și de Wi-Fi la prima pornire, totul din telecomandă. Parola de Wi-Fi are tastatura ei pe perete: ții OK pentru majusculă, iar o parolă greșită se corectează, nu se scrie din nou
+- en: A projector on its own no longer lists what needs a Kinect or a headband it doesn't have, nor Learn before you add a child
+  ro: Un proiector singur nu mai arată în meniu ce cere un Kinect sau o bentiță pe care nu le are, nici Învățăm înainte să adaugi un copil
+- en: The start picture also shows on the HY300 Pro models that still had the maker's logo
+  ro: Imaginea de pornire apare și pe modelele HY300 Pro care aveau încă sigla producătorului
+- en: On newer HY300 Pro models the lamp comes back on as it should, the projector no longer restarts after it, and the picture and mirror settings work
+  ro: Pe modelele HY300 Pro mai noi lampa se aprinde la loc cum trebuie, proiectorul nu mai repornește după aceea, iar setările de imagine și de oglindire funcționează
+
 ## 2026-12-23
 - en: Winter globe: with a subwoofer in the room the fireworks are felt, not only heard; the music stays as loud as it was, and the room's volume turns both
   ro: Globul de iarnă: cu un subwoofer în cameră, artificiile se simt, nu doar se aud; muzica rămâne la fel de tare, iar volumul camerei le dă pe amândouă mai încet sau mai tare

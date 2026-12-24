@@ -138,10 +138,11 @@ class HomeActivity : Activity(), Cluster.Listener {
      * if nothing runs and nobody pressed a key meanwhile. Never a game: see [Catalog.bootItem].
      */
     private fun bootOnce() {
-        if (booted) return
+        if (booted || FirstRun.showing) return
         booted = true
         val rev = cluster?.node?.state?.rev ?: return
         handler.postDelayed({
+            if (FirstRun.showing) { booted = false; return@postDelayed } // after the first-start screen
             val c = cluster ?: return@postDelayed
             val v = c.view()
             val s = v.state
@@ -496,6 +497,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.post(::bodySync)
         handler.removeCallbacks(netTick)
         handler.post(netTick)
+        FirstRun.showing = false
+        FirstRun.check(this)
         bootOnce()
         HomeRole.askIfNeeded(this)
         Dark.listen(darkListener)

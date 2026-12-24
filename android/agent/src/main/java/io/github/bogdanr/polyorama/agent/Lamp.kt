@@ -279,7 +279,7 @@ class Lamp(private val svc: AgentService) {
         Dark.set(0)
         WallScreen.lamp(true) // before the light: a lamp-off light reading must not overlap it
         val rc = runCatching {
-            if (Sys.HY450) TvSystem.fwLightOn(svc) ?: error(TvSystem.fwError ?: "setBacklightEnable unavailable") else TvSystem.lightOn()
+            if (TvSystem.movedCodes) TvSystem.fwLightOn(svc) ?: error(TvSystem.fwError ?: "setBacklightEnable unavailable") else TvSystem.lightOn()
         }
         // HY450: init switched the fan off with the lamp, and nothing else switches it back.
         if (Sys.HY450 && !Sys.fanOn()) AgentLog.add("lamp on: HY450 fan did not switch on")

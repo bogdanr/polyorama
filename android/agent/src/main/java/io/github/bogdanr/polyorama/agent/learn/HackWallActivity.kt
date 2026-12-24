@@ -378,7 +378,7 @@ class HackWallView(private val act: Context, var from: String, private var accen
                 "name" -> v.nameAt = now - 400
                 "pulse" -> { v.pulseAt = now - 900; v.pulseMs = 4 }
                 "shell" -> { v.shell = listOf("perete-5: ssh perete-1", "parola pentru perete-1: •••••"); v.shellAt = now }
-                "freed" -> { v.freedAt = now - 1500; v.agent = "Sam" }
+                "freed" -> { v.freedAt = now - 1500; v.agent = "Ana" }
             }
             val bmp = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888)
             v.layout(0, 0, 1280, 720)

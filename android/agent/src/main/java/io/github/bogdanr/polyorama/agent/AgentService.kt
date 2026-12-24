@@ -212,6 +212,19 @@ class AgentService : Service() {
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Films and other apps through the room's speakers (room sound v2, RS5). */
     val roomReceiver by lazy { io.github.bogdanr.polyorama.agent.audio.RoomReceiver(this) }
+    /**
+     * What a projector alone in its home can't do is not in its menu (owner 2026-12-10: hidden, not greyed): camera and
+     * headband items without one, Learn before the first child. With more projectors every wall needs the same menu, and
+     * the camera may be on another one: there they stay, dimmed.
+     */
+    private fun missingHere(): Set<String> {
+        if (runCatching { store.others().isEmpty() }.getOrDefault(false).not()) return emptySet()
+        val band = runCatching { bluetooth.headbands().isNotEmpty() || muse.demo }.getOrDefault(false)
+        val child = runCatching { store.doc.live(io.github.bogdanr.polyorama.core.learn.Child.KEY).any() }.getOrDefault(true)
+        return io.github.bogdanr.polyorama.core.catalog.Catalog.off(cluster.kinectSource(), band) +
+            (if (child) emptySet() else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.LEARN))
+    }
+
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
     /** Every MIDI device, Bluetooth, USB or injected (SMC-PAD plan PD0). */
@@ -507,8 +520,8 @@ class AgentService : Service() {
         // Tastez's card waits for its release (plan typing-v1); the learn service may not be up yet at the first layout.
         cluster.hidden = {
             val rel = runCatching { io.github.bogdanr.polyorama.core.learn.Releases.decode(store.doc.get(io.github.bogdanr.polyorama.core.learn.Releases.KEY)) }.getOrNull()
-            if (rel?.state(io.github.bogdanr.polyorama.core.learn.Pack.TYPING) == io.github.bogdanr.polyorama.core.learn.Release.RELEASED) emptySet()
-            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)
+            (if (rel?.state(io.github.bogdanr.polyorama.core.learn.Pack.TYPING) == io.github.bogdanr.polyorama.core.learn.Release.RELEASED) emptySet()
+            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)) + missingHere()
         }
         room.onChange(roomToRemote)
         bootMark("room.onChange(roomToRemote)")

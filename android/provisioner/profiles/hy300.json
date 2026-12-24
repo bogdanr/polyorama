@@ -92,6 +92,8 @@
   ],
   "disable": [
     {"package": "com.mobisystems.office", "reason": "OfficeSuite trial"},
+    {"package": "com.ashd.autotrapezoid", "reason": "vendor auto-keystone: reads the accelerometer and shrinks the image; keystone is manual only (softwinner h713m firmware, p10)"},
+    {"package": "ashd.rockchip.keystone", "reason": "vendor keystone app (softwinner h713m firmware)"},
     {"package": "com.htc.storeos", "reason": "vendor app store"},
     {"package": "com.htc.htcotaupdate", "reason": "vendor OTA (we update through the agent)"},
     {"package": "android.rockchip.update.service", "reason": "Rockchip updater left in a system image of an Allwinner board (system uid; factory LAN endpoint)"},

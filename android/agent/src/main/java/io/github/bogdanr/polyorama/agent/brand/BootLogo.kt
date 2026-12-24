@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream
  * top-down, 720p or 1080p (p1's 1080p logo carries 2 extra bytes; p4's is 32 bpp top-down).
  * A logo that already shows our picture is left alone (a vendor logo differs on ~3.7 % of its
  * pixels, ours re-scaled elsewhere on 0.0 %). The first logo replaced is kept as
- * `/oem/polyorama/bootlogo.vendor.bmp`; undo = write its pixels back.
+ * `/oem/polyorama/bootlogo.vendor.bmp` (or in the app's files); undo = write its pixels back.
  */
 object BootLogo {
     private const val OEM_LOGO = "/oem/bootlogo.bmp"
@@ -181,9 +181,9 @@ object BootLogo {
         if (differs(now, ours, w, rows, bpp, stride) < 0.005) return "active (our picture, ${w}x$rows)"
 
         // A vendor logo: keep it once, then put ours over its pixels.
-        val saved = File(SAVED)
+        // Where the app may not write /oem (p10's firmware mounts it for root only) it is kept with the app.
+        val saved = File(SAVED).let { s -> if (s.exists() || s.parentFile!!.run { isDirectory || mkdirs() } && s.parentFile!!.canWrite()) s else File(ctx.filesDir, "bootlogo.vendor.bmp") }
         if (!saved.exists()) {
-            saved.parentFile?.mkdirs()
             val tmp = File(saved.path + ".tmp")
             tmp.outputStream().use { o -> var at = 0L; while (at < blob.size) { val n = minOf(1L shl 20, blob.size - at).toInt(); o.write(blob.read(at, n)); at += n }; o.fd.sync() }
             check(tmp.renameTo(saved)) { "cannot keep the vendor logo" }
@@ -191,7 +191,7 @@ object BootLogo {
         blob.write(offBits.toLong(), ours)
         blob.sync()
         check(blob.read(offBits.toLong(), ours.size).contentEquals(ours)) { "read-back differs" }
-        AgentLog.add("brand: Polyorama power-on logo written to ${blob.where} (${w}x$hh, $bpp bpp; vendor's kept in $SAVED)")
+        AgentLog.add("brand: Polyorama power-on logo written to ${blob.where} (${w}x$hh, $bpp bpp; vendor's kept in ${saved.path})")
         return "applied"
     }
 

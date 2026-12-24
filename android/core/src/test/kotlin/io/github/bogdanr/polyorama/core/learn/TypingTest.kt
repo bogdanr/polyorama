@@ -248,7 +248,7 @@ class TypingProgressTest {
         assertEquals(listOf('f', 'j', 'd', 'k'), st.progress().map { it.key })
         assertTrue(st.progress().all { it.frac == 0f && it.need == io.github.bogdanr.polyorama.core.learn.typing.Need.PRACTICE })
         assertEquals('s', st.nextKey)
-        // A child J 87 % right, all ~1.3 s against a 1.0 s goal.
+        // A child's numbers: J 87 % right, all ~1.3 s against a 1.0 s goal.
         val ks = io.github.bogdanr.polyorama.core.learn.typing.KeySum::class
         run(st, mapOf('f' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(50, 0, 1300, 49),
             'j' to io.github.bogdanr.polyorama.core.learn.typing.KeySum(53, 8, 1400, 50),
@@ -280,7 +280,7 @@ class TypingProgressTest {
         assertEquals(Ladder.START, older.known)
         run(older, mapOf('f' to k(20, 1, 1500), 'j' to k(20, 1, 1500), 'd' to k(20, 1, 1900), 'k' to k(20, 1, 1100)), 2000)
         assertEquals(Ladder.START + 1, older.known, older.progress().toString())
-        // a child (goal 1.5 s): D right only 76 %, K 82 %: accuracy first, he stays on the home keys.
+        // A child (goal 1.5 s): D right only 76 %, K 82 %: accuracy first, he stays on the home keys.
         val younger = TypingState()
         val rk = mapOf('f' to k(86, 13, 1564), 'j' to k(116, 7, 1929), 'd' to k(123, 40, 1404), 'k' to k(107, 24, 1414))
         run(younger, rk, 1000, 1500); run(younger, rk, 2000, 1500)

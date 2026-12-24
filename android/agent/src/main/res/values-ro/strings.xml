@@ -3037,7 +3037,7 @@
     <string name="wifi_open">Deschisă</string>
     <string name="wifi_hint_list">OK ca să te conectezi · Înapoi ca să ieși</string>
     <string name="wifi_password_for">Parola pentru %1$s</string>
-    <string name="wifi_hint_password">Scrie parola, apoi Gata · Înapoi ca să renunți</string>
+    <string name="wifi_hint_password">Ține OK pe o literă pentru majusculă · Înapoi la rețele</string>
     <string name="wifi_joining">Mă conectez la %1$s…</string>
     <string name="wifi_connected_to">Conectat la %1$s</string>
     <string name="wifi_failed_password">%1$s nu s-a conectat. Parolă greșită?</string>
@@ -3046,6 +3046,27 @@
     <string name="wifi_hint_done">OK ca să închizi</string>
     <string name="wifi_hint_retry">OK sau Înapoi ca să încerci din nou</string>
     <string name="wifi_system_screen">Setările Wi-Fi ale lui Android</string>
+    <string name="wifi_password_min">Cel puțin %1$d caractere</string>
+    <string name="wifi_joining_wait">Poate dura un minut</string>
+    <string name="wifi_failed_help">E bună parola? Contează literele mari și mici. Dacă e bună, încearcă mai aproape de router.</string>
+    <string name="wifi_check_password">Verifică parola</string>
+    <string name="wifi_other_network">Altă rețea</string>
+    <string name="wifi_none_found">Nicio rețea încă. E pornit routerul? E destul de aproape?</string>
+    <string name="wifi_weak">Semnal slab aici: filmele se pot opri. Mai aproape de router e mai bine</string>
+    <string name="wifi_no_internet">Conectat la %1$s, dar acum nu are internet</string>
+    <string name="key_space">spațiu</string>
+    <string name="key_delete">șterge</string>
+    <string name="key_connect">Conectează</string>
+    <string name="first_wifi_title">Conectează-te la Wi-Fi</string>
+    <string name="first_wifi_sub">Pentru filme, poze și actualizări. Faci asta o singură dată</string>
+    <string name="first_wifi_hint">Sus și jos ca să alegi, OK ca să te conectezi</string>
+    <string name="first_skip">Continuă fără Wi-Fi</string>
+    <string name="first_no_wifi">Fără Wi-Fi deocamdată. Mai târziu: Sistem, Conexiuni, Rețele Wi-Fi</string>
+    <string name="first_ready">Gata</string>
+    <string name="first_tip_remote">Săgețile ca să te plimbi prin meniu, OK ca să pornești ceva, Înapoi ca să ieși</string>
+    <string name="first_tip_power">Stinge-l din butonul Power al telecomenzii, nu din priză: se actualizează singur cât timp e stins</string>
+    <string name="first_tip_phone">De pe un telefon din același Wi-Fi: %1$s</string>
+    <string name="first_start">Începe</string>
     <!-- The test card for red-blue glasses (plan stereo-test-card v1) -->
     <string name="scene_stereo">Test ochelari 3D</string>
     <string name="scene_solids">Anaglif</string>

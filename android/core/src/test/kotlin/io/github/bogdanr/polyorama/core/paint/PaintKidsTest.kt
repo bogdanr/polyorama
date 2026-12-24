@@ -20,7 +20,7 @@ class PaintKidsTest {
     }
 
     @Test fun aChildsArmHeldOutStopsPaintingAndAPushPaints() {
-        // a child (1.24 m): his arm rested 0.30 m out, past v1's plane (0.19 m): the brush never lifted.
+        // A child (1.24 m): his arm rested 0.30 m out, past v1's plane (0.19 m): the brush never lifted.
         val p = PenPlane()
         var (t, share) = hover(p, 0.30f, kid, t0, 3000)
         assertTrue(share > 0.9f, "v1's plane at first: down $share")

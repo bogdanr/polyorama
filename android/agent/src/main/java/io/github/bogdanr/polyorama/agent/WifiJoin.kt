@@ -253,6 +253,22 @@ object WifiJoin {
     }
 
     /** Runs [script] as root (on su's stdin) and returns its output, or null on failure. */
+    fun root(script: String): String? = rootOut(script)
+
+    /** Forgets every saved network called [ssid] (a first join that failed must not stay saved with its wrong password). */
+    fun forget(ssid: String) {
+        val list = rootOut("cmd wifi list-networks") ?: return
+        val ids = list.lineSequence().map { it.trim() }.filter { ssid in WifiWatchdog.savedNames(it) }
+            .mapNotNull { it.substringBefore(' ').toIntOrNull() }.toSet()
+        if (ids.isNotEmpty()) rootOut(ids.joinToString("; ") { "cmd wifi forget-network $it" })
+    }
+
+    /** Is the network this wall is on known to reach the internet (Android's own check)? */
+    fun internet(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(false)
+
     private fun rootOut(script: String): String? = runCatching {
         val p = ProcessBuilder(Sys.SU).redirectErrorStream(true).start()
         p.outputStream.bufferedWriter().use { it.write(script + "\nexit\n") }

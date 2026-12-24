@@ -20,7 +20,7 @@ import kotlin.math.ceil
  *   - Quick, for mastery ([quickMs]), uses the age's target [targetMs], rounded up to a whole second (owner: "3.3 s
  *     should be 4"). The voice never comes before it.
  *
- * a child 2026-12-19: a flat 2 s after a miss (the old PROMPT_SOON_MS) on the remote made 12 of 14 right ×2 answers
+ * A child: a flat 2 s after a miss (the old PROMPT_SOON_MS) on the remote made 12 of 14 right ×2 answers
  * prompted, and a prompted fact got 2 s again: the soon voice is gone.
  */
 object TablePace {

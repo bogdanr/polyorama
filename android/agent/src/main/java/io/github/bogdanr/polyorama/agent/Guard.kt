@@ -39,7 +39,7 @@ class Guard(private val hw: Hw) {
         fun wakeUp()
         fun sleepMs(ms: Long)
         fun log(msg: String)
-        /** False on the HY450: no fan watchdog, the property only switches the lamp (and fan) off. */
+        /** False on the HY450 and an H713 without a fan counter ([Sys.FAN_WATCHDOG]): no fan watchdog, the property only switches the lamp (and fan) off. */
         val watchdog: Boolean get() = true
     }
 

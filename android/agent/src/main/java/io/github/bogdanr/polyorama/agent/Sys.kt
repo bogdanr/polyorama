@@ -89,6 +89,13 @@ object Sys {
     /** The fan can run with the lamp off (H726). Everywhere else it stops with the lamp. */
     val FAN_ALONE: Boolean get() = H726
 
+    /**
+     * The maker's fan watchdog ([Guard]) reads this fan counter: a firmware without the counter has no watchdog either.
+     * p10 (HY300HIFI, 2026-12-24) is an H713 without both: the guard read its missing fan as stopped, ran the
+     * sleep/wake recovery 26 s after every relight, and that firmware resets in it.
+     */
+    val FAN_WATCHDOG: Boolean by lazy { !HY450 && File(FAN).exists() }
+
     /** `bl_power` after the property switched the lamp off. */
     val BL_OFF: String get() = if (FAN_ALONE) "1" else "5"
 

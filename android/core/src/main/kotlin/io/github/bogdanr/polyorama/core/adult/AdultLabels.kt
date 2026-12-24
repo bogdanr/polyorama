@@ -7,7 +7,7 @@ package io.github.bogdanr.polyorama.core.adult
  *
  * Keys: `scene:<id>` (built-in scenes and moods), `video:<file>`, `gallery:<slot>` (a photo
  * collection `c1..c8` or an art pack `a1..a32`; a pack keeps its slot for life). The built-in
- * adult scenes ([BUILT_IN]) are always 18+ and can't be unlabelled.
+ * adult scenes and the nudes pack ([BUILT_IN]) are always 18+ and can't be unlabelled.
  *
  * Process-wide like [io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled]: the agent keeps
  * [keys] in step with the cluster document (`adult.labels`) and points [open] at its gate, so
@@ -17,7 +17,8 @@ object AdultLabels {
     /** Cluster document key of the label set ([encode]). */
     const val DOC_KEY = "adult.labels"
 
-    val BUILT_IN: Set<String> = setOf("scene:embers", "scene:skin", "scene:crescendo")
+    val BUILT_IN: Set<String> = setOf("scene:embers", "scene:skin", "scene:crescendo",
+        "gallery:a9") // Helmut Newton (Big Nudes), assets/gallery/09-*: a projector nobody has set up must not show it
 
     @Volatile var keys: Set<String> = emptySet()
 
