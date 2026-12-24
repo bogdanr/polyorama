@@ -3086,7 +3086,7 @@
     <string name="first_ready">Ready</string>
     <string name="first_tip_remote">Arrows to look around, OK to start something, Back to leave it</string>
     <string name="first_tip_power">Switch it off with Power on the remote, not from the wall socket: it updates itself while the light is off</string>
-    <string name="first_tip_phone">From a phone on the same Wi-Fi: %1$s</string>
+    <string name="first_tip_phone">From a phone on the same Wi-Fi: scan the code or open %1$s</string>
     <string name="first_start">Start</string>
     <string name="first_language" translatable="false">Choose your language  ·  Alege limba</string>
     <string name="first_language_hint" translatable="false">Arrows, then OK  ·  Săgețile, apoi OK</string>
@@ -4155,4 +4155,25 @@
     <string name="sp_delete_session">Delete the session</string>
     <string name="sp_move_confirm">Give this session to %1$s?</string>
     <string name="sp_delete_confirm">Delete this session?</string>
+    <!-- More to discover and the web page's code (home menu plan HM6, HM7). -->
+    <string name="card_discover">More to discover</string>
+    <string name="card_discover_hint">What else your projector can do, and what it takes</string>
+    <string name="discover_intro">These join the menu by themselves once their time comes or you have what they need</string>
+    <string name="discover_kinect">With a Kinect camera</string>
+    <string name="discover_kinect_how">Games and exercises you play with your body, standing in front of the wall. You need a Kinect for Xbox 360 and its USB power adapter. Plug it into the projector\'s USB port.</string>
+    <string name="discover_headband">With a Muse headband</string>
+    <string name="discover_headband_how">See your brain waves and your heartbeat, and learn to relax with them. You need a Muse 2 or Muse S headband (not the Athena model). Switch it on and press OK here to pair it.</string>
+    <string name="discover_photos">With your own photos</string>
+    <string name="discover_photos_how">Gallery shows your family\'s photos and Constellation makes a story of them. They come from an Immich photo server you run at home. Set its address on the projector\'s web page: Settings, Connections.</string>
+    <string name="discover_halloween">For Halloween</string>
+    <string name="discover_winter">In winter</string>
+    <string name="discover_season_how">Back in the menu on %1$s.</string>
+    <string name="note_kinect_here">Your Kinect is here</string>
+    <string name="note_headband_here">Your headband is here</string>
+    <string name="note_new_in_menu">New in the menu: %1$s</string>
+    <string name="web_page_row">Web page</string>
+    <string name="web_page_row_hint">The address and a code to scan, for a phone or a computer</string>
+    <string name="web_page_title">On your phone or computer</string>
+    <string name="web_page_how">Join the same Wi-Fi as the projector, then point the phone\'s camera at the code, or type the address in a browser.\n\nFrom there you choose what the walls show, and find every setting.</string>
+    <string name="web_page_offline">The projector has no network yet. Connect it in System, Connections, Wi-Fi networks.</string>
 </resources>

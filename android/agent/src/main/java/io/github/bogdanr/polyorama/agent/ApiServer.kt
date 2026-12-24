@@ -3308,7 +3308,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP -> "app"
             card.action == Tiles.Action.LIGHT -> "light"
             card.action == Tiles.Action.VIDEO -> "video"
-            card.action == Tiles.Action.SYSTEM -> "system"
+            card.action == Tiles.Action.SYSTEM || card.action == Tiles.Action.DISCOVER -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.SPORT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
@@ -3319,7 +3319,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         }
         // Where a start lands: the whole room, one projector, the camera's wall, or only on the wall.
         val placement = when {
-            card.action == Tiles.Action.SYSTEM -> "wall"
+            card.action == Tiles.Action.SYSTEM || card.action == Tiles.Action.DISCOVER -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
             card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.SPORT -> "camera"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB || card.id == Catalog.ENTITY || card.id == Catalog.LEARN || card.id == Catalog.TYPING -> "wall"

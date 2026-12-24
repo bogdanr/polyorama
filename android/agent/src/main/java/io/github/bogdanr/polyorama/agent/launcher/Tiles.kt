@@ -13,7 +13,7 @@ import io.github.bogdanr.polyorama.core.remote.Layout
  * resources, resolved in the wall's language when drawn.
  */
 object Tiles {
-    enum class Action { ITEM, APP_SLOT, ADD_APP, LIGHT, VIDEO, SYSTEM }
+    enum class Action { ITEM, APP_SLOT, ADD_APP, LIGHT, VIDEO, DISCOVER, SYSTEM }
 
     /**
      * [id]: the layout id ([Catalog] face id, or one of the Apps ids below); [art]: a line icon or
@@ -25,15 +25,17 @@ object Tiles {
     const val LIGHT = "light"
     const val VIDEO = "video"
     const val ADD_APP = "add_app"
+    /** What this home's menu leaves out, and what would bring it (home menu plan HM6). */
+    const val DISCOVER = "discover"
     const val SYSTEM = "system"
     private const val APP = "app:"
     /** A sane upper bound for the Apps row (menu plan v8: no more 4-slot cap). */
     const val APPS_MAX = 24
 
-    /** The Apps row ids: this unit's apps, Light, Video, "Add app", and System always last. */
-    fun appIds(prefs: LauncherPrefs): List<String> =
+    /** The Apps row ids: this unit's apps, Light, Video, "Add app", More to discover while something is left out, and System always last. */
+    fun appIds(prefs: LauncherPrefs, discover: Boolean = false): List<String> =
         prefs.row.let { row -> row.indices.map { "$APP$it" } + listOf(LIGHT, VIDEO) +
-            (if (row.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + SYSTEM }
+            (if (row.size < APPS_MAX) listOf(ADD_APP) else emptyList()) + (if (discover) listOf(DISCOVER) else emptyList()) + SYSTEM }
 
     /**
      * This unit's menu: the catalogue for this room ([floor]), its apps, the bar, camera items dimmed.
@@ -41,7 +43,7 @@ object Tiles {
      */
     fun layout(prefs: LauncherPrefs, floor: Boolean, kinect: Boolean, pongElsewhere: Boolean = false, adult: Boolean = false, headband: Boolean = true,
                hide: Set<String> = emptySet()) =
-        Layout(Catalog.rows(floor, appIds(prefs), adult, hide), prefs.menuBar,
+        Layout(Catalog.rows(floor, appIds(prefs, io.github.bogdanr.polyorama.core.catalog.Discover.groups(hide, System.currentTimeMillis()).isNotEmpty()), adult, hide), prefs.menuBar,
             Catalog.off(kinect, headband).let { if (pongElsewhere) it - Catalog.PONG else it })
 
     fun moodName(ctx: Context, m: Mood): String = ctx.getString(when (m) {
@@ -69,6 +71,9 @@ object Tiles {
         if (c.action != Action.ITEM || !io.github.bogdanr.polyorama.core.adult.AdultLabels.labelled(io.github.bogdanr.polyorama.core.adult.AdultLabels.scene(c.id))) c
         else Card(c.id, c.art, "18+ · " + c.label, c.hint, c.action, c.slot, c.off)
 
+    /** A catalogue item's name in the wall's language, in the menu or not. */
+    fun name(ctx: Context, id: String): String = card(ctx, emptyList(), id, false).label
+
     private fun card(ctx: Context, apps: List<io.github.bogdanr.polyorama.core.apps.AppSync.Slot>, id: String, off: Boolean): Card {
         fun s(r: Int) = ctx.getString(r)
         if (id.startsWith(APP)) {
@@ -82,6 +87,7 @@ object Tiles {
             LIGHT -> Card(id, Art.Line(Icon.LAMP), s(R.string.card_light), s(R.string.card_light_hint), Action.LIGHT)
             VIDEO -> Card(id, Art.Line(Icon.FILM), s(R.string.card_video), s(R.string.card_video_hint), Action.VIDEO)
             ADD_APP -> Card(id, Art.Line(Icon.APP), s(R.string.card_add_app), s(R.string.card_add_app_hint), Action.ADD_APP)
+            DISCOVER -> Card(id, Art.Line(Icon.SPARK), s(R.string.card_discover), s(R.string.card_discover_hint), Action.DISCOVER)
             SYSTEM -> Card(id, Art.Line(Icon.GEAR), s(R.string.card_system), s(R.string.card_system_hint), Action.SYSTEM)
             else -> io.github.bogdanr.polyorama.core.mood.MoodRegistry.get(id)?.manifest?.let { m ->
                 // An installed mood (content packs v5): its own name and hint, in the wall's language.

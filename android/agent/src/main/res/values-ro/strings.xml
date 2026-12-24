@@ -3072,7 +3072,7 @@
     <string name="first_ready">Gata</string>
     <string name="first_tip_remote">Săgețile ca să te plimbi prin meniu, OK ca să pornești ceva, Înapoi ca să ieși</string>
     <string name="first_tip_power">Stinge-l din butonul Power al telecomenzii, nu din priză: se actualizează singur cât timp e stins</string>
-    <string name="first_tip_phone">De pe un telefon din același Wi-Fi: %1$s</string>
+    <string name="first_tip_phone">De pe un telefon din același Wi-Fi: scanează codul sau deschide %1$s</string>
     <string name="first_start">Începe</string>
     <!-- The test card for red-blue glasses (plan stereo-test-card v1) -->
     <string name="scene_stereo">Test ochelari 3D</string>
@@ -4139,4 +4139,25 @@
     <string name="sp_delete_session">Șterge ședința</string>
     <string name="sp_move_confirm">Muți ședința asta la %1$s?</string>
     <string name="sp_delete_confirm">Ștergi ședința asta?</string>
+    <!-- More to discover and the web page's code (home menu plan HM6, HM7). -->
+    <string name="card_discover">Mai multe de descoperit</string>
+    <string name="card_discover_hint">Ce mai poate face proiectorul tău și ce îi trebuie</string>
+    <string name="discover_intro">Apar singure în meniu când le vine vremea sau când ai ce le trebuie</string>
+    <string name="discover_kinect">Cu o cameră Kinect</string>
+    <string name="discover_kinect_how">Jocuri și exerciții pe care le faci cu tot corpul, în fața peretelui. Ai nevoie de un Kinect pentru Xbox 360 și de alimentatorul lui cu mufă USB. Conectează-l la portul USB al proiectorului.</string>
+    <string name="discover_headband">Cu o bandă Muse</string>
+    <string name="discover_headband_how">Îți vezi undele creierului și bătăile inimii și înveți să te relaxezi cu ele. Ai nevoie de o bandă Muse 2 sau Muse S (nu modelul Athena). Pornește-o și apasă OK aici ca să o conectezi.</string>
+    <string name="discover_photos">Cu pozele tale</string>
+    <string name="discover_photos_how">Galeria arată pozele familiei, iar Constelația face o poveste din ele. Vin de la un server de poze Immich pe care îl ții acasă. Pune-i adresa în pagina web a proiectorului: Setări, Conexiuni.</string>
+    <string name="discover_halloween">De Halloween</string>
+    <string name="discover_winter">Iarna</string>
+    <string name="discover_season_how">Revine în meniu pe %1$s.</string>
+    <string name="note_kinect_here">Kinect-ul tău e aici</string>
+    <string name="note_headband_here">Banda ta e aici</string>
+    <string name="note_new_in_menu">Nou în meniu: %1$s</string>
+    <string name="web_page_row">Pagina web</string>
+    <string name="web_page_row_hint">Adresa și un cod de scanat, pentru telefon sau calculator</string>
+    <string name="web_page_title">Pe telefon sau calculator</string>
+    <string name="web_page_how">Conectează-te la același Wi-Fi ca proiectorul, apoi îndreaptă camera telefonului spre cod sau scrie adresa într-un browser.\n\nDe acolo alegi ce arată pereții și găsești toate setările.</string>
+    <string name="web_page_offline">Proiectorul nu are încă rețea. Conectează-l din Sistem, Conexiuni, Rețele Wi-Fi.</string>
 </resources>

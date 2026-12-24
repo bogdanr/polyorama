@@ -166,6 +166,10 @@ class SettingsActivity : Activity() {
             action(PROJECTORS, R.string.card_colour_test, R.string.card_colour_test_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_COLOUR_TEST),
             action(PROJECTORS, R.string.card_geometry, R.string.card_geometry_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_GEOMETRY),
             action(CONNECTION, R.string.card_status, R.string.card_status_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_STATUS),
+            // The web page by its address and a code to scan (home menu plan HM7).
+            Row(SYSTEM, getString(R.string.web_page_row), { getString(R.string.set_do) }, getString(R.string.web_page_row_hint)) { d ->
+                if (d > 0) startActivity(Intent(this, WebPageActivity::class.java))
+            },
             // The time zone is the home's (System, as on the phone and the web); a wall shows it.
             Row(SYSTEM, getString(R.string.cs_tz), { AgentService.instance?.settings?.effective("tz").orEmpty() }, getString(R.string.conn_wall_tz_hint)) { },
             // SMC-PAD plan PD8: System > Help. Lessons opens the list (a lesson started there closes Settings too, so

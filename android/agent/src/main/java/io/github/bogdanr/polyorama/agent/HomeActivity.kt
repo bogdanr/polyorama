@@ -1460,6 +1460,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             Tiles.Action.ADD_APP -> external(Intent(this, AppPickerActivity::class.java).putExtra(AppPickerActivity.EXTRA_SLOT, prefs.apps.size))
             Tiles.Action.LIGHT -> external(Intent(this, io.github.bogdanr.polyorama.agent.launcher.LightActivity::class.java))
             Tiles.Action.VIDEO -> menu.flash(getString(R.string.flash_video_soon))
+            Tiles.Action.DISCOVER -> external(Intent(this, io.github.bogdanr.polyorama.agent.launcher.DiscoverActivity::class.java))
             Tiles.Action.SYSTEM -> external(settingsIntent())
         }
     }

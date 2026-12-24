@@ -173,6 +173,16 @@
             android:windowSoftInputMode="adjustNothing|stateHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- More to discover, and the web page's address with its code (home menu plan HM6, HM7). -->
+        <activity
+            android:name=".launcher.DiscoverActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <activity
+            android:name=".launcher.WebPageActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- System > Help > Lessons (SMC-PAD plan PD8): start or replay a lesson on this wall. -->
         <activity
             android:name=".launcher.LessonsActivity"

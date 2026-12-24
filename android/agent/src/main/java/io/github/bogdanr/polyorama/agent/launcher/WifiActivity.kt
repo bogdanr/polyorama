@@ -87,6 +87,9 @@ class WifiActivity : Activity() {
         setContentView(view)
         if (first) pick = if (prefs.lang.resolved() == Lang.RO) 1 else 0
         go(if (first) Mode.LANGUAGE else Mode.LIST)
+        if (io.github.bogdanr.polyorama.agent.Sys.devBuild(this) && intent.getBooleanExtra("ready", false)) { // to look at the last page without joining
+            target = WifiJoin.Net("Wi-Fi", -50, "open", true); go(Mode.READY)
+        }
         if (first) thread(name = "wifi-on", isDaemon = true) { WifiJoin.root("cmd wifi set-wifi-enabled enabled") }
     }
 
@@ -302,6 +305,7 @@ class WifiActivity : Activity() {
         private val focus = RectF()
         private val want = RectF()
         private var placed = false
+        private val qr = QrArt()
 
         init { setBackgroundColor(Color.BLACK); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
@@ -528,16 +532,19 @@ class WifiActivity : Activity() {
                 c.drawPath(Path().apply { moveTo(x, 94f); lineTo(x + 14f, 110f); lineTo(x + 42f, 74f) }, line)
             }
             val ip = address
+            val url = if (ssid != null && ip != null) "http://$ip:${AgentService.PORT}" else null
+            if (url != null) qr.draw(c, url, right - 250f, 226f, 250f) // a phone's camera opens the page (HM7)
+            val end = if (url != null) right - 290f else right
             var y = 236f
             fun tip(icon: Icon, text: String) {
                 line.color = accent
                 r.set(left, y - 4f, left + 56f, y + 52f)
                 icon.draw(c, r, line)
-                y += maxOf(56f, wrapped(c, text, left + 92f, y, right - left - 92f)) + 26f
+                y += maxOf(56f, wrapped(c, text, left + 92f, y, end - left - 92f)) + 26f
             }
             tip(Icon.REMOTE, s(R.string.first_tip_remote))
             tip(Icon.POWER, s(R.string.first_tip_power))
-            if (ssid != null && ip != null) tip(Icon.GLOBE, s(R.string.first_tip_phone, "http://$ip:${AgentService.PORT}"))
+            if (url != null) tip(Icon.GLOBE, s(R.string.first_tip_phone, url))
             buttons(c, listOf(s(R.string.first_start)), 560f)
         }
     }

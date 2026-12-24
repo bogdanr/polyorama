@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: More to discover, at the end of Apps: what your projector can do with a Kinect, a Muse headband or your own photos, and what comes back for Halloween or in winter. The first Kinect or headband says on the wall what it added to the menu
+  ro: Mai multe de descoperit, la capătul rândului Aplicații: ce poate face proiectorul cu un Kinect, cu o bandă Muse sau cu pozele tale și ce revine de Halloween sau iarna. Primul Kinect sau prima bandă spune pe perete ce a adus în meniu
+- en: A code to scan with the phone opens the projector's web page, at the end of the first start and in System
+  ro: Un cod de scanat cu telefonul deschide pagina web a proiectorului, la sfârșitul primei porniri și în Sistem
 - en: The menu shows only what your home can use: no Kinect or headband items if you never had one, no family photos or Constellation without a photo server, no entity without fono. What you own but isn't plugged in stays, dimmed
   ro: Meniul arată doar ce se poate folosi la tine acasă: fără jocuri de Kinect sau de bentiță dacă nu ai avut niciodată una, fără pozele familiei sau Constelația fără server de poze, fără entitate fără fono. Ce ai, dar nu e conectat, rămâne, estompat
 - en: Ghosts and Cemetery come for Halloween, October 15 to November 5. The winter globe stays from December to the end of February, without Santa and the strings of lights after January 7
