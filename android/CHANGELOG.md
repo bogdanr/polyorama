@@ -19,6 +19,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Imaginea de pornire apare și pe modelele HY300 Pro care aveau încă sigla producătorului
 - en: On newer HY300 Pro models the lamp comes back on as it should, the projector no longer restarts after it, and the picture and mirror settings work
   ro: Pe modelele HY300 Pro mai noi lampa se aprinde la loc cum trebuie, proiectorul nu mai repornește după aceea, iar setările de imagine și de oglindire funcționează
+- en: Winter globe: the tree and the strings of lights stay lit when you come back to the scene after another one
+  ro: Globul de iarnă: bradul și ghirlandele rămân aprinse și când revii la scenă după alta
 
 ## 2026-12-23
 - en: Winter globe: with a subwoofer in the room the fireworks are felt, not only heard; the music stays as loud as it was, and the room's volume turns both

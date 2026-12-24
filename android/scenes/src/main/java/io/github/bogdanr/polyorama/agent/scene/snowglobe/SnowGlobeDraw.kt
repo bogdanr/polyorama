@@ -229,51 +229,14 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         starProg = Gl.program(VS_STAR, FS_STAR)
         stC = glGetUniformLocation(starProg, "u_c"); stT = glGetUniformLocation(starProg, "u_t")
         stA = glGetUniformLocation(starProg, "u_a"); stB = glGetUniformLocation(starProg, "u_b"); stMode = glGetUniformLocation(starProg, "u_mode")
-        IntArray(1).also { glGenVertexArrays(1, it, 0); starVao = it[0] }
         glintProg = Gl.program(VS_GLINT, FS_GLINT)
         gMap = glGetUniformLocation(glintProg, "u_map"); gKf = glGetUniformLocation(glintProg, "u_kf")
         glUseProgram(glintProg); glUniform1i(glGetUniformLocation(glintProg, "u_cache"), 0)
-        IntArray(1).also { glGenVertexArrays(1, it, 0); glintVao = it[0] }
-        IntArray(1).also { glGenBuffers(1, it, 0); glintVbo = it[0] }
-        glBindVertexArray(glintVao)
-        glBindBuffer(GL_ARRAY_BUFFER, glintVbo)
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
-        glBindVertexArray(0)
-        glintN = 0
         java.util.Arrays.fill(keepTexs, 0); java.util.Arrays.fill(keepFbos, 0); keepW = 0; keepH = 0; keepKey = ""
         bulbProg = Gl.program(VS_BULB, FS_BULB)
         bMap = glGetUniformLocation(bulbProg, "u_map"); bProg = glGetUniformLocation(bulbProg, "u_prog"); bTime = glGetUniformLocation(bulbProg, "u_btime")
         bView = glGetUniformLocation(bulbProg, "u_view"); bShow = glGetUniformLocation(bulbProg, "u_show"); bPass = glGetUniformLocation(bulbProg, "u_pass")
         glUseProgram(bulbProg); glUniform1i(glGetUniformLocation(bulbProg, "u_level"), 0)
-        IntArray(1).also { glGenVertexArrays(1, it, 0); bulbVao = it[0] }
-        IntArray(1).also { glGenBuffers(1, it, 0); bulbVbo = it[0] }
-        glBindVertexArray(bulbVao)
-        glBindBuffer(GL_ARRAY_BUFFER, bulbVbo)
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, false, 48, 0)
-        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, false, 48, 16)
-        glEnableVertexAttribArray(2); glVertexAttribPointer(2, 4, GL_FLOAT, false, 48, 32)
-        glBindVertexArray(0)
-        bulbN = 0
-        // The tint: sums of colour x weight and of weight, so half floats (a tree's bulbs overlap by the hundred).
-        tintTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-        glBindTexture(GL_TEXTURE_2D, tintTex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, TINT_W, TINT_H, 0, GL_RGBA, GL_HALF_FLOAT, null)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        tintFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, tintFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintTex, 0)
-        tintOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
-        if (!tintOk) SceneStats.err("snowglobe: no half-float target here, the bulbs' glow keeps its painted colour")
-        tintResTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-        glBindTexture(GL_TEXTURE_2D, tintResTex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, TINT_W, TINT_H, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, null)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        tintResFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, tintResFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintResTex, 0)
-        tintOk = tintOk && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
         tintResProg = Gl.program(VS_FULL, FS_TINT_RES)
         glUseProgram(tintResProg); glUniform1i(glGetUniformLocation(tintResProg, "u_tint"), 0)
         uSil = glGetUniformLocation(plateProg, "u_sil"); uSilP = glGetUniformLocation(plateProg, "u_silp")
@@ -284,24 +247,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         lMap = glGetUniformLocation(levelProg, "u_map"); lReg = glGetUniformLocation(levelProg, "u_reg"); lPx = glGetUniformLocation(levelProg, "u_px")
         glUseProgram(levelProg)
         glUniform1i(glGetUniformLocation(levelProg, "u_ids"), 0); glUniform1i(glGetUniformLocation(levelProg, "u_tab"), 1)
-        levelTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-        glBindTexture(GL_TEXTURE_2D, levelTex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LV_W, LV_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        levelFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, levelFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelTex, 0)
-        // The same for the kept plate's next picture (the lights as they will be).
-        levelKeyTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
-        glBindTexture(GL_TEXTURE_2D, levelKeyTex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LV_W, LV_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        levelKeyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, levelKeyFbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelKeyTex, 0)
-        Gl.bindTarget()
+        buffers()
         snowProg = Gl.program(VS_SNOW, FS_SNOW)
         for ((name, set) in listOf<Pair<String, (Int) -> Unit>>(
             "u_pic" to { sPic = it }, "u_lay" to { sLay = it }, "u_mov" to { sMov = it }, "u_off" to { sOff = it },
@@ -339,6 +285,70 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         // A new context: every texture name is gone.
         prevCol = null; prevLit = null; fullCol = null; fullLit = null; fullDep = null; fullIds = null; fullGlow = null
         prevKey = ""; fullKey = ""
+    }
+
+    /**
+     * What [stopped] gives back: the bulbs', glints' and shells' buffers, the tint and the level pictures. Made with the
+     * context, and again when the scene comes back in the same one: [created] runs once a context, [stopped] at every
+     * switch of scene, so from its second start on the globe had no bulbs (owner 2026-12-23: the tree black, and some
+     * strings of lights; every retry loaded them for a buffer that was not there).
+     */
+    private fun buffers() {
+        IntArray(1).also { glGenVertexArrays(1, it, 0); starVao = it[0] }
+        IntArray(1).also { glGenVertexArrays(1, it, 0); glintVao = it[0] }
+        IntArray(1).also { glGenBuffers(1, it, 0); glintVbo = it[0] }
+        glBindVertexArray(glintVao)
+        glBindBuffer(GL_ARRAY_BUFFER, glintVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+        glBindVertexArray(0)
+        glintN = 0
+        IntArray(1).also { glGenVertexArrays(1, it, 0); bulbVao = it[0] }
+        IntArray(1).also { glGenBuffers(1, it, 0); bulbVbo = it[0] }
+        glBindVertexArray(bulbVao)
+        glBindBuffer(GL_ARRAY_BUFFER, bulbVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, false, 48, 0)
+        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, false, 48, 16)
+        glEnableVertexAttribArray(2); glVertexAttribPointer(2, 4, GL_FLOAT, false, 48, 32)
+        glBindVertexArray(0)
+        bulbN = 0
+        // The tint: sums of colour x weight and of weight, so half floats (a tree's bulbs overlap by the hundred).
+        tintTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, tintTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, TINT_W, TINT_H, 0, GL_RGBA, GL_HALF_FLOAT, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        tintFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, tintFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintTex, 0)
+        tintOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        if (!tintOk) SceneStats.err("snowglobe: no half-float target here, the bulbs' glow keeps its painted colour")
+        tintResTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, tintResTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, TINT_W, TINT_H, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        tintResFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, tintResFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tintResTex, 0)
+        tintOk = tintOk && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        levelTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, levelTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LV_W, LV_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        levelFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, levelFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelTex, 0)
+        // The same for the kept plate's next picture (the lights as they will be).
+        levelKeyTex = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        glBindTexture(GL_TEXTURE_2D, levelKeyTex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LV_W, LV_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        levelKeyFbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+        glBindFramebuffer(GL_FRAMEBUFFER, levelKeyFbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, levelKeyTex, 0)
+        Gl.bindTarget()
     }
 
     override fun stopped() {
@@ -1315,6 +1325,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
 
     override fun draw(s: SceneSnap, tS: Double, w: Int, h: Int): Int {
         if (w <= 0 || h <= 0) return 0
+        if (bulbVbo == 0) buffers() // back after another scene, in the same context
         if (s.t0Ms != lastT0) { lastT0 = s.t0Ms; prevAt = -1.0; fullAt = -1.0 }
         val p = s.params
         val tz = TimeZone.getDefault()
