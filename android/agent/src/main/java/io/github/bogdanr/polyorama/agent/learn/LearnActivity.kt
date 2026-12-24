@@ -433,13 +433,27 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     }
 
     /** No child yet: the parent page adds them. */
+    /** No child yet: where to add one, from a phone. The lessons start by themselves once there is one. */
     private inner class Empty : Stage() {
         override val name = "empty"
+        private var checkedAt = 0L
+        private var ip: String? = null
+        private var done = false
         override fun draw(c: Canvas, now: Long) {
+            if (now - checkedAt > 1_000 && !done) {
+                checkedAt = now
+                ip = svc?.ipv4()
+                if (children().isNotEmpty()) { done = true; post { begin() } }
+            }
+            val w = Design.W - 2 * Design.SAFE
             kit.title.color = Design.TEXT
-            c.drawText(str(R.string.learn_empty), Design.W / 2, 300f, kit.title.also { kit.fit(it, str(R.string.learn_empty), Design.TITLE, Design.W - 2 * Design.SAFE) })
-            kit.title.textSize = Design.TITLE
-            if (now - stageAt > 12_000) act.finish()
+            kit.fitted(c, str(R.string.learn_empty), Design.W / 2, 230f, kit.title, Design.TITLE, w)
+            val at = ip
+            if (at != null) { kit.title.color = Design.wall(svc?.cluster?.prefs?.wall ?: 1); kit.fitted(c, "http://$at:${AgentService.PORT}", Design.W / 2, 350f, kit.title, Design.TITLE, w); kit.title.color = Design.TEXT }
+            kit.msg.color = Design.TEXT
+            var y = 450f
+            for (l in kit.wrap(kit.msg, str(if (at != null) R.string.learn_empty_how else R.string.learn_empty_offline), w)) { c.drawText(l, Design.W / 2, y, kit.msg); y += 48f }
+            if (now - stageAt > 600_000) act.finish()
         }
     }
 

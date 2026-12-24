@@ -14,17 +14,18 @@ enum class Release(val id: String) {
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
 
-/** What can be released one by one. Maths (L0) passed its acceptance and is released; the rest starts in preview. */
+/** What can be released one by one. Maths (L0) passed its acceptance and was released first. The others were tried on
+ * the owner's walls and are released too, so a new home has all its lessons (2026-12-24); a new pack starts in [Release.PREVIEW]. */
 enum class Pack(val id: String, val default: Release, val changeable: Boolean = true) {
     MATH("math", Release.RELEASED, changeable = false),
     /** The wall speaks (fono): instructions, "Uite cum", the end of a round. */
-    VOICE("voice", Release.PREVIEW),
+    VOICE("voice", Release.RELEASED),
     /** Reading for the young reader: Citesc and Silabe magnet. */
-    READ("read", Release.PREVIEW),
+    READ("read", Release.RELEASED),
     /** Word problems (Masa): metoda figurativă, mersul invers. */
-    PROBLEMS("problems", Release.PREVIEW),
-    /** Tastez (plan typing-v1): touch typing on a keyboard; its menu card appears once released. */
-    TYPING("typing", Release.PREVIEW),
+    PROBLEMS("problems", Release.RELEASED),
+    /** Tastez (plan typing-v1): touch typing on a keyboard; its menu card shows while released. */
+    TYPING("typing", Release.RELEASED),
     /** Tabla înmulțirii ([TableSkill], 2026-12-12): its own line on the parent page; released as it came out. */
     TABLE("table", Release.RELEASED);
 

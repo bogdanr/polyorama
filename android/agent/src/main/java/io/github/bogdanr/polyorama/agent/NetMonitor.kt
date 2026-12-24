@@ -92,9 +92,15 @@ class NetMonitor(private val svc: AgentService) {
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         private fun poke() { linkDirty = true; wake.offer(Unit) }
-        override fun onAvailable(network: Network) = poke()
-        override fun onLost(network: Network) { AgentLog.add("net: network lost"); poke() }
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = poke()
+        private var online = false
+        override fun onAvailable(network: Network) { poke(); io.github.bogdanr.polyorama.agent.scene.NetBack.back() }
+        override fun onLost(network: Network) { AgentLog.add("net: network lost"); online = false; poke() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            poke()
+            val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (now && !online) io.github.bogdanr.polyorama.agent.scene.NetBack.back()
+            online = now
+        }
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = poke()
     }
 

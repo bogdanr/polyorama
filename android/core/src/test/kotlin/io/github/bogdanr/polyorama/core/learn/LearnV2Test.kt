@@ -19,8 +19,9 @@ class LearnV2Test {
 
     // --- Release gate: children see released packs only ---
 
-    @Test fun newPacksStartInPreviewAndOnlyThePreviewProfileSeesThem() {
-        val r = Releases.decode(null)
+    @Test fun aNewHomeHasEveryPackAndOnlyTheTestProfileSeesOneInPreview() {
+        for (p in Pack.entries) assertEquals(Release.RELEASED, Releases.decode(null).state(p), p.id)
+        val r = Releases.decode("voice=preview&read=preview&problems=preview")
         assertEquals(Release.RELEASED, r.state(Pack.MATH))
         for (p in listOf(Pack.VOICE, Pack.READ, Pack.PROBLEMS)) {
             assertEquals(Release.PREVIEW, r.state(p))
@@ -32,14 +33,14 @@ class LearnV2Test {
     }
 
     @Test fun releasesRoundTripAndMathsCannotBeTakenBack() {
-        val r = Releases().with(Pack.READ, Release.RELEASED).with(Pack.MATH, Release.PREVIEW)
+        val r = Releases.decode("voice=preview").with(Pack.READ, Release.RELEASED).with(Pack.MATH, Release.PREVIEW)
         val back = Releases.decode(r.encode())
         assertEquals(Release.RELEASED, back.state(Pack.READ))
         assertEquals(Release.PREVIEW, back.state(Pack.VOICE))
         assertEquals(Release.RELEASED, back.state(Pack.MATH))
         assertTrue(back.sees(kid, Pack.READ))
         // Junk in the doc never breaks the wall.
-        assertEquals(Release.PREVIEW, Releases.decode("read=maybe&&x=released&voice").state(Pack.READ))
+        assertEquals(Release.RELEASED, Releases.decode("read=maybe&&x=released&voice").state(Pack.READ))
     }
 
     @Test fun thePreviewFlagSurvivesTheProfileCodec() {

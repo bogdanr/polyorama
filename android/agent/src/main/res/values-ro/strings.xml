@@ -2852,7 +2852,9 @@
     <string name="learn_new_star">Ai aprins o stea nouă!</string>
     <string name="learn_done_today">Gata pe azi!</string>
     <string name="learn_see_you">Ne vedem mâine.</string>
-    <string name="learn_empty">Adaugă copiii din pagina web, la Învățăm.</string>
+    <string name="learn_empty">Adaugă un copil de pe telefon</string>
+    <string name="learn_empty_how">Deschide adresa asta pe același Wi-Fi și alege Învățăm. Scrie prenumele și clasa, iar lecțiile pornesc singure aici.</string>
+    <string name="learn_empty_offline">Conectează întâi proiectorul la Wi-Fi, din Setări.</string>
     <!-- Învățăm v2 (plan learn-v2): instrucțiuni spuse, citit, probleme -->
     <string name="learn_say_remote">Alege cu săgețile și apasă OK.</string>
     <string name="learn_hint_read">Citește cuvântul și găsește-i poza!</string>
@@ -2896,7 +2898,7 @@
     <string name="ln_test_badge">Profil de test</string>
     <string name="ln_try_hint">Atinge o lecție ca s-o încerci acum pe perete.</string>
     <string name="ln_packs">Ce primesc copiii</string>
-    <string name="ln_packs_hint">Ce e nou rămâne în test până îl încerci pe perete cu profilul de test. Apoi îl lansezi pentru copii.</string>
+    <string name="ln_packs_hint">Copiii văd tot ce e lansat. Ce pui înapoi în test se vede doar la profilul de test.</string>
     <string name="ln_pack_voice">Peretele vorbește</string>
     <string name="ln_pack_voice_hint">Instrucțiunile, „uite cum”, sfârșitul unei runde, citite cu voce de fono. Niciodată numele unui copil.</string>
     <string name="ln_pack_read">Citit</string>

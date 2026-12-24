@@ -54,10 +54,11 @@ class SnowGlobeStore(ctx: Context) {
             } catch (e: Exception) { SceneHost.current.log("snowglobe: cached catalog unreadable: ${e.message}") }
             rescan()
             while (true) {
+                val at = SystemClock.elapsedRealtime()
                 val ok = refresh()
-                // The agent starts before its Wi-Fi: until the list is here it is asked again every minute (a new
+                // The agent starts before its Wi-Fi: until the list is here it is asked again ([NetBack]; a new
                 // projector showed stars without the globe for three hours, owner 2026-12-24).
-                try { Thread.sleep(if (ok) REFRESH_MS else RETRY_MS) } catch (e: InterruptedException) { return@Thread }
+                try { if (ok) Thread.sleep(REFRESH_MS) else io.github.bogdanr.polyorama.agent.scene.NetBack.await(at) } catch (e: InterruptedException) { return@Thread }
             }
         }, "snowglobe-catalog").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
@@ -111,7 +112,7 @@ class SnowGlobeStore(ctx: Context) {
     fun want(ids: List<String>) {
         if (catalog.packs.isEmpty()) {
             val now = SystemClock.elapsedRealtime()
-            if (now - catalogTryMs > RETRY_MS) {
+            if (io.github.bogdanr.polyorama.agent.scene.NetBack.due(catalogTryMs, now)) {
                 catalogTryMs = now
                 Thread({ refresh() }, "snowglobe-catalog-retry").apply { isDaemon = true }.start()
             }
@@ -126,7 +127,7 @@ class SnowGlobeStore(ctx: Context) {
     private fun nextWanted(): String? {
         val now = SystemClock.elapsedRealtime()
         return wanted.firstOrNull { id ->
-            catalog.pack(id) != null && id !in installed && (failedAt[id]?.let { now - it >= RETRY_MS } ?: true)
+            catalog.pack(id) != null && id !in installed && io.github.bogdanr.polyorama.agent.scene.NetBack.due(failedAt[id] ?: 0L, now)
         }
     }
 
@@ -256,7 +257,6 @@ class SnowGlobeStore(ctx: Context) {
         /** The Polyorama bucket's custom domain; the Snow Globe keeps to its own prefix there. */
         const val CATALOG_URL = "https://polyorama.vpn.cafe/snowglobe/catalog2.json"
         const val REFRESH_MS = 3 * 3600_000L
-        const val RETRY_MS = 60_000L
     }
 }
 

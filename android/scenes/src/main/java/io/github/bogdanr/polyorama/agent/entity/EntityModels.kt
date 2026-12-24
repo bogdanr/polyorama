@@ -40,10 +40,11 @@ object EntityModels {
         Thread({
             runCatching { File(dir, "catalog.json").takeIf { it.isFile }?.let { models = parse(it.readText()) } }
             while (true) {
+                val at = SystemClock.elapsedRealtime()
                 refresh()
                 wanted()?.let { fetch(it) }
                 for (m in models) fetch(m.id)
-                try { Thread.sleep(if (catalogError == null) REFRESH_MS else 60_000L) } catch (e: InterruptedException) { return@Thread }
+                try { if (catalogError == null) Thread.sleep(REFRESH_MS) else io.github.bogdanr.polyorama.agent.scene.NetBack.await(at) } catch (e: InterruptedException) { return@Thread }
             }
         }, "entity-models").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
@@ -63,12 +64,12 @@ object EntityModels {
         Thread({ fetch(id) }, "entity-model-get").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
 
-    /** Fetches pack [id] now (this thread) when it is missing or stale; one try a minute at most, one pack at a time. */
+    /** Fetches pack [id] now (this thread) when it is missing or stale; a failed one again when [io.github.bogdanr.polyorama.agent.scene.NetBack] says so, one pack at a time. */
     private fun fetch(id: String) {
         if (!::dir.isInitialized || installed(id)) return
         synchronized(this) {
             val now = SystemClock.elapsedRealtime()
-            if (fetching != null || failedAt[id]?.let { now - it < RETRY_MS } == true) return
+            if (fetching != null || !io.github.bogdanr.polyorama.agent.scene.NetBack.due(failedAt[id] ?: 0L, now)) return
             failedAt[id] = now
         }
         if (models.isEmpty()) refresh()
@@ -150,7 +151,6 @@ object EntityModels {
     /** The Polyorama bucket's custom domain; the entity keeps to its own prefix there. */
     const val CATALOG_URL = "https://polyorama.vpn.cafe/entity/catalog.json"
     private const val REFRESH_MS = 6 * 3600_000L
-    private const val RETRY_MS = 60_000L
 }
 
 /** The few JSON answers of [EntityModels.handle] (shared module: no agent `Json` here). */

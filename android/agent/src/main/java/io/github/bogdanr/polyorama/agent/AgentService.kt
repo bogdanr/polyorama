@@ -214,15 +214,13 @@ class AgentService : Service() {
     val roomReceiver by lazy { io.github.bogdanr.polyorama.agent.audio.RoomReceiver(this) }
     /**
      * What a projector alone in its home can't do is not in its menu (owner 2026-12-10: hidden, not greyed): camera and
-     * headband items without one, Learn before the first child. With more projectors every wall needs the same menu, and
+     * headband items without one. Learn stays: its first screen says how to add a child. With more projectors every wall needs the same menu, and
      * the camera may be on another one: there they stay, dimmed.
      */
     private fun missingHere(): Set<String> {
         if (runCatching { store.others().isEmpty() }.getOrDefault(false).not()) return emptySet()
         val band = runCatching { bluetooth.headbands().isNotEmpty() || muse.demo }.getOrDefault(false)
-        val child = runCatching { store.doc.live(io.github.bogdanr.polyorama.core.learn.Child.KEY).any() }.getOrDefault(true)
-        return io.github.bogdanr.polyorama.core.catalog.Catalog.off(cluster.kinectSource(), band) +
-            (if (child) emptySet() else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.LEARN))
+        return io.github.bogdanr.polyorama.core.catalog.Catalog.off(cluster.kinectSource(), band)
     }
 
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */

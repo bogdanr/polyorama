@@ -55,10 +55,11 @@ class FloraStore(ctx: Context) {
             } catch (e: Exception) { SceneHost.current.log("flora: cached catalog unreadable: ${e.message}") }
             rescan()
             while (true) {
+                val at = SystemClock.elapsedRealtime()
                 val ok = refresh()
                 // The bare minimum, ahead of the first visit: what the default entry shows.
                 ensure(FloraMix.packs(0))
-                try { Thread.sleep(if (ok) REFRESH_MS else 60_000L) } catch (e: InterruptedException) { return@Thread }
+                try { if (ok) Thread.sleep(REFRESH_MS) else io.github.bogdanr.polyorama.agent.scene.NetBack.await(at) } catch (e: InterruptedException) { return@Thread }
             }
         }, "flora-catalog").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
@@ -106,20 +107,20 @@ class FloraStore(ctx: Context) {
     fun missing(ids: Set<String>): List<String> = ids.filter { catalog.pack(it) != null && it !in installed }
 
     /**
-     * Queues the missing packs of [ids] unless they are on their way or failed less than a minute
-     * ago. Without a catalog yet, asks for one (the first start may have been offline).
+     * Queues the missing packs of [ids] unless they are on their way or failed a moment ago
+     * ([NetBack]). Without a catalog yet, asks for one (the first start may have been offline).
      */
     fun ensure(ids: Set<String>) {
         if (catalog.packs.isEmpty()) {
             val now = SystemClock.elapsedRealtime()
-            if (catalogError != null && now - catalogTryMs > RETRY_MS) {
+            if (catalogError != null && io.github.bogdanr.polyorama.agent.scene.NetBack.due(catalogTryMs, now)) {
                 catalogTryMs = now
                 Thread({ if (refresh()) ensure(ids) }, "flora-catalog-retry").apply { isDaemon = true }.start()
             }
             return
         }
         val now = SystemClock.elapsedRealtime()
-        val add = missing(ids).filter { id -> failedAt[id]?.let { now - it >= RETRY_MS } ?: true }
+        val add = missing(ids).filter { id -> io.github.bogdanr.polyorama.agent.scene.NetBack.due(failedAt[id] ?: 0L, now) }
         if (add.isEmpty()) return
         synchronized(this) {
             queue += add.filter { it != current }
@@ -248,7 +249,6 @@ class FloraStore(ctx: Context) {
         /** The Polyorama bucket's custom domain; the Jungle keeps to its own prefix there. */
         const val CATALOG_URL = "https://polyorama.vpn.cafe/flora/catalog.json"
         const val REFRESH_MS = 6 * 3600_000L
-        const val RETRY_MS = 60_000L
     }
 }
 

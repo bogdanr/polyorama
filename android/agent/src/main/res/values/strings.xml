@@ -2866,7 +2866,9 @@
     <string name="learn_new_star">You lit a new star!</string>
     <string name="learn_done_today">Done for today!</string>
     <string name="learn_see_you">See you tomorrow.</string>
-    <string name="learn_empty">Add the children on the web page, under Learn.</string>
+    <string name="learn_empty">Add a child from your phone</string>
+    <string name="learn_empty_how">Open this address on the same Wi-Fi and pick Learn. Write a first name and the grade, and the lessons start here by themselves.</string>
+    <string name="learn_empty_offline">Connect the projector to Wi-Fi first, in Settings.</string>
     <!-- Învățăm v2 (plan learn-v2): spoken instructions, reading, word problems -->
     <string name="learn_say_remote">Choose with the arrows and press OK.</string>
     <string name="learn_hint_read">Read the word and find its picture!</string>
@@ -2910,7 +2912,7 @@
     <string name="ln_test_badge">Test profile</string>
     <string name="ln_try_hint">Tap a lesson to try it on the wall now.</string>
     <string name="ln_packs">What the children get</string>
-    <string name="ln_packs_hint">Something new stays in test until you have tried it on the wall with the test profile. Then release it to the children.</string>
+    <string name="ln_packs_hint">The children see everything that is released. What you put back in test shows only for the test profile.</string>
     <string name="ln_pack_voice">The wall speaks</string>
     <string name="ln_pack_voice_hint">Instructions, \"here\'s how\", the end of a round, read aloud by fono. Never a child\'s name.</string>
     <string name="ln_pack_read">Reading</string>
