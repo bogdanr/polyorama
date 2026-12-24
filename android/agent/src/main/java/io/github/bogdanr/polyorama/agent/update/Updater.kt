@@ -69,15 +69,15 @@ class Updater(private val svc: AgentService) {
 
     /**
      * The probe watches over the agent, but Android starts nothing in a stopped app, not at a boot and not after its own
-     * update (both gift projectors, after their data was cleared, 2026-12-24): an explicit word to it does.
+     * update (both gift projectors, after their data was cleared, 2026-12-24), and p10's firmware does not tell it of a boot at
+     * all. So every start of the agent says it a word; a probe that runs already does nothing with it.
      */
     private fun wakeProbe() {
         try {
             val p = APPS.first { it.first == "probe" }.second
             val stopped = pm.getApplicationInfo(p, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
-            if (!stopped) return
             svc.sendBroadcast(android.content.Intent().setClassName(p, "$p.BootReceiver").addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
-            AgentLog.add("probe: was stopped, started")
+            if (stopped) AgentLog.add("probe: was stopped, started")
         } catch (_: PackageManager.NameNotFoundException) {
         } catch (e: Exception) { AgentLog.add("probe: not started: ${e.message}") }
     }
