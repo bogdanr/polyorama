@@ -276,7 +276,9 @@ class UnitSettings(private val svc: AgentService) {
             // The line only under Cameras: a Projectors row that needs the camera (After a move) just isn't there.
             "note" to (if (c.id == SettingsRegistry.Category.CAMERAS) missingNote(c.missing, mine) else null),
             // The Adult section doesn't exist while 18+ is locked (adult lock plan v3).
-            "sections" to c.sections.filter { s -> adultOpen() || s.rows.none { (it as? SettingDef)?.group == SettingsRegistry.ADULT_GROUP } }.map { s ->
+            "sections" to c.sections.filter { s -> adultOpen() || s.rows.none { (it as? SettingDef)?.group == SettingsRegistry.ADULT_GROUP } }
+                // The entity's look only where the entity is offered (no fono, no entity).
+                .filter { s -> s.id != SettingsRegistry.Section.ENTITY || svc.homeFacts.entity }.map { s ->
                 Json.obj(
                     "id" to s.id,
                     "label" to SettingsRegistry.Section.label[s.id],

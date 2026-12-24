@@ -1112,7 +1112,7 @@
     <string name="item_cemetery_hint">Morminte în lumina lunii, ceață, fantome și morți neliniștiți</string>
     <string name="item_sun_hint">Soarele adevărat, care se rotește și erupe</string>
     <string name="item_moon_hint">Luna în fazele ei, printre stele</string>
-    <string name="item_gallery_hint">Fotografii înrămate cu oamenii tăi, din Immich</string>
+    <string name="item_gallery_hint">Expoziții de artă pe pereții tăi</string>
     <string name="item_constellation_hint">Povestea unei vie\u021bi pe un singur c\u00e2ntec, pe to\u021bi pere\u021bii (porne\u0219te-o de pe telefon)</string>
     <string name="item_varmints_hint">G\u00e2z\u0103nii de ora\u0219 fotorealiste, c\u00e2te una pe r\u00e2nd</string>
     <string name="item_music">Vizualizări muzicale</string>
@@ -1606,6 +1606,7 @@
     <string name="opt_by_date">După dată</string>
     <string name="opt_christmas">Crăciun</string>
     <string name="opt_new_year">Anul Nou</string>
+    <string name="opt_winter">Iarnă</string>
     <string name="opt_snow_light">Ușoară</string>
     <string name="opt_blizzard">Viscol</string>
     <string name="opt_ambience">Doar ambianță</string>

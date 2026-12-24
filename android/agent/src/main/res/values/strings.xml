@@ -1124,7 +1124,7 @@
     <string name="item_cemetery_hint">Moonlit graves, fog, ghosts and the restless dead</string>
     <string name="item_sun_hint">The real Sun, turning and erupting</string>
     <string name="item_moon_hint">The Moon in its phases, among the stars</string>
-    <string name="item_gallery_hint">Framed photos of your people, from Immich</string>
+    <string name="item_gallery_hint">Art exhibitions on your walls</string>
     <string name="item_constellation_hint">A life story to one song, on every wall (start it from the phone)</string>
     <string name="item_varmints_hint">Photorealistic city creatures, one at a time</string>
     <!-- Music visuals (plan kinect-instruments-v5 M1.1) -->
@@ -1621,6 +1621,7 @@
     <string name="opt_by_date">By the date</string>
     <string name="opt_christmas">Christmas</string>
     <string name="opt_new_year">New Year</string>
+    <string name="opt_winter">Winter</string>
     <string name="opt_snow_light">Light</string>
     <string name="opt_blizzard">Blizzard</string>
     <string name="opt_ambience">Ambience only</string>

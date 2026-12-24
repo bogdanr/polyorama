@@ -128,6 +128,7 @@ object Carols {
         SnowGlobe.Occasion.CHRISTMAS -> listOf(O_CE_VESTE, TREI_PASTORI, SILENT_NIGHT, STEAUA_SUS_RASARE, BUNA_DIMINEATA, ASTAZI_S_A_NASCUT,
             DECK_THE_HALLS, SUS_LA_POARTA_RAIULUI, DOMN_DOMN, JINGLE_BELLS, WE_WISH_YOU)
         SnowGlobe.Occasion.NEW_YEAR -> listOf(SORCOVA, AULD_LANG_SYNE, DOMN_DOMN, O_CE_VESTE, WE_WISH_YOU, STEAUA_SUS_RASARE, JINGLE_BELLS)
+        SnowGlobe.Occasion.WINTER -> emptyList()
     }
 
     /** Seconds of quiet between two carols. */
@@ -139,6 +140,7 @@ object Carols {
      */
     fun at(seed: Long, o: SnowGlobe.Occasion, tS: Double): Pair<Song, Double>? {
         val list = playlist(o)
+        if (list.isEmpty()) return null
         val cycle = list.sumOf { it.seconds + GAP_S }
         val first = (Rnd.hash(seed, 6100, o.ordinal.toLong()) ushr 1) % list.size
         var t = tS - floor(tS / cycle) * cycle - GAP_S / 2

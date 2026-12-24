@@ -33,7 +33,11 @@ class SnowGlobeTest {
         assertEquals(Occasion.CHRISTMAS, SnowGlobe.occasion("auto", at(2026, Calendar.DECEMBER, 27, 23, 59), ro))
         assertEquals(Occasion.NEW_YEAR, SnowGlobe.occasion("auto", at(2026, Calendar.DECEMBER, 28, 0, 0), ro))
         assertEquals(Occasion.NEW_YEAR, SnowGlobe.occasion("auto", at(2027, Calendar.JANUARY, 7, 22), ro))
-        assertEquals(Occasion.CHRISTMAS, SnowGlobe.occasion("auto", at(2027, Calendar.JANUARY, 8, 1), ro))
+        assertEquals(Occasion.WINTER, SnowGlobe.occasion("auto", at(2027, Calendar.JANUARY, 8, 1), ro))
+        assertEquals(Occasion.WINTER, SnowGlobe.occasion("auto", at(2027, Calendar.FEBRUARY, 28), ro))
+        // Plain winter: no Santa (a call brings a shooting star), no carols.
+        assertEquals(listOf(SnowGlobe.Moment.SHOOTING_STAR), SnowGlobe.rotation(Occasion.WINTER))
+        assertEquals(null, Carols.at(42L, Occasion.WINTER, 100.0))
         // Forced either way.
         assertEquals(Occasion.NEW_YEAR, SnowGlobe.occasion("new_year", at(2026, Calendar.DECEMBER, 7), ro))
         assertEquals(Occasion.CHRISTMAS, SnowGlobe.occasion("christmas", at(2026, Calendar.DECEMBER, 31), ro))

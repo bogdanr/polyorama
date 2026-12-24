@@ -1344,7 +1344,7 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         if (store != null && plate != null && map != null && !overheadSurface) {
             // What this wall wants, most first: its preview, its full plate, the figures (the next moment's first),
             // then every other side's previews.
-            val others = cat.plates.filter { it.occasion == occ.key && it.id != plate.id }.map { it.preview }
+            val others = cat.plates.filter { it.occasion == plate.occasion && it.id != plate.id }.map { it.preview }
             store.want(listOf(plate.preview, plate.full) + cat.sprites.map { it.pack }.distinct() + others)
             load(store, plate, map, w, cat.id)
         }
@@ -1373,7 +1373,8 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         // Reveal clock: restarts for a new plate (another side, a new publish) and if time went back (the lab).
         val rk = "${plate?.id}|${cat.id}"
         if (rk != revealKey || (prevAt >= 0 && tS < prevAt)) { revealKey = rk; prevAt = -1.0; fullAt = -1.0 }
-        val havePrev = prevCol != null && prevKey == "${plate?.id}|${cat.id}"
+        // The preview's lights are one painting, the lit Christmas tree in it: plain winter waits for the full plate.
+        val havePrev = occ != SnowGlobe.Occasion.WINTER && prevCol != null && prevKey == "${plate?.id}|${cat.id}"
         val haveFull = fullCol != null && fullKey.startsWith("${plate?.id}|${cat.id}|")
         if (havePrev && prevAt < 0) prevAt = tS
         if (haveFull && fullAt < 0) fullAt = if (prevAt < 0) { prevAt = tS - 0.001; tS } else max(tS, prevAt + MIST_S)
@@ -1421,7 +1422,8 @@ class SnowGlobeDraw(private val ctx: Context) : SceneDraw {
         if (levels && map != null && !bench.off(bench.LEVEL)) levelPass(map, levelFbo)
         // The bulbs' own show: with the full plate, from behind the flurry that brings it.
         val swapK = if (!havePrev) 2f else (swap * 1.4 - 0.2).coerceIn(-0.5, 1.6).toFloat()
-        val bulbsOn = map != null && haveFull && bulbN > 0 && fullGlow != null
+        // Plain winter: the strings of lights are down.
+        val bulbsOn = map != null && haveFull && bulbN > 0 && fullGlow != null && occ != SnowGlobe.Occasion.WINTER
         if (bulbsOn && tintOk) {
             bulbs(s.seed, tS, occ, map!!, w, h, fade.toFloat(), swapK, glob, levels, tint = true)
             glBindFramebuffer(GL_FRAMEBUFFER, tintResFbo)

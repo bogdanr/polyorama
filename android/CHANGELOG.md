@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: The menu shows only what your home can use: no Kinect or headband items if you never had one, no family photos or Constellation without a photo server, no entity without fono. What you own but isn't plugged in stays, dimmed
+  ro: Meniul arată doar ce se poate folosi la tine acasă: fără jocuri de Kinect sau de bentiță dacă nu ai avut niciodată una, fără pozele familiei sau Constelația fără server de poze, fără entitate fără fono. Ce ai, dar nu e conectat, rămâne, estompat
+- en: Ghosts and Cemetery come for Halloween, October 15 to November 5. The winter globe stays from December to the end of February, without Santa and the strings of lights after January 7
+  ro: Fantomele și Cimitirul vin de Halloween, 15 octombrie - 5 noiembrie. Globul de iarnă stă din decembrie până la sfârșitul lui februarie, după 7 ianuarie fără Moș Crăciun și fără ghirlande
 - en: Learn: a new projector has all the lessons from the start, and Learn shows how to add a child from the phone
   ro: Învățăm: un proiector nou are toate lecțiile de la început, iar Învățăm arată cum adaugi un copil de pe telefon
 - en: Web page, Library, Art: the light paintings come first and show right on their card, each with its picture, date and ✕. A painting deleted by mistake can be brought back for 7 days

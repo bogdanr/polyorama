@@ -37,6 +37,8 @@ data class Face(
     val floor: Need = Need.NONE,
     /** Muse plan v1: needs a paired EEG headband (Muse Live). */
     val headband: Need = Need.NONE,
+    /** Offered only in this part of the year; null = always. */
+    val season: Season? = null,
 ) {
     init { require(mood.isMood) { "a face sits on a mood, not on Apps" } }
 }
@@ -99,10 +101,10 @@ object Catalog {
         Face(SAMPLER, "instrument", Mood.CREATE),
         Face(TRAVELLERS, "travellers", Mood.CALM),
         // Snow Globe (plan snow-globe v1): the winter holidays village; the Kinect's wall plays with it.
-        Face(SNOWGLOBE, "winter", Mood.CALM, kinect = Need.BETTER),
+        Face(SNOWGLOBE, "winter", Mood.CALM, kinect = Need.BETTER, season = Season.WINTER),
         // Halloween H2: the ghosts notice people when a Kinect sees them ("curious").
-        Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER),
-        Face("cemetery", "halloween", Mood.CALM),
+        Face("ghosts", "halloween", Mood.CALM, kinect = Need.BETTER, season = Season.HALLOWEEN),
+        Face("cemetery", "halloween", Mood.CALM, season = Season.HALLOWEEN),
         // Photo gallery (plan photo-gallery v3): framed Immich photos on every wall.
         Face("gallery", "photos", Mood.CALM),
         // Jungle (plan flora-jungle-night v1): plants on black; the Kinect's wall rustles them.
@@ -197,6 +199,10 @@ object Catalog {
         (if (kinect) emptySet() else faces.filter { it.kinect == Need.REQUIRED && it.mood != Mood.ADULT }.map { it.id }.toSet()) +
             (if (headband) emptySet() else faces.filter { it.headband == Need.REQUIRED }.map { it.id })
 
+    /** Faces whose part of the year this is not. */
+    fun outOfSeason(epochMs: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Set<String> =
+        faces.filter { it.season?.has(epochMs, tz) == false }.map { it.id }.toSet()
+
     /** Parts of the day for the power-on choice (menu plan v6): night 22-6, morning 6-12, day 12-18, evening 18-22. */
     fun partOfDay(hour: Int): Int = when (Math.floorMod(hour, 24)) {
         in 6..11 -> 1
@@ -211,18 +217,19 @@ object Catalog {
      * - A Create, Play or Party item never starts by itself: its world's Calm face comes back
      *   instead (same part of the day), so no game starts in an empty room.
      * - Otherwise a Calm item for the time of day: the darkest at night, Travellers by day.
-     * Items this setup can't run (no floor, no camera) are never chosen.
+     * Items this setup can't run (no floor, no camera) are never chosen, nor those not in the menu now ([hide]:
+     * out of season).
      */
-    fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean): String {
+    fun bootItem(last: String?, lastHour: Int, nowHour: Int, floor: Boolean, kinect: Boolean, hide: Set<String> = emptySet()): String {
         // Never an 18+ face (adult plan v2, lock plan v3: they never resume at boot).
-        fun ok(f: Face) = !r18(f) && (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
+        fun ok(f: Face) = !r18(f) && f.id !in hide && (floor || f.floor != Need.REQUIRED) && (kinect || f.kinect != Need.REQUIRED)
         val f = last?.let { face(it) }?.takeIf { ok(it) }
         if (f != null && partOfDay(lastHour) == partOfDay(nowHour)) {
             if (f.mood == Mood.CALM || f.mood == Mood.DISCOVER) return f.id
             faces.firstOrNull { it.world == f.world && it.mood == Mood.CALM && ok(it) }?.let { return it.id }
         }
         val calm = builtIn.filter { it.mood == Mood.CALM && ok(it) }
-        // Night: the darkest calm scene we have (the moonlit cemetery); by day, Travellers.
+        // Night: the darkest calm scene we have (the moonlit cemetery, around Halloween); else Travellers.
         val night = calm.firstOrNull { it.id == "cemetery" }
         return if (partOfDay(nowHour) == 0 && night != null) night.id else TRAVELLERS
     }

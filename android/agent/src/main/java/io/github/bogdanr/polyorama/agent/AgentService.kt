@@ -212,16 +212,8 @@ class AgentService : Service() {
     val roomAudio by lazy { io.github.bogdanr.polyorama.agent.audio.RoomAudio(this) }
     /** Films and other apps through the room's speakers (room sound v2, RS5). */
     val roomReceiver by lazy { io.github.bogdanr.polyorama.agent.audio.RoomReceiver(this) }
-    /**
-     * What a projector alone in its home can't do is not in its menu (owner 2026-12-10: hidden, not greyed): camera and
-     * headband items without one. Learn stays: its first screen says how to add a child. With more projectors every wall needs the same menu, and
-     * the camera may be on another one: there they stay, dimmed.
-     */
-    private fun missingHere(): Set<String> {
-        if (runCatching { store.others().isEmpty() }.getOrDefault(false).not()) return emptySet()
-        val band = runCatching { bluetooth.headbands().isNotEmpty() || muse.demo }.getOrDefault(false)
-        return io.github.bogdanr.polyorama.core.catalog.Catalog.off(cluster.kinectSource(), band)
-    }
+    /** What this home can use now: the rest is not in its menu. */
+    val homeFacts by lazy { HomeFacts(this) }
 
     /** Bluetooth speakers, pads, MIDI keyboards, headbands (Bluetooth devices plan v1). */
     val bluetooth by lazy { io.github.bogdanr.polyorama.agent.bluetooth.Bt(this) }
@@ -449,6 +441,7 @@ class AgentService : Service() {
         bootMark("adult = adult.AdultHub(this)")
         immich = io.github.bogdanr.polyorama.agent.photos.ImmichService(this)
         bootMark("immich = photos.ImmichService(this)")
+        homeFacts.photos()
         // The entity looks for fono on the LAN a little after start (off the boot path).
         kotlin.concurrent.thread(name = "entity-init", isDaemon = true) { Thread.sleep(15_000); runCatching { entity } }
         memberView = MemberView(this)
@@ -469,6 +462,7 @@ class AgentService : Service() {
                 // Our number may have been changed elsewhere (adopted, swapped, a clash fixed).
                 if (es.any { it.key == io.github.bogdanr.polyorama.core.cluster.Keys.member(store.unitId) }) store.followOwnNumber(show = true)
             }
+            if (es.any { it.key == io.github.bogdanr.polyorama.core.cluster.Keys.set(io.github.bogdanr.polyorama.agent.photos.ImmichService.SETTING) }) homeFacts.photos()
             if (store.identity.clusterId != clusterId) { clusterId = store.identity.clusterId; readvertise() }
         }
         bootMark("store.onChange { es ->")
@@ -519,8 +513,9 @@ class AgentService : Service() {
         cluster.hidden = {
             val rel = runCatching { io.github.bogdanr.polyorama.core.learn.Releases.decode(store.doc.get(io.github.bogdanr.polyorama.core.learn.Releases.KEY)) }.getOrNull()
             (if (rel?.state(io.github.bogdanr.polyorama.core.learn.Pack.TYPING) == io.github.bogdanr.polyorama.core.learn.Release.RELEASED) emptySet()
-            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)) + missingHere()
+            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)) + homeFacts.hidden()
         }
+        homeFacts.start()
         room.onChange(roomToRemote)
         bootMark("room.onChange(roomToRemote)")
         roomToRemote()

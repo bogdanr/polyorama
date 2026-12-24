@@ -13,6 +13,17 @@ object Gallery {
     /** The `collection` option for the whole library (random per wall, plan v1 D4). */
     const val ALL = "all"
 
+    /**
+     * The home has a photo server (Immich); set by the agent. Without one the photo collections are not offered,
+     * and one picked earlier shows the built-in art (owner 2026-12-24: most homes will never have Immich).
+     */
+    @Volatile var hasPhotos = true
+
+    /** The collection to show for [slot]: itself, or the first art collection when it needs the photo server and there is none. */
+    fun shown(slot: String): String =
+        if (hasPhotos || io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(slot)) slot
+        else io.github.bogdanr.polyorama.core.gallery.ArtShelf.SLOTS.first()
+
     /** How often each wall changes a frame, on average (what a viewer of one wall sees). */
     fun intervalMs(pace: String): Long = when (pace) { "rare" -> 60_000L; "often" -> 12_000L; else -> 25_000L }
 

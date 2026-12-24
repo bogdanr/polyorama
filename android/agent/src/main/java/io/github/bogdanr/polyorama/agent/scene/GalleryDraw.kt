@@ -131,7 +131,7 @@ class GalleryDraw(private val ctx: Context) : SceneDraw {
         val svc = AgentService.instance ?: return 0
         if (orphans.isNotEmpty()) { deleteAll(orphans); orphans.clear() }
         val p = s.params
-        val slot = def.option(p, "collection")
+        val slot = Gallery.shown(def.option(p, "collection"))
         if (io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(slot)) {
             if (runKey.isNotEmpty()) stopPhotos()
             artActive = true

@@ -250,6 +250,7 @@ object Scenes {
     private fun galleryskip(def: SceneDef, key: String, option: String): Boolean =
         def.id == GALLERY.id && key == "collection" && (
             (io.github.bogdanr.polyorama.core.gallery.ArtShelf.isSlot(option) && option !in io.github.bogdanr.polyorama.core.gallery.ArtShelf.filled) ||
+                io.github.bogdanr.polyorama.core.photos.Gallery.shown(option) != option ||
                 io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(option))
 
     /**
@@ -269,8 +270,9 @@ object Scenes {
 
     /** [params] with a hidden gallery collection replaced by the first one that may show (for automatic starts). */
     fun visibleParams(def: SceneDef, params: List<Int>): List<Int> {
-        val slot = gallerySlot(def, params) ?: return params
-        if (!io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(slot)) return params
+        if (def.id != GALLERY.id) return params
+        val slot = def.option(params, "collection")
+        if (io.github.bogdanr.polyorama.core.photos.Gallery.shown(slot) == slot && !io.github.bogdanr.polyorama.core.adult.AdultLabels.galleryHidden(slot)) return params
         val i = def.index("collection")
         val s = def.settings[i]
         val ok = s.order.firstOrNull { !skipOption(def, s.key, s.options[it]) } ?: 0

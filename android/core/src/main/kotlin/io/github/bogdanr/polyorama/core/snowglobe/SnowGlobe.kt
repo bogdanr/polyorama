@@ -17,7 +17,7 @@ import kotlin.math.sin
  * without messages.
  *
  *  - **Occasion:** Christmas (Advent and the holidays) or New Year (Dec 28 - Jan 7, St John's day ends
- *    the Romanian winter holidays); `auto` follows the date.
+ *    the Romanian winter holidays); from Jan 8 plain winter: no Santa, carols or strings of lights. `auto` follows the date.
  *  - **Moments:** the timed spectacles, one per slot of [slotS] (Events: never two at once, never in a
  *    burst): the lighting ceremony, Santa's sleigh, carolers with the Star, a shooting star, fireworks.
  *  - **Advent:** from Dec 1 to Dec 24 one more window of the street opens each day.
@@ -30,7 +30,7 @@ object SnowGlobe {
     const val MOMENTS = 2
     const val SOUND = 3
 
-    val OCCASIONS = listOf("auto", "christmas", "new_year")
+    val OCCASIONS = listOf("auto", "christmas", "new_year", "winter")
     /** Owner 2026-12-08: "snow can have only two settings. Light and blizzard." */
     val SNOWS = listOf("light", "blizzard")
     const val BLIZZARD = 1
@@ -38,16 +38,21 @@ object SnowGlobe {
     /** off = silent; ambience = the village, no music; quiet = ambience and soft music; full. */
     val SOUNDS = listOf("off", "ambience", "quiet", "full")
 
-    enum class Occasion(val key: String) { CHRISTMAS("christmas"), NEW_YEAR("new_year") }
+    enum class Occasion(val key: String) { CHRISTMAS("christmas"), NEW_YEAR("new_year"), WINTER("winter") }
 
-    /** The New Year days: Dec 28 to Jan 7 (St John's, Sf. Ion, ends the winter holidays). */
+    /** The New Year days: Dec 28 to Jan 7 (St John's, Sf. Ion, ends the winter holidays); then winter until December. */
     fun occasion(option: String, epochMs: Long, tz: TimeZone): Occasion = when (option) {
         "christmas" -> Occasion.CHRISTMAS
         "new_year" -> Occasion.NEW_YEAR
+        "winter" -> Occasion.WINTER
         else -> {
             val c = cal(epochMs, tz)
             val m = c.get(Calendar.MONTH); val d = c.get(Calendar.DAY_OF_MONTH)
-            if ((m == Calendar.DECEMBER && d >= 28) || (m == Calendar.JANUARY && d <= 7)) Occasion.NEW_YEAR else Occasion.CHRISTMAS
+            when {
+                (m == Calendar.DECEMBER && d >= 28) || (m == Calendar.JANUARY && d <= 7) -> Occasion.NEW_YEAR
+                m == Calendar.DECEMBER -> Occasion.CHRISTMAS
+                else -> Occasion.WINTER
+            }
         }
     }
 
@@ -124,6 +129,7 @@ object SnowGlobe {
         // The Capra troupe dances where the carolers sang (Plugușorul and the goat: the New Year's customs).
         // No sleigh: Santa has been and gone (owner 2026-12-09: "I put on the New Year scene and Santa came?!").
         Occasion.NEW_YEAR -> listOf(Moment.FIREWORKS, Moment.CAROLERS, Moment.SHOOTING_STAR, Moment.FIREWORKS, Moment.LIGHTING, Moment.CAROLERS)
+        Occasion.WINTER -> listOf(Moment.SHOOTING_STAR)
     }
 
     /** A moment in progress: [p] is 0..1 through it; [r1], [r2] its own random numbers. */
@@ -212,7 +218,11 @@ object SnowGlobe {
     fun momentAt(seed: Long, o: Occasion, rate: Int, tS: Double, cue: Cued?): Running? {
         val m = when (cue?.cue) {
             // Calling the sleigh at New Year calls a volley of fireworks instead.
-            Cue.SLEIGH -> if (o == Occasion.NEW_YEAR) Moment.FIREWORKS else Moment.SLEIGH
+            Cue.SLEIGH -> when (o) {
+                Occasion.NEW_YEAR -> Moment.FIREWORKS
+                Occasion.WINTER -> Moment.SHOOTING_STAR
+                Occasion.CHRISTMAS -> Moment.SLEIGH
+            }
             Cue.STAR -> Moment.SHOOTING_STAR
             else -> null
         }

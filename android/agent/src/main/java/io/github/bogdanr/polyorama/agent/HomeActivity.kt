@@ -150,7 +150,7 @@ class HomeActivity : Activity(), Cluster.Listener {
             if (v.clustered && v.active != prefs.wall) return@postDelayed
             val id = io.github.bogdanr.polyorama.core.catalog.Catalog.bootItem(
                 bootPrefs.getString("item", null), bootPrefs.getInt("hour", -1), hourNow(),
-                c.floor, c.kinectSource())
+                c.floor, c.kinectSource(), c.hidden())
             startItem(id)
         }, BOOT_SETTLE_MS)
     }
