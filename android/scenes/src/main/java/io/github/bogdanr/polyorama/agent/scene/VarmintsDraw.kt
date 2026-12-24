@@ -48,6 +48,11 @@ class VarmintsDraw(private val ctx: Context, private val live: Boolean = true) :
     private var lastS = 0.0
     private var saidAt = 0.0
 
+    private var stickUsed = 0L
+    private var nextSeen = VarmintsIo.next
+    private var clicksSeen = VarmintsIo.clicks
+    private var trickUntil = 0L
+
     private val stimuli = Stimuli()
     private val people = BodySnap()
     private val q = FloatArray(3)
@@ -102,7 +107,7 @@ class VarmintsDraw(private val ctx: Context, private val live: Boolean = true) :
             if (texture(l.c.sp.id, l.puppet.rig) <= 0) continue
             val m = meshes.getOrNull(n) ?: Mesh().also { meshes += it }
             m.clear()
-            l.puppet.draw(m, left, bright, 1.0)
+            l.puppet.draw(m, left, bright * (1 + 0.7 * l.glow), 1.0)
             drawn += l; floats += m.nv * Mesh.FLOATS; shorts += m.ni; n++
         }
         if (n == 0) return 0
@@ -144,9 +149,23 @@ class VarmintsDraw(private val ctx: Context, private val live: Boolean = true) :
         while (true) { val d = io.next() ?: break; world.hear(d, d.size, io.unit) }
         val now = System.nanoTime()
         val right = left + slice
-        if (io.stickAt != 0L && now - io.stickAt < STICK_NS) world.steer(io.stickX.toDouble(), io.stickY.toDouble(), dt, left, right)
-        else if (io.mouseAt != 0L && now - io.mouseAt < MOUSE_NS) world.follow(left + io.mouseX * slice, io.mouseY * Varmints.WALL_H, dt, left, right)
-        else world.steer(0.0, 0.0, dt, left, right)
+        // A pad that only lies there does not keep the mouse from leading, nor the other way round: whoever moved last.
+        val pad = io.stickAt != 0L && now - io.stickAt < STICK_NS
+        if (pad && (io.stickX != 0f || io.stickY != 0f || io.trick > 0.05f || io.next != nextSeen)) stickUsed = now
+        val mouse = io.mouseAt > stickUsed && now - io.mouseAt < MOUSE_NS
+        if (io.next != nextSeen) { val d = io.next - nextSeen; nextSeen = io.next; world.next(if (d > 0) 1 else -1, left, right) }
+        if (io.clicks != clicksSeen) {
+            clicksSeen = io.clicks
+            if (!world.pick(left + io.clickX * slice, io.clickY * Varmints.WALL_H)) trickUntil = now + CLICK_NS
+        }
+        if (mouse) {
+            // Pushed against the edge of the picture it goes on to the next one.
+            val beyond = if (io.mouseX < 0.004f) -0.35 else if (io.mouseX > 0.996f) 0.35 else 0.0
+            world.follow(left + (io.mouseX + beyond) * slice, io.mouseY * Varmints.WALL_H, dt, left, right)
+        } else world.steer(if (pad) io.stickX.toDouble() else 0.0, if (pad) io.stickY.toDouble() else 0.0, dt, left, right)
+        world.trick(if (now < trickUntil) 1.0 else if (pad) io.trick.toDouble() else 0.0, left, right)
+        world.call(pad && io.call || io.mouseCall, left, right)
+        io.called = world.called
         io.taken = world.taken
 
         if (!SceneHost.current.bodies(people)) return false
@@ -173,7 +192,7 @@ class VarmintsDraw(private val ctx: Context, private val live: Boolean = true) :
         for (l in world.live) {
             val at = (l.x - left) / slice
             if (l.c.gone || at < -0.1 || at > 1.1) continue
-            v += VarmintsSynth.Voice(l.c.key, l.c.sp.id, at.toFloat(), (kotlin.math.abs(l.c.v) / world.metre).toFloat(), l.c.air.toFloat(), l.c.calls, l.puppet.stepsPerS.toFloat())
+            v += VarmintsSynth.Voice(l.c.key, l.c.sp.id, at.toFloat(), (kotlin.math.abs(l.c.v) / world.metre).toFloat(), l.c.air.toFloat(), l.c.calls, l.puppet.stepsPerS.toFloat(), l.c.shouts, l.c.act.toFloat())
         }
         io.voices = v; io.voicesAt = System.nanoTime()
     }
@@ -211,6 +230,8 @@ class VarmintsDraw(private val ctx: Context, private val live: Boolean = true) :
         /** A pad that has said nothing for this long is gone; a mouse that lies still is let go. */
         const val STICK_NS = 1_500_000_000L
         const val MOUSE_NS = 6_000_000_000L
+        /** How long a click has it show its trick. */
+        const val CLICK_NS = 1_100_000_000L
         const val SAY_S = 1.0 / 15
 
         const val VS = """#version 300 es

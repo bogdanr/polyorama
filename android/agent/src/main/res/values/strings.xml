@@ -1126,7 +1126,7 @@
     <string name="item_moon_hint">The Moon in its phases, among the stars</string>
     <string name="item_gallery_hint">Art exhibitions on your walls</string>
     <string name="item_constellation_hint">A life story to one song, on every wall (start it from the phone)</string>
-    <string name="item_varmints_hint">Animals and insects on your walls: watch them, lead one with a gamepad or a mouse</string>
+    <string name="item_varmints_hint">Animals on your walls. Lead one (stick or mouse), R2 does its trick, L2 calls the others</string>
     <!-- Music visuals (plan kinect-instruments-v5 M1.1) -->
     <string name="item_music">Music visuals</string>
     <string name="item_music_hint">Lights that dance to the music in the room</string>

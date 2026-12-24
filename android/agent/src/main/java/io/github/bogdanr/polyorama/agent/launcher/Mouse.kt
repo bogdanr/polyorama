@@ -11,6 +11,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Dark
 import io.github.bogdanr.polyorama.agent.archeology.ArchInput
 import io.github.bogdanr.polyorama.agent.scene.SceneView
+import io.github.bogdanr.polyorama.agent.scene.VarmintsInput
 import io.github.bogdanr.polyorama.core.remote.MouseTravel
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.Scenes
@@ -89,13 +90,14 @@ object Mouse {
 /**
  * The mouse on the launcher. On the open menu: pointing at an item gives it the focus, a click opens it, a click on a
  * mood opens that mood, the wheel goes along the row. On archaeology with the menu closed: a drag turns the artefact, the
- * wheel zooms it. A click on a wall the remote doesn't command brings the remote here.
+ * wheel zooms it. On the creatures: [VarmintsInput]. A click on a wall the remote doesn't command brings the remote here.
  */
 class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?, private val wake: () -> Unit, private val takeRemote: () -> Unit) {
     private val travel = MouseTravel()
     private var wheel = 0f
     private var down: Pair<Int, Int>? = null
     private var pressed = false
+    private var onCreature = false
     private var dragX = Float.NaN
     private var dragged = 0f
 
@@ -107,8 +109,13 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
     }
 
     /** The creatures' scene with the menu closed: the nearest one comes to the mouse (plan varmints v3). */
-    private fun creatures(e: MotionEvent): Boolean =
-        menu.width > 0 && io.github.bogdanr.polyorama.agent.scene.VarmintsInput.mouse(e.x / menu.width, e.y / menu.height)
+    private fun creatures(e: MotionEvent): Boolean = at(e) { x, y -> VarmintsInput.mouse(x, y) }
+
+    /** Where on the picture. The menu has no size of its own until it was open once: then the whole window counts. */
+    private inline fun at(e: MotionEvent, f: (Float, Float) -> Boolean): Boolean {
+        val v = if (menu.width > 0) menu else menu.rootView
+        return v.width > 0 && f((e.x / v.width).coerceIn(0f, 1f), (e.y / v.height).coerceIn(0f, 1f))
+    }
 
     /** Hover and the wheel; true = it was the mouse's (nothing else acts on it). */
     fun generic(e: MotionEvent): Boolean {
@@ -125,7 +132,7 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
 
     private fun scroll(e: MotionEvent) {
         val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL).let { if (it != 0f) it else -e.getAxisValue(MotionEvent.AXIS_HSCROLL) }
-        if (v == 0f) return
+        if (v == 0f || VarmintsInput.wheel(if (v < 0) 1 else -1)) return
         if (onMenu) {
             // Down = on along the row. A touchpad sends parts of a notch: they add up.
             wheel = if (wheel * -v < 0f) -v else wheel - v
@@ -144,6 +151,7 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pressed = Mouse.left(e)
+                onCreature = pressed && at(e) { x, y -> VarmintsInput.press(x, y) }
                 down = if (pressed && onMenu) menu.hit(e.x, e.y) else null
                 dragX = if (pressed && onArtefact()) e.x else Float.NaN
                 dragged = 0f
@@ -155,10 +163,10 @@ class HomeMouse(private val menu: MenuView, private val cluster: () -> Cluster?,
                 if (d != 0f) { ArchInput.drag(d.toDouble()); wake() }
             }
             MotionEvent.ACTION_UP -> {
-                if (pressed) up(e)
+                if (onCreature) { onCreature = false; VarmintsInput.release() } else if (pressed) up(e)
                 pressed = false; down = null; dragX = Float.NaN
             }
-            MotionEvent.ACTION_CANCEL -> { pressed = false; down = null; dragX = Float.NaN }
+            MotionEvent.ACTION_CANCEL -> { if (onCreature) VarmintsInput.release(); onCreature = false; pressed = false; down = null; dragX = Float.NaN }
         }
         return true
     }

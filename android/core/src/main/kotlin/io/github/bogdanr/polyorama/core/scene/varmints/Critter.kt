@@ -39,7 +39,7 @@ class Stimuli {
  * come), `climbs` 1 = comes up over the lower edge of a wall and goes down there (one too slow to cross the room), `bouts` (how often it stops before it leaves), `leap0`..`leap1` (frog).
  */
 class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worldW: Double, size: Double = 1.0) {
-    enum class Mode { GO, STOP, LEAVE, FLEE, FREEZE, PILOT, GONE }
+    enum class Mode { GO, STOP, LEAVE, FLEE, FREEZE, PILOT, COME, GONE }
 
     var x = 0.0; var y = 0.0
     var h = 0.0
@@ -68,6 +68,17 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
     var claim = 0
     /** Goes up each time it calls (a chirp, a croak), for the sound. */
     var calls = 0
+        private set
+
+    /** Goes up when it calls because it was asked to: heard at once. */
+    var shouts = 0
+        private set
+    /** How hard it is asked for its trick, 0..1, and how far into it it is. */
+    var asked = 0.0
+    var act = 0.0
+        private set
+    /** 0..1: how merrily it bounces, coming when it is called ([come]). */
+    var glee = 0.0
         private set
 
     val gone get() = mode == Mode.GONE
@@ -245,8 +256,10 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
         if (mode == Mode.GONE) return
         age += dt
         val x0 = x; val y0 = y
+        if (!foreign) perform(dt)
         when {
             foreign -> {}
+            stunt(dt) -> {}
             sp.move == Move.HOP -> hop(dt)
             floor -> run(dt)
             flies -> fly(dt)
@@ -263,7 +276,7 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
             if (leap == 0.0 && v > 0) v = min(v, hypot(x - x0, y - y0) / dt)
             if (pilotIdle > 4.0) { bouts = 3; stop(rest()) }
         } else if ((mode == Mode.LEAVE || mode == Mode.FLEE) && outside()) mode = Mode.GONE
-        if (age > goesAt && mode != Mode.LEAVE && mode != Mode.PILOT && mode != Mode.FLEE) { bouts = 0; if (mode == Mode.GO || mode == Mode.STOP) leave() }
+        if (age > goesAt && mode != Mode.LEAVE && mode != Mode.PILOT && mode != Mode.COME && mode != Mode.FLEE) { bouts = 0; if (mode == Mode.GO || mode == Mode.STOP) leave() }
     }
 
     private fun pace(want: Double, dt: Double, quick: Double = 7.0) { v += (want - v) * (1 - exp(-quick * dt)); if (want == 0.0 && v < 1.0) v = 0.0 }
@@ -278,6 +291,7 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
     }
 
     private fun crawl(dt: Double) {
+        if (mode == Mode.COME) { gather(dt); return }
         when (mode) {
             Mode.STOP -> { pace(0.0, dt, 14.0); timer -= dt; if (timer <= 0) go() }
             Mode.FREEZE -> { pace(0.0, dt, 25.0); timer += dt; calm += dt; if (calm > 1.5) stop(0.5) }
@@ -285,7 +299,7 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
                 val p = min(1.0, hypot(pilotX, pilotY))
                 if (p > 0) {
                     val off = turnTo(atan2(pilotY, pilotX), turn * 2.2, dt)
-                    pace(steered(p) * (1 - 0.7 * min(1.0, off / 1.6)), dt, 10.0)
+                    pace(steered(p) * slowed() * (1 - 0.7 * min(1.0, off / 1.6)), dt, 10.0)
                 } else pace(0.0, dt, 12.0)
             }
             else -> {
@@ -313,7 +327,12 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
         when (mode) {
             Mode.STOP -> { pace(0.0, dt, 11.0 * quick); timer -= dt; if (timer <= 0) go() }
             Mode.FREEZE -> { pace(0.0, dt, 25.0); calm += dt; if (calm > 1.5) stop(0.6) }
-            Mode.PILOT -> { val p = min(1.0, abs(pilotX)); if (p > 0.1) { h = if (pilotX > 0) 0.0 else PI; pace(steered(p), dt, 9.0 * quick) } else pace(0.0, dt, 11.0 * quick) }
+            Mode.PILOT -> { val p = min(1.0, abs(pilotX)); if (p > 0.1) { h = if (pilotX > 0) 0.0 else PI; pace(steered(p) * slowed(), dt, 9.0 * quick) } else pace(0.0, dt, 11.0 * quick) }
+            Mode.COME -> {
+                val ex = slotX - x
+                if (!arrived) { h = if (ex > 0) 0.0 else PI; pace(min(hurry, abs(ex) * 4 + 12), dt, 9.0) }
+                else { pace(0.0, dt, 14.0); if (v < 4) h = if (hostX > x) 0.0 else PI }
+            }
             Mode.FLEE -> { h = if (gx > x) 0.0 else PI; pace(sprint, dt, 14.0); timer -= dt; if (timer <= 0) { if (r() < 0.55) leave() else if (whole()) stop(1.0 + rest()) } }
             Mode.LEAVE -> pace(cruise, dt, 7.0 * quick)
             else -> { pace(cruise, dt, 7.0 * quick); left -= v * dt; if (outside() && (cos(h) > 0) == (x > 0)) { leave() } else if (left <= 0 && whole()) stop(rest()) }
@@ -335,6 +354,23 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
                 if (leaps > 0) leaps--
                 if (leaps == 0 && mode == Mode.GO) stop(rest())
             }
+            return
+        }
+        if (mode == Mode.COME) {
+            // There it bobs; on its way it leaps as long as there is room for a leap.
+            val far = hypot(slotX - x, slotY - y)
+            if (arrived || far < 1.2 * leap0) { crouch += ((if (arrived) act else 0.0) - crouch) * min(1.0, 14 * dt); gather(dt); return }
+            pace(0.0, dt, 14.0)
+            if (turnTo(atan2(-wayY, wayX), 12.0, dt) > 0.3) return
+            crouch += dt / 0.09
+            if (crouch >= 1) { crouch = 1.0; jump(min(leap1, 0.9 * far)) }
+            return
+        }
+        if (mode == Mode.PILOT && (asked > 0.1 || loaded > 0)) {
+            pace(0.0, dt, 14.0)
+            if (hypot(pilotX, pilotY) > 0.2) turnTo(atan2(pilotY, pilotX), 8.0, dt)
+            if (asked > 0.1) { loaded = max(loaded, asked); crouch += (0.35 + 0.65 * loaded - crouch) * min(1.0, 14 * dt) }
+            else { jump(leap0 + (1.5 * leap1 - leap0) * loaded); loaded = 0.0 }
             return
         }
         val hard = mode == Mode.PILOT && hypot(pilotX, pilotY) > 0.7
@@ -365,6 +401,7 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
     private fun jump(dist: Double) { leapD = dist; leapS = 0.30 + 0.12 * dist / leap1; leap = 1e-6; still = 0.0 }
 
     private fun fly(dt: Double) {
+        if (mode == Mode.COME) { gather(dt); return }
         val hang = sp.move == Move.HOVER
         when (mode) {
             Mode.STOP -> {
@@ -414,18 +451,102 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
     }
     private var landing = false
 
+    // ---- shown off and called ---------------------------------------------------------------------------------------
+
+    private var loaded = 0.0
+    private var again = 0.0
+
+    /** Eases into what it is [asked] for and out of it; calls as it begins, a crow or a pigeon over and over. */
+    private fun perform(dt: Double) {
+        if (mode != Mode.PILOT && mode != Mode.COME) asked = 0.0
+        val before = act
+        act += (asked - act) * min(1.0, (if (sp.trick == Trick.STRIKE) 16.0 else 9.0) * dt)
+        if (asked == 0.0 && act < 0.01) act = 0.0
+        again -= dt
+        if (act > 0.25 && (before <= 0.25 || again <= 0) && mode == Mode.PILOT) { shouts++; again = if (sp.trick == Trick.CAW || sp.trick == Trick.BOW) 2.0 else 1e9 }
+        glee += ((if (mode == Mode.COME) 1.0 else 0.0) - glee) * min(1.0, 5 * dt)
+    }
+
+    /** What is left of its speed while it does a trick it has to stand for. */
+    private fun slowed() = when (sp.trick) { Trick.STING -> 1 - 0.5 * act; Trick.LEAP, Trick.LOOP, Trick.RING, Trick.TWIRL, Trick.DASH -> 1.0; else -> 1 - 0.92 * act }
+
+    /** A trick that is a way of going; true = it went. */
+    private fun stunt(dt: Double): Boolean {
+        if (act < 0.12 || mode != Mode.PILOT && !(mode == Mode.COME && sp.trick == Trick.TWIRL)) return false
+        when (sp.trick) {
+            Trick.TWIRL -> { pace(0.0, dt, 14.0); h = wrap(h + 10 * act * dt) }
+            Trick.RING -> { pace(max(cruise, 0.6 * sprint * act), dt); h = wrap(h + v / (0.085 * m) * dt) }
+            Trick.LOOP -> { air = min(1.0, air + dt / 0.2); pace(max(cruise, 0.8 * sprint * act), dt); h = wrap(h + v / ((if (sp.move == Move.SWOOP) 0.20 else 0.11) * m) * dt) }
+            Trick.DASH -> {
+                pace(sprint * (0.6 + 0.8 * act), dt, 14.0)
+                val ax = x + cos(h) * 110; val ay = y - sin(h) * 110
+                val out = ax < clear || ax > worldW - clear || ay < clear || ay > Varmints.WALL_H - clear
+                if (out) turnTo(atan2(-(Varmints.WALL_H / 2 - y), x.coerceIn(400.0, max(400.0, worldW - 400)) - x), 14.0, dt)
+                else h = wrap(h + 7 * sin(age * 11) * dt)
+            }
+            else -> return false
+        }
+        x += cos(h) * v * dt; y -= sin(h) * v * dt
+        return true
+    }
+
+    /** Someone has it in hand now, though no stick is pushed yet. */
+    fun lead() { foreign = false; owned = true; mode = Mode.PILOT; pilotX = 0.0; pilotY = 0.0; pilotIdle = 0.0; asked = 0.0; loaded = 0.0 }
+    /** Not left alone yet. */
+    fun hold() { pilotIdle = 0.0 }
+    /** Let go: it stands a moment and goes on as it likes. */
+    fun release() { if (mode == Mode.PILOT || mode == Mode.COME) { bouts = max(bouts, 2); asked = 0.0; landing = flies && sp.move != Move.SWOOP; stop(r(0.4, 3.0)) } }
+
+    private var slotX = 0.0; private var slotY = 0.0; private var wayX = 0.0; private var wayY = 0.0; private var hostX = 0.0; private var hostY = 0.0
+    private var hurry = 0.0; private var beat = 0.0
+    /** It has come to where it was called. */
+    var arrived = false
+        private set
+
+    /**
+     * Called: it hurries to ([sx],[sy]) and turns to whoever called, at ([hx],[hy]). ([wx],[wy]) is the way to go now, round
+     * the others; [t] the room's clock, so that all of them bob in time.
+     */
+    fun come(sx: Double, sy: Double, hx: Double, hy: Double, wx: Double, wy: Double, t: Double) {
+        if (mode != Mode.COME) { mode = Mode.COME; foreign = false; owned = true; hurry = 0.0; arrived = false; asked = 0.0; leaps = 0; crouch = 0.0 }
+        slotX = sx; slotY = sy; hostX = hx; hostY = hy; wayX = wx; wayY = wy; beat = t
+        val far = if (floor) abs(sx - x) else hypot(sx - x, sy - y)
+        // From afar faster than it ever goes: a snail too is there within a few seconds.
+        hurry = max(hurry, max(0.8 * sprint, far / 2.8)).coerceAtMost(max(sprint, 1.4 * m))
+        arrived = if (arrived) far < 34 else far < 9
+    }
+
+    /** On its way to where it was called, or there: it turns to the one who called and sways in time. */
+    private fun gather(dt: Double) {
+        val far = hypot(slotX - x, slotY - y)
+        if (arrived && sp.move != Move.SWOOP) {
+            if (flies) air = max(0.0, air - dt / 0.35)
+            pace(0.0, dt, 12.0)
+            turnTo(atan2(-(hostY - y), hostX - x) + 0.38 * sin(TAU * BEAT_HZ / 2 * beat), 5.0, dt)
+        } else {
+            if (flies) air = min(1.0, air + dt / 0.2)
+            // Not straight: it comes skipping from side to side.
+            val sway = (if (flies) 0.25 else 0.45) * sin(age * 7 + p1) * min(1.0, far / 160)
+            val off = turnTo(atan2(-wayY, wayX) + sway, max(turn * 2.4, if (far < 60) 11.0 else 7.0), dt)
+            pace(hurry * min(1.0, far / 70 + 0.12) * (1 - 0.8 * min(1.0, off / 1.3)), dt, 11.0)
+        }
+        x += cos(h) * v * dt; y -= sin(h) * v * dt
+    }
+
     /** What another wall says of it. */
-    fun take(px: Double, py: Double, ph: Double, pv: Double, pair: Double, pleap: Double, pcrouch: Double, nowS: Double) {
+    fun take(px: Double, py: Double, ph: Double, pv: Double, pair: Double, pleap: Double, pcrouch: Double, pact: Double, pglee: Double, nowS: Double) {
         if (!foreign) { foreign = true; owned = false; if (mode == Mode.GONE) mode = Mode.GO }
         // Glides to where it is told, so a late packet is no jump; from far off it is put there.
         val far = hypot(px - x, py - y) > 260
         val k = if (far) 1.0 else 0.35
         x += (px - x) * k; y += (py - y) * k; h = wrap(h + wrap(ph - h) * (if (far) 1.0 else 0.5))
         v = pv; air = pair; leap = pleap; crouch = pcrouch; foreignAt = nowS
+        if (pact > 0.25 && act <= 0.25 && pglee < 0.5) shouts++
+        act = pact; glee = pglee
     }
 
     /** The wall that had it is silent: it goes on by itself, and away. */
-    fun orphan() { foreign = false; leave() }
+    fun orphan() { foreign = false; asked = 0.0; leave() }
     fun end() { mode = Mode.GONE }
 
     private class Defaults(val cruise: Double, val dash0: Double, val dash1: Double, val rest0: Double, val rest1: Double,
@@ -453,6 +574,8 @@ class Critter(val key: Long, val sp: Species, val rig: Rig, seed: Long, val worl
         const val LIFE_S = 150.0
         private const val EDGE = 14.0
         private const val CLIMB_S = 3.0
+        /** Those who were called bob this often. */
+        const val BEAT_HZ = 1.9
 
         fun wrap(a: Double): Double { var d = a % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d }
     }

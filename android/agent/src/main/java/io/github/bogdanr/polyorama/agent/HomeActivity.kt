@@ -597,6 +597,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         // instrument is what this wall shows with its menu closed; elsewhere the circle is Back as ever.
         if (e.keyCode == KeyEvent.KEYCODE_BUTTON_B && cluster?.view()?.state?.let { s -> s.overlay == Overlay.SCENE && !s.menu && Scenes.isVms(s.scene) } == true &&
             io.github.bogdanr.polyorama.agent.vms.VmsHost.samplerCircle(e.action == KeyEvent.ACTION_DOWN, e.repeatCount)) return true
+        // The creatures (plan varmints v3): L1, R1, L2 and R2 are theirs while they are in front.
+        if (io.github.bogdanr.polyorama.agent.scene.VarmintsInput.key(e)) { AgentService.instance?.lamp?.touch("key"); return true }
         val k = KeyLog.map(e.keyCode)
         KeyLog.add(e, showMs(), k)
         if (e.action == KeyEvent.ACTION_DOWN) AgentService.instance?.lamp?.touch("key") // lamp auto-off

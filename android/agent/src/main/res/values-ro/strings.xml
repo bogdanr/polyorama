@@ -1114,7 +1114,7 @@
     <string name="item_moon_hint">Luna în fazele ei, printre stele</string>
     <string name="item_gallery_hint">Expoziții de artă pe pereții tăi</string>
     <string name="item_constellation_hint">Povestea unei vie\u021bi pe un singur c\u00e2ntec, pe to\u021bi pere\u021bii (porne\u0219te-o de pe telefon)</string>
-    <string name="item_varmints_hint">Animale și insecte pe pereți: le privești sau conduci una cu maneta sau cu mouse-ul</string>
+    <string name="item_varmints_hint">Animale pe pereți. Conduci una (stick sau mouse), R2 îi cere numărul, L2 cheamă restul</string>
     <string name="item_music">Vizualizări muzicale</string>
     <string name="item_music_hint">Lumini care dansează pe muzica din cameră</string>
     <string name="music_keys">OK alege o vizualizare · ◀ ▶ următoarea · Înapoi meniu</string>

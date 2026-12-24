@@ -181,7 +181,47 @@ object VarmintPreview {
         }
     }
 
+    /** What each one does when it is asked to (R2): `tricks <out> <species>..`: a row of eight moments each, two seconds. */
+    private fun tricks(dir: File, out: File, ids: List<String>) {
+        val cell = 240; val cv = Canvas(cell * 8, cell * ids.size)
+        for ((row, id) in ids.withIndex()) {
+            val rig = Rig.parse(File(dir, "$id.rig").readText()); val at = Atlas(ImageIO.read(File(dir, "$id.png"))); val sp = Varmints.byId(id)!!
+            val l = Led(rig, sp, 640.0, if (rig.side) 720.0 else 400.0, if (rig.side) 0.0 else 0.6)
+            val wide = when (sp.trick) { Trick.LOOP, Trick.LEAP, Trick.DASH -> 5.0; else -> 2.6 }
+            val k = cell / (wide * rig.reach * Varmints.PX_PER_M)
+            repeat(40) { l.go(0.3, 0.1) }; repeat(30) { l.go(0.0, 0.0) }
+            val x0 = l.c.x; val y0 = if (rig.side) 720 - rig.reach * Varmints.PX_PER_M * 1.05 else l.c.y
+            for (i in 0 until 8) {
+                val one = Canvas(cell, cell); l.draw(one, at, k, x0 - cell / 2 / k, y0 - cell / 2 / k)
+                for (y in 0 until cell) for (x in 0 until cell) for (q in 0..2) cv.px[((row * cell + y) * cv.w + i * cell + x) * 3 + q] = if (x == 0 || y == 0) 0.2f else one.px[(y * cell + x) * 3 + q]
+                repeat(if (sp.trick == Trick.LEAP) 4 else 7) { l.c.asked = if (i < (if (sp.trick == Trick.LEAP) 2 else 6)) 1.0 else 0.0; l.c.hold(); l.go(0.0, 0.0) }
+            }
+        }
+        cv.save(File(out, "tricks.png"))
+    }
+
+    /** One is led, calls the others and walks on: `party <out> <seed> [leader]`: party.png, 12 pictures 2/3 s apart, and how near they came to each other. */
+    private fun party(dir: File, out: File, seed: Long, lead: String?) {
+        val rigs = dir.listFiles()!!.filter { it.name.endsWith(".rig") }.map { Rig.parse(it.readText()) }.associateBy { it.species }
+        val atlases = rigs.mapValues { Atlas(ImageIO.read(File(dir, "${it.key}.png"))) }
+        val w = VarmintsWorld(rigs, seed, 3, 3840.0, "busy", Varmints.allowed(Creep.NIGHTMARE, true, rigs.keys), 1.0)
+        var t = 40.0; w.advance(t)
+        fun led() = w.live.firstOrNull { it.c.mode == Critter.Mode.PILOT }
+        repeat(20) { if (led() == null || lead != null && led()!!.c.sp.id != lead) w.next(1, 1280.0, 2560.0) }
+        val cw = 640; val ch = 360; val cv = Canvas(cw * 4, ch * 4)
+        for (i in 0 until 480) {
+            w.steer(if (i in 270..350) 0.5 else 0.0, 0.0, 1 / 30.0, 1280.0, 2560.0); w.call(i < 300, 1280.0, 2560.0); t += 1 / 30.0; w.advance(t)
+            if (i % 30 == 0) { val n = i / 30; val one = Canvas(cw, ch)
+                for (l in w.ordered()) { val m = Mesh(); l.puppet.draw(m, 1280.0, 1.0, 1.0); fill(one, m, atlases.getValue(l.c.sp.id), 0.5, 0.0, 0.0) }
+                for (y in 0 until ch) for (x in 0 until cw) for (q in 0..2) cv.px[((n / 4 * ch + y) * cv.w + n % 4 * cw + x) * 3 + q] = if (x == 0 || y == 0) 0.25f else one.px[(y * cw + x) * 3 + q] }
+            if (i % 60 == 0) println("%4.1f s led %s: %s".format(i / 30.0, led()?.c?.sp?.id, w.live.filter { it.c.mode == Critter.Mode.COME }.joinToString(" ") { it.c.sp.id + (if (it.c.arrived) "*" else "") }))
+        }
+        cv.save(File(out, "party.png"))
+    }
+
     @JvmStatic fun main(a: Array<String>) {
+        if (a[1] == "tricks") { tricks(File(a[0]), File(a[2]), a.drop(3).ifEmpty { Varmints.SPECIES.map { it.id } }); return }
+        if (a[1] == "party") { party(File(a[0]), File(a[2]), a[3].toLong(), a.getOrNull(4)); return }
         if (a[1] == "moves") { a.drop(3).forEach { moves(File(a[0]), it, File(a[2], it)) }; return }
         if (a[1] == "scene") { scene(File(a[0]), a.drop(2)); return }
         val dir = File(a[0]); val id = a[1]; val out = File(a[2]); val film = a.getOrNull(3) == "film"

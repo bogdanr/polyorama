@@ -134,6 +134,60 @@ class VarmintsTest {
         val x = hand.x; repeat(20) { hand.step(VarmintsWorld.DT) }; assertTrue(hand.x < x - 20)
     }
 
+    /** Leads one of [lead] (null = any), lets it call for [secs] and gives every tick to [f]. */
+    private fun party(seed: Long, lead: String?, secs: Int, f: (VarmintsWorld, VarmintsWorld.Live, Int) -> Unit) {
+        val w = world(3, seed = seed); var t = 40.0; w.advance(t)
+        fun led() = w.live.firstOrNull { it.c.mode == Critter.Mode.PILOT }
+        repeat(20) { if (led() == null || lead != null && led()!!.c.sp.id != lead) w.next(1, 1280.0, 2560.0) }
+        val host = led()!!
+        for (i in 0 until secs * 30) { w.call(true, 1280.0, 2560.0); t += 1 / 30.0; w.advance(t); f(w, host, i) }
+    }
+
+    @Test fun `those who are called come and do not run into each other`() {
+        var n = 0; var hit = 0; var guests = 0; var there = 0; val who = HashMap<String, Int>()
+        for (seed in 1L..16L) party(seed, null, 12) { w, host, i ->
+            val g = w.live.filter { (it === host || it.c.mode == Critter.Mode.COME) && it.c.air < 0.3 && it.c.leap == 0.0 }
+            for (a in g.indices) for (b in a + 1 until g.size) {
+                val p = g[a]; val q = g[b]; val ra = p.puppet.rig.reach * w.metre; val rb = q.puppet.rig.reach * w.metre
+                if (p.c.floor != q.c.floor && maxOf(p.c.y, q.c.y) - minOf(p.c.y, q.c.y) > 0.6 * (ra + rb)) continue
+                n++; if (hypot(p.c.x - q.c.x, p.c.y - q.c.y) < 0.62 * (ra + rb)) { hit++; if (i > 120) who.merge("${p.c.sp.id}-${q.c.sp.id}", 1, Int::plus) }
+            }
+            if (i == 30 * 9) for (l in w.live) if (l.c.mode == Critter.Mode.COME && l.c.sp.move != Move.SWOOP) { guests++; if (l.c.arrived) there++ else println("  seed $seed host ${host.c.sp.id}: ${l.c.sp.id} not there") }
+        }
+        println("varmints called: $guests guests, $there there after 9 s; too near $hit of $n; later ones $who")
+        assertTrue(guests > 50); assertTrue(there > 0.85 * guests, "$there of $guests"); assertTrue(hit < n / 100, "$hit of $n")
+    }
+
+    @Test fun `when nobody calls any more they go their own way`() {
+        val w = world(1, seed = 3); var t = 30.0; w.advance(t)
+        fun go(s: Int, on: Boolean) = repeat(s * 30) { w.steer(0.0, 0.0, 1 / 30.0, 0.0, 1280.0); w.call(on, 0.0, 1280.0); t += 1 / 30.0; w.advance(t) }
+        go(4, true); assertTrue(w.live.count { it.c.mode == Critter.Mode.COME } >= 3)
+        go(8, false); assertEquals(0, w.live.count { it.c.mode == Critter.Mode.COME })
+        go(200, false); assertTrue(w.live.none { it.c.key < 0 }, "never left: " + w.live.filter { it.c.key < 0 }.map { "${it.c.sp.id} ${it.c.mode} age ${it.c.age} at ${it.c.x.toInt()},${it.c.y.toInt()} v ${it.c.v.toInt()} air ${it.c.air}" })
+    }
+
+    @Test fun `another one is taken to the right and to the left`() {
+        val w = world(1); var t = 0.0
+        while (w.live.count { it.c.x in 100.0..1180.0 && it.c.y in 50.0..720.0 } < 3) { w.advance(t); t += 1 / 30.0; assertTrue(t < 90) }
+        fun led() = w.live.single { it.c.mode == Critter.Mode.PILOT }
+        w.next(1, 0.0, 1280.0); val a = led(); w.next(1, 0.0, 1280.0); val b = led(); assertTrue(a !== b); assertEquals(1.0, b.glow)
+        w.next(-1, 0.0, 1280.0); assertTrue(led() === a); assertEquals(3, w.taken)
+        // A click takes the one it hits, and says no when that one is led already.
+        assertTrue(w.pick(b.x, if (b.c.floor) 700.0 else b.y)); assertTrue(led() === b); assertTrue(!w.pick(b.x, if (b.c.floor) 700.0 else b.y))
+    }
+
+    @Test fun `every species shows its trick and comes back from it`() {
+        for (sp in all) {
+            val rig = rigs.getValue(sp.id); val c = Critter(2, sp, rig, 1, 1280.0); val p = Puppet(rig, 2)
+            c.place(640.0, 360.0, 0.0); c.lead()
+            var most = 0.0; val said = c.shouts
+            repeat(150) { c.asked = if (it < 45) 1.0 else 0.0; c.hold(); c.step(VarmintsWorld.DT); p.step(c, c.x, c.y, c.h, VarmintsWorld.DT, 600.0)
+                val m = Mesh(); p.draw(m, 0.0, 1.0, 1.0); for (k in 0 until m.nv * Mesh.FLOATS) assertTrue(m.v[k].isFinite(), sp.id)
+                most = maxOf(most, c.act); assertTrue(c.x in 0.0..1280.0 && c.y in 0.0..721.0, "${sp.id} at ${c.x}, ${c.y}") }
+            assertTrue(most > 0.9 && c.act == 0.0 && c.shouts > said, sp.id)
+        }
+    }
+
     @Test fun `the sound is silent when off or nobody is there, and quiet otherwise`() {
         val s = VarmintsSynth(48000); val b = FloatArray(960)
         fun loud(level: Int, v: List<VarmintsSynth.Voice>): Double { var m = 0.0; repeat(80) { s.render(b, 960, v, level, true); m = maxOf(m, s.rms(b, 960)) }; return m }

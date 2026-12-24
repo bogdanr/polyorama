@@ -97,6 +97,13 @@ class Puppet(val rig: Rig, key: Long = 0) {
     /** Seen from the side it tips about its hips, not about the ground. */
     private val hipX = if (rig.side && nl > 0) rig.limbs.map { it.jx[0].toDouble() }.average() else 0.0
     private val hipY = if (rig.side && nl > 0) rig.limbs.map { it.jy[0].toDouble() }.average() else 0.0
+    private val trick = Varmints.byId(rig.species)?.trick
+    /** How far it is into its trick; how far it is lifted off the ground as it bounces along, px. */
+    private var act = 0.0
+    private var rise = 0.0
+    /** How far it has drawn into its shell, for the part that is being placed. */
+    private var tuck = 0.0
+    private val hind: Limb? = rig.limbs.filter { it.steps }.maxByOrNull { it.row }
     private var bowA = 0.0
     /** How far it has drawn itself back before a leap. */
     private var drawn = 0.0
@@ -115,6 +122,7 @@ class Puppet(val rig: Rig, key: Long = 0) {
     private var px = 0.0; private var py = 0.0; private var ch = 1.0; private var shh = 0.0
     private var mpx = Varmints.PX_PER_M
     private var c: Critter? = null
+    private var pivX = 0.0; private var pivY = 0.0; private var wag = 0.0
     private var bodyA = 0.0; private var bodyY = 0.0; private var bodyX = 0.0; private var swell = 1.0
     private var headX = 0.0; private var headY = 0.0
     private var wingK1 = 1.0; private var wingK2 = 1.0; private var wingOpen = 0.0; private var wingBlur = false
@@ -152,6 +160,7 @@ class Puppet(val rig: Rig, key: Long = 0) {
     /** A point of the resting creature, moved with its body (sway, bob, the way it came), still in creature space. */
     private fun body(x0: Double, y0: Double) {
         var x = x0; var y = y0 * swell
+        if (tuck > 0) { x = SHELL + (x - SHELL) * (1 - 0.72 * tuck); y *= 1 - 0.25 * tuck }
         if (chain > 0 && x < 0) {
             val s = -x / seg
             val i = min(s.toInt(), chain - 2); val f = s - i
@@ -161,7 +170,7 @@ class Puppet(val rig: Rig, key: Long = 0) {
             val j = if (f > 0.5) min(i + 1, chain - 2) else max(i - 1, 0)
             var ux = cx[j] - cx[j + 1]; var uy = cy[j] - cy[j + 1]; val ul = max(1e-6, hypot(ux, uy)); ux /= ul; uy /= ul
             val w = abs(f - 0.5); tx = tx * (1 - w) + ux * w; ty = ty * (1 - w) + uy * w
-            val un = undulate * sin(TAU * (ph + x / max(0.02, back) * 0.9)) * go * min(1.0, -x / (0.35 * back + 1e-6))
+            val un = (undulate * sin(TAU * (ph + x / max(0.02, back) * 0.9)) * go + wag * 0.09 * back * sin(TAU * (2.6 * time + 0.8 * x / max(0.02, back)))) * min(1.0, -x / (0.35 * back + 1e-6))
             back(ax + (bx - ax) * f, ay + (by - ay) * f)
             val cxl = ox; val cyl = oy
             // The direction of the piece in creature space.
@@ -169,7 +178,7 @@ class Puppet(val rig: Rig, key: Long = 0) {
             x = cxl - dly * (y + un); y = cyl + dlx * (y + un)
             ox = x; oy = y; return
         }
-        if (bodyA != 0.0) { val ca = cos(bodyA); val sa = sin(bodyA); val dx = x - hipX; val dy = y - hipY; x = hipX + dx * ca - dy * sa; y = hipY + dx * sa + dy * ca }
+        if (bodyA != 0.0) { val ca = cos(bodyA); val sa = sin(bodyA); val dx = x - pivX; val dy = y - pivY; x = pivX + dx * ca - dy * sa; y = pivY + dx * sa + dy * ca }
         ox = x + bodyX; oy = y + bodyY
     }
 
@@ -237,6 +246,28 @@ class Puppet(val rig: Rig, key: Long = 0) {
         headX = 0.0; headY = 0.0
         if (nod > 0) { val f = frac(ph * 2); headX = nod * go * (if (f < 0.7) 0.5 - f / 0.7 else -0.5 + smooth((f - 0.7) / 0.3)) }
 
+        // What it was asked for, and how it bounces when it was called.
+        act = k.act
+        pivX = hipX; pivY = hipY; wag = 0.0
+        val jab = max(0.0, sin(TAU * 1.6 * time)).pow(3)
+        when (trick) {
+            Trick.REAR -> if (hind != null) {
+                pivX += (hind.jx[0] - hipX) * act; pivY += (hind.jy[0] - hipY) * act
+                bodyA += 0.82 * act; bodyY += 0.22 * hipY * act; headA += (-0.45 + 0.06 * sin(time * 31)) * act
+            }
+            Trick.CAW -> { val u = max(0.0, sin(TAU * 1.55 * time)); bodyA += act * (0.10 - 0.34 * u); headA += act * (0.30 + 0.12 * u); headX += 0.018 * act * u }
+            Trick.BOW -> { val u = 0.5 - 0.5 * cos(TAU * 0.9 * time); bodyA -= act * 0.42 * u; headA -= act * 0.35 * u; bodyY -= 0.1 * hipY * act * u }
+            Trick.STRIKE -> { bodyA -= act * (0.10 + 0.10 * jab); bodyX += 0.012 * act }
+            Trick.THREAT -> { bodyX -= 0.16 * rig.length * act; grow += 0.08 * act }
+            Trick.STING -> { bodyX += 0.010 * act * jab; grow += 0.04 * act }
+            Trick.WAG -> { wag = act; grow += 0.05 * act * sin(TAU * 1.6 * time) }
+            Trick.RING -> wag = 0.35 * act
+            else -> {}
+        }
+        val hop = abs(sin(PI * Critter.BEAT_HZ * (if (k.v > 8) 1.7 else 1.0) * time))
+        rise = if (rig.side) 0.10 * min(0.2, rig.length) * mpx * k.glee * hop else 0.0
+        if (!rig.side) grow += 0.07 * k.glee * hop * (1 - air)
+
         // Wings.
         beat = frac(beat + dt * beatHz * (0.9 + 0.2 * sin(time * 2.1)))
         wingBlur = beatHz > 12 && air > 0.4
@@ -268,6 +299,22 @@ class Puppet(val rig: Rig, key: Long = 0) {
                 val tx = hipX - (0.45 + 0.25 * l.row) * len; val ty = hipY + (hy - hipY) * 0.38
                 out(hx + (tx - hx) * air, hy + (ty - hy) * air); fx[i] = ox; fy[i] = oy
                 swing[i] = false; settle[i] = 0.0
+                continue
+            }
+            if (act > 0.02 && l.row == 0 && (trick == Trick.REAR || trick == Trick.THREAT)) {
+                // Off the ground: a rat's hands go up with its chest, a spider's front legs are shaken at whoever is there.
+                back(fx[i], fy[i]); val gx = ox; val gy = oy
+                val tx: Double; val ty: Double
+                if (trick == Trick.REAR) {
+                    val qx = l.jx[0] + 0.55 * (hx - l.jx[0]) + 0.10 * rig.length; val qy = l.jy[0] + 0.55 * (hy - l.jy[0]) + 0.004 * sin(time * 23 + 2 * l.side)
+                    body(qx, qy); tx = ox; ty = oy
+                } else {
+                    // Like flags: both out to the sides, then together in front.
+                    val w = sin(TAU * 1.7 * time)
+                    tx = hx + rig.reach * (0.10 - 0.22 * w); ty = hy + l.side * rig.reach * (0.22 + 0.42 * w)
+                }
+                val a = min(1.0, 14 * dt)
+                out(gx + (tx - gx) * a, gy + (ty - gy) * a); fx[i] = ox; fy[i] = oy; swing[i] = false; settle[i] = 0.0
                 continue
             }
             body0(hx, hy); val bx = ox; val by = oy
@@ -399,6 +446,7 @@ class Puppet(val rig: Rig, key: Long = 0) {
             val p = rig.parts[pi]
             val onHead = p.name.startsWith(Rig.ON_HEAD) || p.name == "head"
             val name = p.name.removePrefix(Rig.ON_HEAD)
+            tuck = if (trick == Trick.HIDE && name != "shell") act else 0.0
             var a = alpha
             val li = limbAt[pi]
             if (li >= 0) {
@@ -448,6 +496,17 @@ class Puppet(val rig: Rig, key: Long = 0) {
                         turned(p.px[i] - p.px[i - 1], p.py[i] - p.py[i - 1], ax)
                         x += ox; y += oy
                         place(x, y, onHead); rx[i] = ox; ry[i] = oy
+                        if (tail && act > 0 && trick == Trick.STING) {
+                            // Up over its back, seen from above: out behind, then forward again to the sting.
+                            val stab = max(0.0, sin(TAU * 1.6 * time)).pow(3)
+                            place(p.px[0] - 0.024 * sin(PI * min(1.0, 1.15 * f)) + (0.068 + 0.022 * stab) * f * f, 0.25 * y, false)
+                            rx[i] += (ox - rx[i]) * act; ry[i] += (oy - ry[i]) * act
+                        } else if (tail && act > 0 && rig.side) {
+                            // It stays on the ground when the rest of the animal goes up.
+                            val gx = rx[0] + (x - p.px[0]) * flip() * mpx
+                            val gy = min(ry[0], py + mpx * max(p.py[i].toDouble(), (1 - 2.2 * f) * (ry[0] - py) / mpx))
+                            rx[i] += (gx - rx[i]) * act; ry[i] += (gy - ry[i]) * act
+                        }
                     }
                     strip(m, p, n, left, light, a)
                 }
@@ -471,7 +530,12 @@ class Puppet(val rig: Rig, key: Long = 0) {
             val w = 0.05 * sin(time * 1.6 + l.side + seed) + 0.03 * sin(time * 4.1 + 2 * l.side)
             qx[0] = hx; qy[0] = hy
             var x = l.jx[0].toDouble(); var y = l.jy[0].toDouble()
-            for (j in 1 until n) { turned(l.jx[j] - l.jx[j - 1], l.jy[j] - l.jy[j - 1], w * j); x += ox; y += oy; place(x, y, onHead); qx[j] = ox; qy[j] = oy }
+            val stab = max(0.0, sin(TAU * 1.6 * time - 0.5 * l.side)).pow(2)
+            for (j in 1 until n) {
+                var a = w * j
+                if (act > 0 && trick == Trick.STRIKE) a += act * (0.6 + 0.4 * stab) * Critter.wrap(REACH[min(j, 4) - 1] - kotlin.math.atan2((l.jy[j] - l.jy[j - 1]).toDouble(), (l.jx[j] - l.jx[j - 1]).toDouble()))
+                else if (act > 0 && trick == Trick.STING) a += act * l.side * (0.42 - 0.10 * j)
+                turned(l.jx[j] - l.jx[j - 1], l.jy[j] - l.jy[j - 1], a); x += ox; y += oy; place(x, y, onHead); qx[j] = ox; qy[j] = oy }
             return
         }
         val s = mpx * grow
@@ -539,8 +603,8 @@ class Puppet(val rig: Rig, key: Long = 0) {
             val cap = when (i) { -1 -> -p.capA * s; n -> p.capB * s; else -> 0.0 }
             val x = rx[a] + tx * cap - left; val y = ry[a] + ty * cap
             val t = when (i) { -1 -> 0f; n -> 1f; else -> (p.capA + run) / total }
-            val q = m.vertex(x - ty * hw, -(y + tx * hw), u0 + du * t, vL, li, al)
-            m.vertex(x + ty * hw, -(y - tx * hw), u0 + du * t, vR, li, al)
+            val q = m.vertex(x - ty * hw, -(y + rise + tx * hw), u0 + du * t, vL, li, al)
+            m.vertex(x + ty * hw, -(y + rise - tx * hw), u0 + du * t, vR, li, al)
             if (prev >= 0) { m.tri(prev, prev + 1, q); m.tri(prev + 1, q + 1, q) }
             prev = q
         }
@@ -557,6 +621,10 @@ class Puppet(val rig: Rig, key: Long = 0) {
         /** The part of a leap its hind feet still push. */
         const val PUSH = 0.24
         const val PICK_S = 0.46
+        /** The middle of a snail's shell. */
+        const val SHELL = -0.027
+        /** The way each piece of a mantis' arm points when it strikes. */
+        val REACH = doubleArrayOf(-0.10, 0.22, -0.12, -0.35)
         fun frac(a: Double) = a - floor(a)
         fun smooth(a: Double): Double { val t = a.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
     }

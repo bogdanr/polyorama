@@ -19,8 +19,38 @@ enum class Move {
 /** How scary a species is; the scene's `creep` setting is a cap (mild < creepy < nightmare). */
 enum class Creep { MILD, CREEPY, NIGHTMARE }
 
+/** What one does when it is asked to show itself (R2, a click). */
+enum class Trick {
+    /** Draws itself together while it is held, leaps when it is let go. */
+    LEAP,
+    /** Sits up on its hind legs. */
+    REAR,
+    /** Caws, leaning into it. */
+    CAW,
+    /** Bows and coos. */
+    BOW,
+    /** Arches its tail over its back and stabs, claws open. */
+    STING,
+    /** Reaches out with its arms, quick as a trap. */
+    STRIKE,
+    /** Lifts its front legs and shakes them. */
+    THREAT,
+    /** Swings its tail. */
+    WAG,
+    /** Goes into its shell. */
+    HIDE,
+    /** Flies rings. */
+    LOOP,
+    /** Goes after its own tail. */
+    RING,
+    /** Spins on the spot. */
+    TWIRL,
+    /** Runs off in zigzags. */
+    DASH,
+}
+
 /** One species; how it is built, how big it is and how it moves is in its [Rig] (`assets/varmints/<id>.rig`). */
-data class Species(val id: String, val move: Move, val creep: Creep, val spider: Boolean = false,
+data class Species(val id: String, val move: Move, val creep: Creep, val trick: Trick, val spider: Boolean = false,
     /** Now and then several come together. */
     val group: Boolean = false)
 
@@ -36,23 +66,23 @@ object Varmints {
     const val PX_PER_M = 600.0
 
     val SPECIES = listOf(
-        Species("mouse", Move.FLOOR, Creep.MILD),
-        Species("gecko", Move.CRAWL, Creep.MILD),
-        Species("frog", Move.HOP, Creep.MILD),
-        Species("snail", Move.CRAWL, Creep.MILD),
-        Species("moth", Move.FLUTTER, Creep.MILD, group = true),
-        Species("pigeon", Move.FLOOR, Creep.MILD, group = true),
-        Species("ladybug", Move.CRAWL, Creep.MILD, group = true),
-        Species("rat", Move.FLOOR, Creep.CREEPY),
-        Species("cockroach", Move.CRAWL, Creep.CREEPY, group = true),
-        Species("mantis", Move.FLOOR, Creep.CREEPY),
-        Species("huntsman", Move.CRAWL, Creep.CREEPY, spider = true),
-        Species("crow", Move.FLOOR, Creep.CREEPY),
-        Species("bat", Move.SWOOP, Creep.CREEPY, group = true),
-        Species("centipede", Move.CRAWL, Creep.NIGHTMARE),
-        Species("wolfspider", Move.CRAWL, Creep.NIGHTMARE, spider = true),
-        Species("scorpion", Move.CRAWL, Creep.NIGHTMARE),
-        Species("hornet", Move.HOVER, Creep.NIGHTMARE),
+        Species("mouse", Move.FLOOR, Creep.MILD, Trick.REAR),
+        Species("gecko", Move.CRAWL, Creep.MILD, Trick.WAG),
+        Species("frog", Move.HOP, Creep.MILD, Trick.LEAP),
+        Species("snail", Move.CRAWL, Creep.MILD, Trick.HIDE),
+        Species("moth", Move.FLUTTER, Creep.MILD, Trick.LOOP, group = true),
+        Species("pigeon", Move.FLOOR, Creep.MILD, Trick.BOW, group = true),
+        Species("ladybug", Move.CRAWL, Creep.MILD, Trick.TWIRL, group = true),
+        Species("rat", Move.FLOOR, Creep.CREEPY, Trick.REAR),
+        Species("cockroach", Move.CRAWL, Creep.CREEPY, Trick.DASH, group = true),
+        Species("mantis", Move.FLOOR, Creep.CREEPY, Trick.STRIKE),
+        Species("huntsman", Move.CRAWL, Creep.CREEPY, Trick.THREAT, spider = true),
+        Species("crow", Move.FLOOR, Creep.CREEPY, Trick.CAW),
+        Species("bat", Move.SWOOP, Creep.CREEPY, Trick.LOOP, group = true),
+        Species("centipede", Move.CRAWL, Creep.NIGHTMARE, Trick.RING),
+        Species("wolfspider", Move.CRAWL, Creep.NIGHTMARE, Trick.THREAT, spider = true),
+        Species("scorpion", Move.CRAWL, Creep.NIGHTMARE, Trick.STING),
+        Species("hornet", Move.HOVER, Creep.NIGHTMARE, Trick.LOOP),
     )
     private val byId = SPECIES.associateBy { it.id }
     fun byId(id: String): Species? = byId[id]

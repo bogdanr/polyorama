@@ -20,12 +20,14 @@ class VarmintsSynth(private val rate: Int) {
         /** Where on this wall, 0 left .. 1 right (a little outside = coming or going). */
         val at: Float,
         /** Metres a second; 0..1 in the air; how often it has called; how often a foot comes down, a second. */
-        val speed: Float, val air: Float, val calls: Int, val steps: Float)
+        val speed: Float, val air: Float, val calls: Int, val steps: Float,
+        /** How often it has called because it was asked to (heard at once), and how hard it is at its trick, 0..1. */
+        val shouts: Int = 0, val act: Float = 0f)
 
     /** The feet: pitch and ring of one step, and how loud. */
     private class Feet(val hz: Double, val ms: Double, val gain: Double)
 
-    private inner class Live(val species: String, var calls: Int) {
+    private inner class Live(val species: String, var calls: Int, var shouts: Int) {
         var seen = true
         var gain = 0.0
         var step = 0.7
@@ -51,9 +53,11 @@ class VarmintsSynth(private val rate: Int) {
         val want = if (!playing) 0.0 else when (level) { 0 -> 0.0; 1 -> 0.4; else -> 1.0 }
         for (l in live.values) l.seen = false
         for (v in now) {
-            val l = live.getOrPut(v.key) { Live(v.species, v.calls).also { it.pitch = 0.94 + 0.12 * ((v.key * 7919 and 1023) / 1023.0) } }
+            val l = live.getOrPut(v.key) { Live(v.species, v.calls, v.shouts).also { it.pitch = 0.94 + 0.12 * ((v.key * 7919 and 1023) / 1023.0) } }
             l.seen = true
+            if (l.species in MUTE) l.calls = v.calls
             if (v.calls != l.calls) { l.calls = v.calls; if (l.call > 6) l.call = 0.0 }
+            if (v.shouts != l.shouts) { l.shouts = v.shouts; if (l.call >= 0.8 * callOf(l.species)) l.call = 0.0 }
             voice(l, v, out, n)
         }
         val it = live.values.iterator()
@@ -86,7 +90,7 @@ class VarmintsSynth(private val rate: Int) {
                 val y = x + a1 * l.y1 + a2 * l.y2; l.y2 = l.y1; l.y1 = y
                 s += y * (1 - r)* 4
             }
-            if (v.air > 0.02f) s += v.air * wings(l, dt)
+            if (v.air > 0.02f) s += v.air * wings(l, dt) * (1 + 0.8 * v.act)
             if (l.call < call) { s += call(l, l.call); l.call += dt } else if (l.call < 99) l.call += dt
             out[i] += (s * l.gain).toFloat()
         }
@@ -110,7 +114,8 @@ class VarmintsSynth(private val rate: Int) {
         else -> 0.0
     }
 
-    private fun callOf(sp: String): Double = when (sp) { "frog" -> 1.3; "crow" -> 1.25; "pigeon" -> 1.9; "rat", "mouse" -> 0.35; "gecko" -> 0.95; "bat" -> 0.3; else -> 0.0 }
+    private fun callOf(sp: String): Double = when (sp) { "frog" -> 1.3; "crow" -> 1.25; "pigeon" -> 1.9; "rat", "mouse" -> 0.35; "gecko" -> 0.95; "bat" -> 0.3
+        "scorpion", "mantis", "cockroach", "centipede", "huntsman", "wolfspider" -> 0.55; else -> 0.0 }
 
     /** One call, [t] seconds into it. */
     private fun call(l: Live, t: Double): Double {
@@ -136,6 +141,9 @@ class VarmintsSynth(private val rate: Int) {
                 (if (m) 0.012 else 0.016) * e * osc((if (m) 6100.0 else 3900.0) * p * (1 + 0.25 * sin(PI * k / 0.07))) }
             // A house gecko's "tchak tchak tchak".
             "gecko" -> { val k = t % 0.18; if (t > 0.9) 0.0 else 0.035 * exp(-k * 90) * (osc(2300 * p * (1 - k)) + 0.6 * rnd()) }
+            // No voice of their own: a dry rattle, only when they are asked to show themselves.
+            "scorpion", "mantis", "cockroach", "centipede", "huntsman", "wolfspider" -> { val k = (t * 34) % 1.0
+                l.lp += (rnd() - l.lp) * 0.55; 0.020 * hump(0.0, 0.55) * exp(-k * 5) * (rnd() - l.lp) }
             "bat" -> { val k = t % 0.055; 0.010 * exp(-k * 160) * osc(8800 - 40000 * k) }
             else -> 0.0
         }
@@ -145,6 +153,7 @@ class VarmintsSynth(private val rate: Int) {
 
     private companion object {
         const val STEP_FALL = 0.985
+        val MUTE = setOf("scorpion", "mantis", "cockroach", "centipede", "huntsman", "wolfspider")
         val FEET = mapOf(
             "cockroach" to Feet(4600.0, 1.2, 0.085), "gecko" to Feet(1500.0, 2.0, 0.05), "frog" to Feet(420.0, 6.0, 0.16),
             "mouse" to Feet(3300.0, 1.2, 0.05), "rat" to Feet(2400.0, 1.8, 0.09), "crow" to Feet(1500.0, 3.0, 0.14),
