@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: Sampler and VMS-1: a new projector gets six ready sound kits and six songs by itself, instead of empty pads
+  ro: Sampler și VMS-1: un proiector nou primește singur șase seturi de sunete și șase melodii gata făcute, în loc de paduri goale
 - en: More to discover, at the end of Apps: what your projector can do with a Kinect, a Muse headband or your own photos, and what comes back for Halloween or in winter. The first Kinect or headband says on the wall what it added to the menu
   ro: Mai multe de descoperit, la capătul rândului Aplicații: ce poate face proiectorul cu un Kinect, cu o bandă Muse sau cu pozele tale și ce revine de Halloween sau iarna. Primul Kinect sau prima bandă spune pe perete ce a adus în meniu
 - en: A code to scan with the phone opens the projector's web page, at the end of the first start and in System
@@ -23,8 +25,8 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Meniul arată doar ce se poate folosi la tine acasă: fără jocuri de Kinect sau de bentiță dacă nu ai avut niciodată una, fără pozele familiei sau Constelația fără server de poze, fără entitate fără fono. Ce ai, dar nu e conectat, rămâne, estompat
 - en: Ghosts and Cemetery come for Halloween, October 15 to November 5. The winter globe stays from December to the end of February, without Santa and the strings of lights after January 7
   ro: Fantomele și Cimitirul vin de Halloween, 15 octombrie - 5 noiembrie. Globul de iarnă stă din decembrie până la sfârșitul lui februarie, după 7 ianuarie fără Moș Crăciun și fără ghirlande
-- en: Learn: a new projector has all the lessons from the start, and Learn shows how to add a child from the phone
-  ro: Învățăm: un proiector nou are toate lecțiile de la început, iar Învățăm arată cum adaugi un copil de pe telefon
+- en: Learn: a new projector has all the lessons from the start, and Learn shows a big code to scan with the phone, to add a child
+  ro: Învățăm: un proiector nou are toate lecțiile de la început, iar Învățăm arată un cod mare de scanat cu telefonul, ca să adaugi un copil
 - en: Learn: time spent in Typing no longer uses up the day's lessons, and choosing a child with the remote no longer opens Typing instead
   ro: Învățăm: timpul de la Tastez nu mai consumă lecțiile zilei, iar alegerea copilului din telecomandă nu mai deschide Tastez în loc de lecție
 - en: Web page, Library, Art: the light paintings come first and show right on their card, each with its picture, date and ✕. A painting deleted by mistake can be brought back for 7 days

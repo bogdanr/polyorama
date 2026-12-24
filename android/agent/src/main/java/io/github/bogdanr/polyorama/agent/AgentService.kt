@@ -486,6 +486,7 @@ class AgentService : Service() {
         appSync = io.github.bogdanr.polyorama.agent.apps.AppSyncer(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
         snowglobe = io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore(this).also { it.start() }
+        io.github.bogdanr.polyorama.agent.vms.VmsReady.start(this)
         // the entity's model gods: the chosen avatar's pack, ahead of the first summon (plan entity-v1, E5b)
         io.github.bogdanr.polyorama.agent.entity.EntityModels.start(this) {
             io.github.bogdanr.polyorama.core.entity.EntityAvatar.of(store.effectiveCluster(io.github.bogdanr.polyorama.agent.entity.Entity.AVATAR)).pack

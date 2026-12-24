@@ -2855,7 +2855,7 @@
     <string name="learn_done_today">Gata pe azi!</string>
     <string name="learn_see_you">Ne vedem mâine.</string>
     <string name="learn_empty">Adaugă un copil de pe telefon</string>
-    <string name="learn_empty_how">Deschide adresa asta pe același Wi-Fi și alege Învățăm. Scrie prenumele și clasa, iar lecțiile pornesc singure aici.</string>
+    <string name="learn_empty_how">Pe același Wi-Fi, îndreaptă camera telefonului spre cod. Scrie prenumele și clasa, iar lecțiile pornesc singure aici.</string>
     <string name="learn_empty_offline">Conectează întâi proiectorul la Wi-Fi, din Setări.</string>
     <!-- Învățăm v2 (plan learn-v2): instrucțiuni spuse, citit, probleme -->
     <string name="learn_say_remote">Alege cu săgețile și apasă OK.</string>

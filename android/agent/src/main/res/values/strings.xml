@@ -2869,7 +2869,7 @@
     <string name="learn_done_today">Done for today!</string>
     <string name="learn_see_you">See you tomorrow.</string>
     <string name="learn_empty">Add a child from your phone</string>
-    <string name="learn_empty_how">Open this address on the same Wi-Fi and pick Learn. Write a first name and the grade, and the lessons start here by themselves.</string>
+    <string name="learn_empty_how">Join the same Wi-Fi and point the phone\'s camera at the code. Write a first name and the grade, and the lessons start here by themselves.</string>
     <string name="learn_empty_offline">Connect the projector to Wi-Fi first, in Settings.</string>
     <!-- Învățăm v2 (plan learn-v2): spoken instructions, reading, word problems -->
     <string name="learn_say_remote">Choose with the arrows and press OK.</string>

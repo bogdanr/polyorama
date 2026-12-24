@@ -54,7 +54,7 @@ export const LEGACY = {
   remote: 'remote/control', walls: HOME, show: 'library/scenes', games: 'library/games', photos: 'library/photos',
   art: 'library/art', journey: 'library/stories', light: 'library/light', music: 'library/music', room: 'room/layout',
   status: 'room/monitor', kinect: 'room/sensors', settings: 'settings/preferences', members: 'room/members',
-  planner: 'room/plan', studio: 'studio/workspace',
+  planner: 'room/plan', studio: 'studio/workspace', learn: 'library/learn',
   'now/remote': 'remote/control', 'now/walls': HOME,
   'play/scenes': 'library/scenes', 'play/music': 'library/music', 'play/light': 'library/light',
   'play/journey': 'library/stories', 'play/games': 'library/games', 'library/moods': 'studio/workspace',

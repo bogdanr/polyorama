@@ -434,28 +434,50 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         override fun draw(c: Canvas, now: Long) {}
     }
 
-    /** No child yet: the parent page adds them. */
-    /** No child yet: where to add one, from a phone. The lessons start by themselves once there is one. */
+    /** No child yet: a code that opens the parent page on a phone. The lessons start by themselves once there is a child. */
     private inner class Empty : Stage() {
         override val name = "empty"
+        private val qr = io.github.bogdanr.polyorama.agent.launcher.QrArt()
         private var checkedAt = 0L
         private var ip: String? = null
         private var done = false
+        private var under: String? = null
         override fun draw(c: Canvas, now: Long) {
             if (now - checkedAt > 1_000 && !done) {
                 checkedAt = now
                 ip = svc?.ipv4()
+                // something else was started from a phone: this page is only a sign, it makes way
+                val scene = svc?.cluster?.view()?.state?.let { if (it.overlay == io.github.bogdanr.polyorama.core.remote.Overlay.SCENE) it.scene else "" }
+                if (scene != null) {
+                    if (under != null && scene != under && scene.isNotEmpty()) { done = true; act.finish(); return }
+                    under = scene
+                }
                 if (children().isNotEmpty()) { done = true; post { begin() } }
             }
-            val w = Design.W - 2 * Design.SAFE
-            kit.title.color = Design.TEXT
-            kit.fitted(c, str(R.string.learn_empty), Design.W / 2, 230f, kit.title, Design.TITLE, w)
-            val at = ip
-            if (at != null) { kit.title.color = Design.wall(svc?.cluster?.prefs?.wall ?: 1); kit.fitted(c, "http://$at:${AgentService.PORT}", Design.W / 2, 350f, kit.title, Design.TITLE, w); kit.title.color = Design.TEXT }
-            kit.msg.color = Design.TEXT
-            var y = 450f
-            for (l in kit.wrap(kit.msg, str(if (at != null) R.string.learn_empty_how else R.string.learn_empty_offline), w)) { c.drawText(l, Design.W / 2, y, kit.msg); y += 48f }
             if (now - stageAt > 600_000) act.finish()
+            val at = ip
+            kit.title.color = Design.TEXT
+            kit.msg.color = Design.TEXT
+            if (at == null) {
+                val w = Design.W - 2 * Design.SAFE
+                kit.fitted(c, str(R.string.learn_empty), Design.W / 2, 300f, kit.title, Design.TITLE, w)
+                kit.fitted(c, str(R.string.learn_empty_offline), Design.W / 2, 390f, kit.msg, Design.LABEL, w)
+                return
+            }
+            val url = "http://$at:${AgentService.PORT}"
+            val left = Design.SAFE + 24f
+            qr.draw(c, "$url/#learn", left, (Design.H - 520f) / 2, 520f) // straight to the children's page
+            val x = left + 520f + 56f
+            val w = Design.W - Design.SAFE - x
+            val align = kit.title.textAlign to kit.msg.textAlign
+            kit.title.textAlign = android.graphics.Paint.Align.LEFT; kit.msg.textAlign = android.graphics.Paint.Align.LEFT
+            kit.fitted(c, str(R.string.learn_empty), x, 190f, kit.title, Design.TITLE, w)
+            var y = 280f
+            for (l in kit.wrap(kit.msg, str(R.string.learn_empty_how), w)) { c.drawText(l, x, y, kit.msg); y += 48f }
+            kit.msg.color = Design.wall(svc?.cluster?.prefs?.wall ?: 1)
+            kit.fitted(c, url, x, y + 40f, kit.msg, Design.LABEL, w)
+            kit.msg.color = Design.TEXT
+            kit.title.textAlign = align.first; kit.msg.textAlign = align.second
         }
     }
 
