@@ -93,8 +93,15 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     private var demoGen = MuseDemo()
     private var demoT0 = 0L
 
-    fun demo(on: Boolean) = h.post {
+    /** A recording played in a loop instead of the demo's own story (dev builds; [replayAt] = the next record). */
+    private var replay: List<Triple<Int, String, ByteArray>> = emptyList()
+    private var replayAt = 0
+    private var replayT0 = 0L
+
+    fun demo(on: Boolean, file: File? = null) = h.post {
         if (on == demo) return@post
+        replay = file?.let { f -> ArrayList<Triple<Int, String, ByteArray>>().also { l -> f.inputStream().use { Recording.read(it) { t, u, p -> l += Triple(t, u, p) } } } } ?: emptyList()
+        replayAt = 0; replayT0 = SystemClock.elapsedRealtime()
         demo = on
         addr?.let { a -> if (streaming) write(MuseProtocol.CMD_HALT); svc.bluetooth.gattRelease(a, this) }
         addr = null; g = null; streaming = false
@@ -114,6 +121,13 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
     private val demoTick = object : Runnable {
         override fun run() {
             if (!demo || !started) return
+            if (replay.isNotEmpty()) {
+                val t = SystemClock.elapsedRealtime() - replayT0 + replay.first().first
+                while (replayAt < replay.size && replay[replayAt].first <= t) replay[replayAt++].let { (_, u, p) -> onChanged(u, p) }
+                if (replayAt >= replay.size) { replayAt = 0; replayT0 = SystemClock.elapsedRealtime(); synchronized(lock) { muse.reset() } }
+                h.postDelayed(this, 20)
+                return
+            }
             val t = (SystemClock.elapsedRealtime() - demoT0) / 1000.0
             demoGen.until(t) { u, p -> onChanged(u, p) }
             h.postDelayed(this, 20)
@@ -410,6 +424,7 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
             "fit" to MuseProtocol.EEG_NAMES.take(4).mapIndexed { i, n -> Json.obj("ch" to n, "fit" to s.fit[i].id, "spread_uv" to r(s.spread[i], 1)) },
             "all_good" to s.allGood, "upside_down" to s.upsideDown, "humming" to s.humming,
             "hum_uv" to s.hum.map { r(it, 1) },
+            "field" to Json.obj("level_uv" to r(s.fieldLevel, 1), "lean" to r(s.fieldLean, 2), "lowest_uv" to r(s.fieldLowest, 1)),
             "bands" to Json.obj(Band.entries.map { it.id to r(s.rel[it.ordinal]) }),
             "bands_log" to Json.obj(Band.entries.map { it.id to r(s.absLog[it.ordinal]) }),
             "calm" to r(s.calm), "focus" to r(s.focus), "baseline_left_s" to r(s.baselineLeftS, 0), "clenching" to s.clenching,
@@ -458,7 +473,12 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         }
         m == "POST" && p == "/api/muse/stop" -> { stopRecording(); Reply(200, Json.of("ok" to true)) }
         m == "POST" && p == "/api/muse/baseline" -> { rebaseline(); Reply(200, Json.of("ok" to true)) }
-        m == "POST" && p == "/api/muse/demo" -> { demo(q["on"] != "0"); Reply(200, Json.of("demo" to (q["on"] != "0"))) }
+        m == "POST" && p == "/api/muse/demo" -> {
+            // ?file= a recording of this wall (files/muse), played in a loop: dev builds only
+            val f = q["file"]?.takeIf { io.github.bogdanr.polyorama.agent.Sys.devBuild(svc) && it.matches(Regex("[A-Za-z0-9-]+\\.bin")) }?.let { File(svc.filesDir, "muse/$it") }
+            if (q["file"] != null && f?.isFile != true) Reply(404, Json.of("error" to "no such recording"))
+            else { demo(q["on"] != "0", f); Reply(200, Json.of("demo" to (q["on"] != "0"))) }
+        }
         m == "GET" && p == "/api/muse/profiles" -> Reply(200, profilesJson())
         m == "POST" && p.startsWith("/api/muse/profiles/") -> try {
             when (p.removePrefix("/api/muse/profiles/")) {

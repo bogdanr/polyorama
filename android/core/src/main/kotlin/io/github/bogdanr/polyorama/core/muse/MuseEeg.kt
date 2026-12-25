@@ -40,6 +40,8 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
     private var humSq = 0.0
     /** Mains hum (50 Hz) before the notch, µV RMS. */
     var humRms = 0.0; private set
+    /** The same, up to the last sample ([humRms] is read 4 times a second). */
+    val humNow get() = sqrt(humSq)
     private var emgSq = 0.0
     private val spec = Spectrum(WINDOW, rate)
 

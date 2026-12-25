@@ -79,6 +79,8 @@ object Catalog {
     const val RELAX = "relax"
     /** Muse lab (plan muse-lab v1): recordings with markers (mind reader, eyes, face, breath, holds). */
     const val MUSE_LAB = "muselab"
+    /** Faces without a card of their own: they open from another one (owner 2026-12-25: the Muse lab is a page of Muse). */
+    val INSIDE = setOf(MUSE_LAB)
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
     const val ARCHEOLOGY = "archeology"
@@ -182,7 +184,7 @@ object Catalog {
         if (m == Mood.APPS) apps
         else if (m == Mood.ADULT && !adult) emptyList()
         // Adult lock plan v3: 18+ items (labelled moods included) only while unlocked.
-        else faces.filter { it.mood == m && it.id !in hide && (floor || it.floor != Need.REQUIRED) && (adult || !r18(it)) }
+        else faces.filter { it.mood == m && it.id !in hide && it.id !in INSIDE && (floor || it.floor != Need.REQUIRED) && (adult || !r18(it)) }
             .sortedBy { if (it.kinect == Need.REQUIRED) 1 else 0 }
             .map { it.id }
     }

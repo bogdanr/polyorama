@@ -635,4 +635,5 @@
     <string name="muse_back">Înapoi</string>
     <string name="muse_ok">OK</string>
     <string name="muse_humming">Zgomot de la priză: îndepărtează laptopul pus la încărcat sau cablul</string>
+    <string name="muse_lab_sub">Înregistrări scurte care învață peretele semnalele tale</string>
 </resources>

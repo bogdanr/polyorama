@@ -23,6 +23,7 @@ class Muse {
     val breath = MuseBreath()
     val glance = MuseGlance()
     val brows = MuseBrows()
+    val field = MuseField()
     private val levelLp = Biquad.lowpass(0.8, MuseProtocol.PPG_HZ)
     private val pitchLp = Biquad.lowpass(0.8, MuseProtocol.IMU_HZ)
     private var ppgSamples = 0L
@@ -82,7 +83,11 @@ class Muse {
             val evs = if (out != null) ArrayList<MuseEeg.Event>(2) else null
             eeg.addPacket(ei, buf, events = evs, number = number)
             evs?.forEach { out?.add(Event.Eeg(it)) }
-            if (ei == 3) signals(out)
+            if (ei == 3) {
+                signals(out)
+                val a = eeg.ch[0]; val b = eeg.ch[3]
+                field.add(a.humNow, b.humNow, a.fit != Fit.OFF, b.fit != Fit.OFF, MuseProtocol.EEG_PER_PACKET.toDouble() / MuseProtocol.EEG_HZ)
+            }
             val tr = eegTrace[ei]
             for (k in 0 until MuseProtocol.EEG_PER_PACKET) {
                 // the filtered value of each sample: the channel ring holds the last 12
@@ -155,7 +160,7 @@ class Muse {
     }
 
     fun reset() {
-        eeg.reset(); heart.reset(); pose.reset(); history.reset(); optics.reset(); breath.reset(); glance.reset(); brows.reset()
+        eeg.reset(); heart.reset(); pose.reset(); history.reset(); optics.reset(); breath.reset(); glance.reset(); brows.reset(); field.reset()
         ppgSamples = 0; ambient = 0.0
         gaps.clear(); packets = 0; repeats = 0; accFresh = false
         eegTrace.forEach { it.fill(0.0) }; imuTrace.forEach { it.fill(0.0) }
@@ -175,6 +180,9 @@ class Muse {
         s.calm = eeg.calm; s.focus = eeg.focus; s.baselineLeftS = eeg.baselineLeftS; s.clenching = eeg.clenching
         for (i in 0 until 4) s.emg[i] = if (eeg.ch[i].fit == Fit.OFF) Double.NaN else eeg.ch[i].emgRms
         for (i in 0 until 4) s.hum[i] = eeg.ch[i].humRms
+        s.fieldLevel = field.level; s.fieldLean = field.lean; s.fieldLowest = field.lowest
+        System.arraycopy(field.hist, 0, s.fieldHist, 0, MuseField.HIST); s.fieldHistPos = field.histPos
+        s.relief = field.relief; s.reliefFrom = field.reliefFrom; s.reliefTo = field.reliefTo
         s.alphaTp = eeg.alphaTp; s.bandsN = eeg.bandsN
         System.arraycopy(heart.logT, 0, s.ibiT, 0, MuseHeart.LOG); System.arraycopy(heart.logIbi, 0, s.ibi, 0, MuseHeart.LOG)
         s.ibiN = heart.logN; s.heartNowS = heart.nowS
@@ -219,6 +227,10 @@ class MuseSnap {
     /** Mains hum per scalp electrode, µV RMS; [humming] = it drowns one: a laptop on its charger on the lap gave 700, without it 3. */
     val hum = DoubleArray(4)
     val humming get() = (0 until 4).any { fit[it] == Fit.POOR && hum[it] > EegChannel.HUM_POOR_UV }
+    /** [MuseField]. */
+    var fieldLevel = Double.NaN; var fieldLean = 0.0; var fieldLowest = Double.NaN
+    val fieldHist = DoubleArray(MuseField.HIST) { Double.NaN }; var fieldHistPos = 0
+    var relief = 0; var reliefFrom = 0.0; var reliefTo = 0.0
     var alphaTp = Double.NaN; var bandsN = 0L
     /** Accepted beats ([MuseHeart.logT] clock, [heartNowS] = now on it), [ibiN] counts all. */
     val ibiT = DoubleArray(MuseHeart.LOG); val ibi = DoubleArray(MuseHeart.LOG); var ibiN = 0L; var heartNowS = 0.0

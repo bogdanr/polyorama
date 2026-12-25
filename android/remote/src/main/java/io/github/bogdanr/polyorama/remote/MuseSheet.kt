@@ -155,6 +155,7 @@ class MuseSheet(private val act: MainActivity) {
     private fun live() {
         body.removeAllViews()
         body.addView(K.button(act, s(R.string.muse_open_wall), style = K.Style.FILLED) { start("/api/muse/open") { sheet.dismiss() } })
+        body.addView(K.group(act, listOf(K.listRow(act, "Muse lab", s(R.string.muse_lab_sub), Glyph.HEADBAND, chevron = true) { app = "muselab"; people() })), K.margins(K.lp(), act, t = 12f))
     }
 
     /** The wall's OK and Back: the lab is waiting for them. */

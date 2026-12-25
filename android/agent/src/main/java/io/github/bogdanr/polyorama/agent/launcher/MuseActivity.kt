@@ -21,6 +21,7 @@ import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.muse.MuseHub
 import io.github.bogdanr.polyorama.core.muse.Band
+import io.github.bogdanr.polyorama.core.muse.EegChannel
 import io.github.bogdanr.polyorama.core.muse.Fit
 import io.github.bogdanr.polyorama.core.muse.Muse
 import io.github.bogdanr.polyorama.core.muse.MuseHead
@@ -46,8 +47,9 @@ private fun paint(size: Float, color: Int, face: String, align: Paint.Align = Pa
  *
  * It opens on the fit view (a head from above, one ring per electrode filling as its contact
  * settles, one hint naming the worst one) and eases into the pages once all four are good:
- * Overview, Waves, Bands, Heart, Motion, Mind. ◀ ▶ change page, OK starts or stops a raw recording,
- * Back leaves. The band streams only while this screen is in front ([MuseHub.listen]).
+ * Overview, Waves, Bands, Heart, Motion, Mind. Two more need no good contact: Electric ([MuseFieldPage],
+ * the mains field that spoils it) and Lab, where OK opens the Muse lab ([MuseLabActivity]). ◀ ▶ change page, OK starts
+ * or stops a raw recording, Back leaves. The band streams only while this screen is in front ([MuseHub.listen]).
  *
  * Colour: the waves are neutral (an oscilloscope on a black wall); colour carries meaning only:
  * the bands go violet (slow) → amber (fast), the heart is magenta. Each frame is guarded: a bad
@@ -60,6 +62,8 @@ class MuseActivity : Activity() {
         if (e !is Muse.Event.Control) events.add(SystemClock.elapsedRealtime() to e.name)
     }
     private var hub: MuseHub? = null
+    /** The lab opened from here: Back in it returns to this screen. */
+    private var toLab = false
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
 
@@ -72,6 +76,7 @@ class MuseActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        toLab = false
         KeyBus.attach(this)
         AgentService.instance?.cluster?.keysHere() // or the menu below opens this again at each OK another wall hears
         attach()
@@ -96,14 +101,20 @@ class MuseActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isFinishing) finish()
+        if (!isFinishing && !toLab) finish()
+    }
+
+    private fun openLab() {
+        if (toLab) return
+        toLab = true
+        startActivity(android.content.Intent(this, MuseLabActivity::class.java))
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> view.page(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> view.page(1)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> view.toggleRecording()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (view.onLab) openLab() else view.toggleRecording()
             else -> return super.onKeyDown(keyCode, event)
         }
         return true
@@ -112,13 +123,19 @@ class MuseActivity : Activity() {
     private enum class Page(val title: Int) {
         OVERVIEW(R.string.muse_page_overview), WAVES(R.string.muse_page_waves), BANDS(R.string.muse_page_bands),
         HEART(R.string.muse_page_heart), MOTION(R.string.muse_page_motion), MIND(R.string.muse_page_mind),
+        ELECTRIC(R.string.muse_page_electric), LAB(R.string.muse_page_lab);
+
+        /** Shown whatever the electrodes' contact. */
+        val free get() = this == ELECTRIC || this == LAB
     }
 
     private inner class MuseView(ctx: Context) : View(ctx) {
         private val snap = MuseSnap()
         private var page = Page.OVERVIEW
         private var pageAt = 0L
-        private var prevPage = Page.OVERVIEW
+        private val field = MuseFieldPage(ctx)
+        private var relief = -1
+        val onLab get() = page == Page.LAB
 
         // Fit: ms of good contact per electrode (full at FIT_MS), when the fit view started, live view fade.
         private val goodMs = FloatArray(4)
@@ -194,10 +211,9 @@ class MuseActivity : Activity() {
         init { setBackgroundColor(Color.BLACK) }
 
         fun page(d: Int) {
-            if (fitting) return
-            prevPage = page
             page = Page.entries[Math.floorMod(page.ordinal + d, Page.entries.size)]
             pageAt = SystemClock.elapsedRealtime()
+            if (page == Page.ELECTRIC) field.opened(pageAt)
             invalidate()
         }
 
@@ -212,7 +228,7 @@ class MuseActivity : Activity() {
             }
         }
 
-        private fun flash(s: String) { toast = s; toastUntil = SystemClock.elapsedRealtime() + 3000 }
+        private fun flash(s: String, ms: Long = 3000) { toast = s; toastUntil = SystemClock.elapsedRealtime() + ms }
 
         override fun onDraw(c: Canvas) {
             try {
@@ -232,6 +248,8 @@ class MuseActivity : Activity() {
             c.drawColor(Color.BLACK)
             c.scale(width / Design.W, height / Design.H)
             val h = attach()
+            if (h != null) header(c, h, now)
+            if (page == Page.LAB) { faded(c, now) { labPage(c) }; return }
             if (h == null) { message(c, R.string.muse_connecting, now); return }
             when (h.state) {
                 MuseHub.State.NO_HEADBAND -> { message(c, R.string.muse_no_headband, now, spin = false); return }
@@ -242,6 +260,9 @@ class MuseActivity : Activity() {
             h.snapshot(snap)
             if (!snap.eegLive) { message(c, R.string.muse_waiting, now); return }
             if (snap.upsideDown) { message(c, R.string.muse_upside_down, now, spin = false); return }
+            // the laptop was put away: say how much that helped (whatever page is open)
+            if (relief < 0) relief = snap.relief
+            if (snap.relief != relief) { relief = snap.relief; flash(context.getString(R.string.muse_field_relief, snap.reliefFrom.roundToInt(), snap.reliefTo.roundToInt()), 6000) }
             // Fit progress: fills while ok or good, drains twice as fast otherwise.
             for (i in 0 until 4) goodMs[i] = if (snap.fit[i] >= Fit.OK) min(FIT_MS, goodMs[i] + dt) else max(0f, goodMs[i] - 2 * dt)
             val allFull = goodMs.all { it >= FIT_MS }
@@ -255,23 +276,27 @@ class MuseActivity : Activity() {
             } else if (fitSince == 0L) fitSince = now
             spectrogram(now)  // every page: the Bands page opens on the last 74 s, not on black
             poseTick(now, dt)
+            if (page == Page.ELECTRIC) { faded(c, now) { field.draw(c, snap, now, dt) }; return }
             if (fitting) { fitView(c, now); return }
             val a = ease((now - liveAt) / Design.PAGE_MS.toFloat())
             c.saveLayerAlpha(0f, 0f, Design.W, Design.H, (255 * a).toInt())
-            header(c, h, now)
-            val pa = ease((now - pageAt) / Design.PAGE_MS.toFloat())
-            c.saveLayerAlpha(0f, 0f, Design.W, Design.H, (255 * pa).toInt())
-            when (page) {
+            faded(c, now) { when (page) {
                 Page.OVERVIEW -> overview(c, now)
                 Page.WAVES -> wavesPage(c, now)
                 Page.BANDS -> bandsPage(c)
                 Page.HEART -> heartPage(c)
                 Page.MOTION -> motionPage(c, now)
                 Page.MIND -> mindPage(c)
-            }
-            c.restore()
+                else -> {}
+            } }
             c.restore()
             while (events.size > 40) events.poll()
+        }
+
+        private inline fun faded(c: Canvas, now: Long, draw: () -> Unit) {
+            c.saveLayerAlpha(0f, 0f, Design.W, Design.H, (255 * ease((now - pageAt) / Design.PAGE_MS.toFloat())).toInt())
+            draw()
+            c.restore()
         }
 
         private fun ease(t: Float): Float { val u = t.coerceIn(0f, 1f); return 1 - (1 - u) * (1 - u) * (1 - u) }
@@ -297,9 +322,9 @@ class MuseActivity : Activity() {
         private val elY = floatArrayOf(0.22f, -0.80f, -0.80f, 0.22f)
 
         private fun fitView(c: Canvas, now: Long) {
-            val cx = Design.W / 2; val cy = 370f; val rr = 190f
+            val cx = Design.W / 2; val cy = 410f; val rr = 175f
             val done = goodMs.count { it >= FIT_MS }
-            c.drawText(context.getString(if (done == 4) R.string.muse_fit_good else R.string.muse_fit_title), cx, 112f, pFitTitle)
+            c.drawText(context.getString(if (done == 4) R.string.muse_fit_good else R.string.muse_fit_title), cx, 158f, pFitTitle)
             // The head: outline, nose, ears.
             line.color = Design.DIM; line.strokeWidth = Design.STROKE
             c.drawCircle(cx, cy, rr, line)
@@ -325,7 +350,7 @@ class MuseActivity : Activity() {
                 fill.color = when (f) {
                     Fit.GOOD -> if (prog >= 1f) Design.accent(3) else Design.TEXT
                     Fit.OK -> Design.TEXT
-                    Fit.POOR -> Design.DIM
+                    Fit.POOR -> if (snap.hum[i] > EegChannel.HUM_POOR_UV) Design.accent(1) else Design.DIM
                     Fit.OFF -> Design.FAINT
                 }
                 c.drawCircle(x, y, if (f == Fit.OFF) 8f else 14f, fill)
@@ -336,30 +361,47 @@ class MuseActivity : Activity() {
             // One hint: the worst electrode; the water tip only after 30 s of trying.
             val w = (0 until 4).filter { goodMs[it] < FIT_MS }.minByOrNull { snap.fit[it].ordinal * 10_000 + goodMs[it] }
             val hint = when {
+                snap.humming -> R.string.muse_humming
                 w == null -> R.string.muse_fit_hold
                 now - fitSince > 30_000 && (now / 6000) % 2 == 1L -> R.string.muse_fit_wet
                 else -> FIT_HINTS[w]
             }
-            c.drawText(context.getString(hint), cx, 660f, pHint)
+            c.drawText(context.getString(hint) + if (snap.humming) " (${humUv()} µV)" else "", cx, 672f, pHint)
+        }
+
+        /** The loudest hum of an electrode it spoils, µV. */
+        private fun humUv() = (0 until 4).filter { snap.fit[it] == Fit.POOR }.maxOfOrNull { snap.hum[it] }?.roundToInt() ?: 0
+
+        /** The page's hint, or what spoils the signal now. */
+        private fun hintLine(c: Canvas, y: Float, hint: Int?) {
+            if (snap.humming) { pHint.color = Design.accent(1); c.drawText(context.getString(R.string.muse_humming) + " (${humUv()} µV)", Design.W / 2, y, pHint); pHint.color = Design.TEXT }
+            else if (hint != null) c.drawText(context.getString(hint), Design.W / 2, y, pBodyC)
+        }
+
+        private fun labPage(c: Canvas) {
+            line.color = Design.TEXT; line.strokeWidth = Design.STROKE
+            r.set(Design.W / 2 - 60, 200f, Design.W / 2 + 60, 320f)
+            Icon.HEADBAND.draw(c, r, line)
+            c.drawText(context.getString(R.string.item_muse_lab), Design.W / 2, 420f, pFitTitle)
+            c.drawText(context.getString(R.string.item_muse_lab_hint), Design.W / 2, 480f, pHint)
+            c.drawText(context.getString(R.string.muse_lab_open), Design.W / 2, 640f, pHint)
         }
 
         // ---- Header: title, pages, battery, recording -------------------------------------------
 
         private fun header(c: Canvas, h: MuseHub, now: Long) {
-            c.drawText(h.name ?: "Muse", Design.SAFE, 84f, pTitle)
             if (now < toastUntil) {
                 pHint.alpha = (255 * min(1f, (toastUntil - now) / 400f)).toInt()
-                c.drawText(toast, Design.W / 2, 82f, pHint)
+                c.drawText(toast, Design.SAFE + pHint.measureText(toast) / 2, 82f, pHint)
                 pHint.alpha = 255
             } else {
                 // Page names, the current one lit.
                 val names = Page.entries.map { context.getString(it.title) }
                 val gap = 30f
-                val total = names.sumOf { pTab.measureText(it).toDouble() }.toFloat() + gap * (names.size - 1)
-                var x = Design.W / 2 - total / 2 + 30
+                var x = Design.SAFE
                 for ((i, n) in names.withIndex()) {
                     val wd = pTab.measureText(n)
-                    pTab.color = if (i == page.ordinal) Design.TEXT else Design.FAINT
+                    pTab.color = if (i == page.ordinal) Design.TEXT else Design.DIM
                     c.drawText(n, x + wd / 2, 82f, pTab)
                     if (i == page.ordinal) { fill.color = Design.TEXT; c.drawRect(x, 96f, x + wd, 99f, fill) }
                     x += wd + gap
@@ -399,6 +441,7 @@ class MuseActivity : Activity() {
             mirrorHead(c, 96f, 624f, 30f, detail = false)
             gauge(c, R.string.muse_calm, snap.calm, 170f, 300f, 632f)
             gauge(c, R.string.muse_focus, snap.focus, 470f, 300f, 632f)
+            hintLine(c, 702f, null)
         }
 
         /** [n] traces in lanes between [top] and [bottom], with blink and clench marks. */
@@ -666,13 +709,19 @@ class MuseActivity : Activity() {
         // ---- Pages ----------------------------------------------------------------------------
 
         private fun wavesPage(c: Canvas, now: Long) {
-            traces(c, now, 5, Design.SAFE, 128f, Design.W - Design.SAFE, 640f, labels = true)
-            pBodyR.color = Design.DIM
+            traces(c, now, 5, Design.SAFE, 128f, Design.W - Design.SAFE - 190f, 640f, labels = true)
             for (i in 0 until 5) {
+                pBodyR.color = Design.DIM
                 val y = 128f + (640f - 128f) / 5 * i + 30
                 c.drawText("±${scale[i].roundToInt()} µV", Design.W - Design.SAFE, y, pBodyR)
+                // the mains hum the filter takes out of this wave
+                if (i < 4) {
+                    if (snap.hum[i] > EegChannel.HUM_POOR_UV) pBodyR.color = Design.accent(1)
+                    c.drawText("50 Hz  ${snap.hum[i].roundToInt()} µV", Design.W - Design.SAFE, y + 36f, pBodyR)
+                }
             }
-            c.drawText(context.getString(R.string.muse_waves_hint), Design.W / 2, 690f, pBodyC)
+            pBodyR.color = Design.DIM
+            hintLine(c, 690f, R.string.muse_waves_hint)
         }
 
         /** Shifts one column in every 250 ms; each cell = the mean of the four spectra at that Hz. */

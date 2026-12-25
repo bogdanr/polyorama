@@ -13,7 +13,7 @@ object Discover {
 
     /** The groups of a menu that leaves out [hide]; empty = everything is there already. */
     fun groups(hide: Set<String>, epochMs: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Group> {
-        val out = Catalog.builtIn.filter { it.id in hide && !Catalog.r18(it) }
+        val out = Catalog.builtIn.filter { it.id in hide && it.id !in Catalog.INSIDE && !Catalog.r18(it) }
         fun of(way: Way, f: (Face) -> Boolean) = Group(way, out.filter(f).map { it.id })
         return (listOf(
             of(Way.KINECT) { it.kinect == Need.REQUIRED },

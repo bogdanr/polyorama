@@ -117,8 +117,8 @@ class NavTest {
         val back = press(s, Key.LEFT).state
         assertEquals(calm to 8, back.page to back.focusOn(calm))
         assertFalse(press(home, Key.LEFT).changed) // the very first item: nothing before it
-        // Discover's last item (the Muse lab, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity, Muse Live) goes on into Learn (maths, Tastez), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
-        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 7 }, menu = true).sanitized(layout)
+        // Discover's last item (Muse, after Sun, Moon, Archaeology, Anaglyph, Prism, the entity; the Muse lab is a page of it) goes on into Learn (maths, Tastez), then Create, Play (Pong, Stick Fight, Light painting), Play's into Party, Party's into Apps; Apps' last item (System) stops.
+        val lastDiscover = UiState(page = discover, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[discover] = 6 }, menu = true).sanitized(layout)
         val maths = press(lastDiscover, Key.RIGHT).state
         assertEquals(learn to 0, maths.let { it.page to it.focusOn(learn) })
         // Tastez (plan typing-v1) after the maths, once released (this layout hides nothing)

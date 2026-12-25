@@ -637,4 +637,5 @@
     <string name="muse_back">Back</string>
     <string name="muse_ok">OK</string>
     <string name="muse_humming">Mains hum: move away from a laptop on its charger or a cable</string>
+    <string name="muse_lab_sub">Short recordings that teach the wall your signals</string>
 </resources>

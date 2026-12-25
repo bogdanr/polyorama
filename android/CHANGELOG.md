@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-25
+- en: Muse: a new Electric page shows the electric field around you, felt by the headband: turn your head and its lines turn, come near a charger and they crowd in. Muse Live names what spoils the signal and says when it got better. The Muse lab is now a page of Muse, on one card
+  ro: Muse: o pagină nouă, Electric, arată câmpul electric din jurul tău, simțit de bandă: întorci capul și liniile se întorc, te apropii de un încărcător și se îndesesc. Muse Live spune ce strică semnalul și când s-a îmbunătățit. Laboratorul Muse e acum o pagină din Muse, pe un singur card
 - en: Muse lab: it says when mains hum (a laptop on its charger, a cable) drowns the ear sensors. The eyes-closed part takes 15 seconds instead of 30, with soft notes on the way and a louder bell at the end
   ro: Laboratorul Muse: îți spune când zgomotul de la priză (un laptop la încărcat, un cablu) acoperă senzorii de la urechi. Partea cu ochii închiși ține 15 secunde în loc de 30, cu note blânde pe parcurs și un clopoțel mai tare la final
 - en: Muse: the wall and the phone say when the band is on upside down, and the lab no longer starts a recording by itself that way. In the phone app, Muse lab and Unwind ask who wears the band: pick a name, add one, choose the part and press OK from the phone. One OK on the remote is enough again
