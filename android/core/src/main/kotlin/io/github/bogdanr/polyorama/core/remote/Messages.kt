@@ -137,9 +137,10 @@ sealed class Msg {
 
     /**
      * Sent every second by every agent: liveness plus the sender's copy of the state. [net] is
-     * optional on the wire (a peer on an older build sends none and ignores ours).
+     * optional on the wire (a peer on an older build sends none and ignores ours). [card]: the sender
+     * has a USB sound card (a last `u:1` token, the same way), for [RoomVolume.HOLD_STOP].
      */
-    data class Hello(override val from: Int, val awake: Boolean, val state: UiState, val net: HelloNet? = null) : Msg()
+    data class Hello(override val from: Int, val awake: Boolean, val state: UiState, val net: HelloNet? = null, val card: Boolean = false) : Msg()
     data class KeyMsg(override val from: Int, val press: Press) : Msg()
     data class StateMsg(override val from: Int, val state: UiState) : Msg()
 }
@@ -152,7 +153,7 @@ object MsgCodec {
     private const val MAGIC = "HY3"
 
     fun encode(m: Msg): String = when (m) {
-        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state) + vol(m.state) + picks(m.state)
+        is Msg.Hello -> "$MAGIC H ${m.from} ${if (m.awake) 1 else 0} ${state(m.state)}" + (m.net?.let { " " + net(it) } ?: "") + pace(m.state) + vol(m.state) + picks(m.state) + (if (m.card) " u:1" else "")
         is Msg.KeyMsg -> m.press.let { p -> "$MAGIC K ${m.from} ${p.origin} ${p.seq} ${p.key} ${p.repeat} ${p.tMs} ${if (p.long) 1 else 0}" }
         is Msg.StateMsg -> "$MAGIC S ${m.from} ${state(m.state)}" + pace(m.state) + vol(m.state) + picks(m.state)
     }
@@ -162,7 +163,7 @@ object MsgCodec {
         if (f.size < 3 || f[0] != MAGIC) null else {
             val from = f[2].toInt()
             when (f[1]) {
-                "H" -> Msg.Hello(from, f[3] == "1", picked(voled(paced(state(f, 4), f, 4), f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net))
+                "H" -> Msg.Hello(from, f[3] == "1", picked(voled(paced(state(f, 4), f, 4), f, 4), f, 4), f.getOrNull(4 + STATE_FIELDS)?.let(::net), "u:1" in f.drop(4 + STATE_FIELDS))
                 "K" -> Msg.KeyMsg(from, Press(f[3].toInt(), f[4].toLong(), Key.valueOf(f[5]), f[6].toInt(), f[7].toLong(), f[8] == "1"))
                 "S" -> Msg.StateMsg(from, picked(voled(paced(state(f, 3), f, 3), f, 3), f, 3))
                 else -> null

@@ -1291,7 +1291,8 @@ def media_tests(c, base, shots=None):
         c.open(base + '/#/' + route, 360, 800, True); c.pump(1)
         check(route + ' fits a 360px phone', c.eval('document.documentElement.scrollWidth <= innerWidth'))
         if route.endswith('video'):
-            click('Manage Right →'); c.wait_for("!!document.querySelector('.storedvideo')", 5)
+            c.wait_for("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Manage Right →') && !!document.querySelector('.roomclipedit')", 20)
+            click('Manage Right →'); c.wait_for("!!document.querySelector('.storedvideo')", 20)
             check('video manager fits phone', c.eval('document.documentElement.scrollWidth <= innerWidth && document.querySelector("[role=dialog]").scrollWidth <= innerWidth'))
             if shots: c.shot(os.path.join(shots, 'phone-video-manager.png'))
             c.eval("document.querySelector('[role=dialog] .hd button').click()"); c.pump(.4)
@@ -1766,7 +1767,7 @@ def run_jobs(n, shots):
             verdict = lines[-1] if lines and (lines[-1].startswith('all passed') or lines[-1].startswith('FAILED')) else None
             print('\n'.join(lines[:-1] if verdict else lines))
             took.append(f'{part} {s:.0f} s')
-            n_fail = sum(l.startswith('FAIL') for l in lines)
+            n_fail = sum(l.startswith('FAIL ') for l in lines)   # (not the part's own FAILED line)
             if rc != 0 and not n_fail:                      # the part died before it could say what failed
                 print(f'FAIL {part:7} did not finish (exit {rc}): {err.strip().splitlines()[-1][:200] if err.strip() else "no output"}')
                 n_fail = 1

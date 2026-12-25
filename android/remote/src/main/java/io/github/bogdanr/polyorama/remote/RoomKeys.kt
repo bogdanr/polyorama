@@ -30,7 +30,7 @@ object RoomKeys {
         val now = SystemClock.uptimeMillis()
         if (now - sentAt < EVERY_MS || (e.repeatCount > 0 && ask.startsWith("mute"))) return true
         sentAt = now
-        Net.post("/api/volume?$ask") { r ->
+        Net.post("/api/volume?$ask" + if (e.repeatCount > 0) "&held=1" else "") { r ->
             if (act.isFinishing || act.isDestroyed) return@post
             if (r == null || !r.has("volume")) {
                 // no wall answered: the phone's own volume after all

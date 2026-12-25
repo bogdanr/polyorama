@@ -63,6 +63,45 @@ class RoomVolumeTest {
         r.nodes.forEach { assertFalse(it.state.vol.muted); assertEquals(65, it.state.vol.level) }
     }
 
+    /** Holds Up for [n] frames from [t0]. */
+    private fun hold(r: Room, t0: Long, n: Int) { for (i in 0 until n) r.press(Key.VOL_UP, t0 + i * 100, repeat = i) }
+
+    @Test
+    fun withACardOnAnyWallAHeldUpStopsAt80UntilPressedAgain() {
+        val r = Room(layout)
+        r.nodes[2].card = true                     // not the wall that applies the keys
+        r.hello(1_000)
+        assertFalse(r.nodes[2].isActive(1_000))
+        r.deliver(0, r.nodes[0].setVolume(RoomVolume(62), 1_100), 1_100)
+        hold(r, 1_500, 12)
+        r.nodes.forEach { assertEquals(80, it.state.vol.level) }
+        r.hello(3_000)
+        hold(r, 3_500, 1)
+        assertEquals(85, r.nodes[0].state.vol.level)
+        r.hello(4_000)
+        hold(r, 4_500, 8)
+        assertEquals(100, r.nodes[0].state.vol.level)
+    }
+
+    @Test
+    fun withoutACardAHeldUpGoesOn() {
+        val r = Room(layout)
+        r.hello(1_000)
+        r.deliver(0, r.nodes[0].setVolume(RoomVolume(60), 1_100), 1_100)
+        hold(r, 1_500, 10)
+        assertEquals(100, r.nodes[0].state.vol.level)
+    }
+
+    @Test
+    fun theCardRidesOnTheHelloWithAndWithoutLinkFacts() {
+        val s = UiState(rev = 3, writer = 1, vol = RoomVolume(55))
+        val net = io.github.bogdanr.polyorama.core.remote.HelloNet(5, 6, 7)
+        for (n in listOf(null, net)) for (c in listOf(true, false)) {
+            val m = Msg.Hello(1, true, s, n, c)
+            assertEquals(m, MsgCodec.decode(MsgCodec.encode(m)))
+        }
+    }
+
     @Test
     fun volumeWorksOverAnAppAndLeavesTheOverlayAlone() {
         val n = RemoteNode(wall = 0, layout = layout)

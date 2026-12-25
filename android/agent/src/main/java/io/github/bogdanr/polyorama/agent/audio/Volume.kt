@@ -39,8 +39,11 @@ import kotlin.math.roundToInt
  * start is reached in a short ramp from below, never a jump up. A USB sound card plugged in or out
  * (Android keeps one volume per output) gets the room's level again at once.
  *
+ * With a USB sound card (the 5.1 speakers; owner 2026-12-25), three rules: a projector that boots starts the room at
+ * [RoomVolume.START_MAX] at most, so does a video app opened on it, and a held volume Up stops at [RoomVolume.HOLD_STOP].
+ *
  *   GET  /api/volume   {"volume":0-100,"muted":b,"trim":n,"heard":0-100,"level":n,"max":n}
- *   POST /api/volume   volume=0-100 | step=up|down | mute=1|0|toggle
+ *   POST /api/volume   volume=0-100 | step=up|down [held=1: a key held down] | mute=1|0|toggle
  */
 object Volume {
     private const val STREAM = AudioManager.STREAM_MUSIC
@@ -63,6 +66,11 @@ object Volume {
     @Volatile private var quietUntil = 0L
     private var started = false
     private var ramped = false
+    /** This unit has a USB sound card (main thread). */
+    private var card = false
+    private var videoOpen: io.github.bogdanr.polyorama.core.audio.VideoOpen? = null
+    /** How long after the projector's start the room's level still counts as the boot's (the other walls may answer late). */
+    private const val BOOT_MS = 180_000L
 
     private fun am(ctx: Context) = ctx.getSystemService(AudioManager::class.java)
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("agent", Context.MODE_PRIVATE)
@@ -98,9 +106,9 @@ object Volume {
     }
 
     /** One step of the room's volume (the quick menu). */
-    fun step(up: Boolean, who: String) {
+    fun step(up: Boolean, who: String, repeat: Int = 0) {
         val svc = AgentService.instance ?: return
-        room.press(if (up) Key.VOL_UP else Key.VOL_DOWN, 0, 1)?.let { setRoom(svc, it, who) }
+        room.press(if (up) Key.VOL_UP else Key.VOL_DOWN, repeat, 1, svc.cluster.cardInRoom())?.let { setRoom(svc, it, who) }
     }
 
     fun toggleMute(who: String) {
@@ -111,6 +119,7 @@ object Volume {
     fun start(svc: AgentService) {
         if (started) return
         started = true
+        look(svc)
         svc.cluster.addListener { s, _ -> onState(svc, s) }
         // No wall said anything yet (the whole room just started): the saved level, else what Android plays.
         main.postDelayed({ seed(svc) }, 3_000)
@@ -133,9 +142,35 @@ object Volume {
         AgentLog.add("volume: room starts at $lv (${if (saved != null) "saved" else "as Android had it"})")
     }
 
+    /** Whether a USB sound card is there now. True when it just came. */
+    private fun look(svc: AgentService): Boolean {
+        val was = card
+        card = try {
+            am(svc).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
+        } catch (e: RuntimeException) { was }
+        svc.cluster.setCard(card)
+        return card && !was
+    }
+
+    /** Just booted with the card, and [v] is a level from before (saved, or the other walls'), not one somebody sets now. */
+    private fun bootTooLoud(svc: AgentService, v: RoomVolume) = card && v.level > RoomVolume.START_MAX &&
+        SystemClock.elapsedRealtime() < BOOT_MS && !(v.tMs > 0 && svc.showMs() - v.tMs < 3_000)
+
+    private fun quieter(svc: AgentService, v: RoomVolume, why: String) {
+        AgentLog.add("volume: ${v.level} -> ${RoomVolume.START_MAX}, $why (USB sound card)")
+        svc.cluster.setVolume(RoomVolume(RoomVolume.START_MAX, v.muted, svc.showMs()))
+    }
+
+    /** What is in front, every 2 s from the lamp's loop: a video app opened on the card starts at [RoomVolume.START_MAX] at most. */
+    fun front(svc: AgentService, pkg: String?, home: Boolean) = main.post {
+        val opened = (videoOpen ?: io.github.bogdanr.polyorama.core.audio.VideoOpen(svc.packageName).also { videoOpen = it }).step(pkg, home)
+        if (opened && card && room.level > RoomVolume.START_MAX) quieter(svc, room, "$pkg opened")
+    }.let {}
+
     private fun onState(svc: AgentService, s: UiState) {
         val v = s.vol
         if (!v.known || v == room) return
+        if (bootTooLoud(svc, v)) { quieter(svc, v, "the projector started"); return }
         val first = !room.known
         room = v
         apply(svc, v)
@@ -208,6 +243,7 @@ object Volume {
     /** A USB card (or headphones) came or went: Android switched to that output's own volume. */
     private fun outputs(svc: AgentService, list: Array<out AudioDeviceInfo>) {
         if (list.none { it.isSink }) return
+        if (look(svc) && room.known && bootTooLoud(svc, room)) quieter(svc, room, "the projector started")
         outputSwitched(svc)
     }
 
@@ -244,7 +280,7 @@ object Volume {
             val v = q["volume"]?.toIntOrNull()
             val next = when {
                 v != null && v in 0..100 -> room.copy(level = v, muted = false)
-                q["step"] == "up" -> room.press(Key.VOL_UP, 0, 1)
+                q["step"] == "up" -> room.press(Key.VOL_UP, if (q["held"] == "1") 1 else 0, 1, svc.cluster.cardInRoom())
                 q["step"] == "down" -> room.press(Key.VOL_DOWN, 0, 1)
                 q["mute"] == "1" -> room.copy(muted = true)
                 q["mute"] == "0" -> room.copy(muted = false)

@@ -72,7 +72,7 @@ class QuickMenuActivity : Activity() {
         when (key) {
             Key.UP -> sel = (sel - 1).coerceAtLeast(0)
             Key.DOWN -> sel = (sel + 1).coerceAtMost(items.size - 1)
-            Key.LEFT, Key.RIGHT -> if (items[sel] == R.string.quick_volume) Volume.step(key == Key.RIGHT, "quick menu")
+            Key.LEFT, Key.RIGHT -> if (items[sel] == R.string.quick_volume) Volume.step(key == Key.RIGHT, "quick menu", e.repeatCount)
             Key.OK -> pick()
             Key.BACK, Key.MENU -> finish()
             else -> return super.dispatchKeyEvent(e)

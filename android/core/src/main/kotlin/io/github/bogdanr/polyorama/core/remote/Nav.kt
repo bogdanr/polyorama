@@ -156,7 +156,7 @@ object Nav {
         else -> null
     }
 
-    fun reduce(s: UiState, p: Press, layout: Layout, writer: Int, live: List<Int> = listOf(writer), order: List<Int> = emptyList()): Result {
+    fun reduce(s: UiState, p: Press, layout: Layout, writer: Int, live: List<Int> = listOf(writer), order: List<Int> = emptyList(), card: Boolean = false): Result {
         val clean = s.sanitized(layout)
         val none = Result(s, changed = false)
         val walls = Walls.sort(live, order)
@@ -181,7 +181,7 @@ object Nav {
 
         // Volume (plan v2): the room's, on every wall, over anything (an app in front, a scene, the
         // lamp); the menu and the overlay stay as they are.
-        if (p.key in RoomVolume.KEYS) return s.vol.press(p.key, p.repeat, p.tMs)?.let { Result(w(s.copy(vol = it))) } ?: none
+        if (p.key in RoomVolume.KEYS) return s.vol.press(p.key, p.repeat, p.tMs, card)?.let { Result(w(s.copy(vol = it))) } ?: none
 
         // Home: the main menu, from anything. The menu opens on what ran, and nothing runs behind it any more.
         if (p.key == Key.HOME) {

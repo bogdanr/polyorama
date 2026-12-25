@@ -12,10 +12,15 @@ package io.github.bogdanr.polyorama.core.remote
 data class RoomVolume(val level: Int = -1, val muted: Boolean = false, val tMs: Long = 0) {
     val known get() = level >= 0
 
-    /** One press of [key] (VOL_UP / VOL_DOWN / MUTE) at [tMs]; null = not a volume key or nothing to do. */
-    fun press(key: Key, repeat: Int, tMs: Long): RoomVolume? = when (key) {
+    /**
+     * One press of [key] (VOL_UP / VOL_DOWN / MUTE) at [tMs]; null = not a volume key or nothing to do.
+     * [card]: the room has a USB sound card, so a held Up stops at [HOLD_STOP]; a new press goes on from there.
+     */
+    fun press(key: Key, repeat: Int, tMs: Long, card: Boolean = false): RoomVolume? = when (key) {
         // Up or down also unmutes, like a TV: the level shown is the level heard.
-        Key.VOL_UP -> if (!known) null else copy(level = (level + STEP).coerceAtMost(MAX), muted = false, tMs = tMs)
+        Key.VOL_UP -> if (!known) null
+            else if (card && repeat > 0 && level <= HOLD_STOP && level + STEP > HOLD_STOP) (if (level == HOLD_STOP) null else copy(level = HOLD_STOP, muted = false, tMs = tMs))
+            else copy(level = (level + STEP).coerceAtMost(MAX), muted = false, tMs = tMs)
         Key.VOL_DOWN -> if (!known) null else copy(level = (level - STEP).coerceAtLeast(0), muted = false, tMs = tMs)
         // Held, mute would flicker: only the first frame toggles.
         Key.MUTE -> if (!known || repeat > 0) null else copy(muted = !muted, tMs = tMs)
@@ -28,6 +33,10 @@ data class RoomVolume(val level: Int = -1, val muted: Boolean = false, val tMs: 
     companion object {
         const val STEP = 5
         const val MAX = 100
+        /** With a USB sound card (the 5.1 speakers; owner 2026-12-25): the most a boot or a video app opening starts with. */
+        const val START_MAX = 30
+        /** With a USB sound card: where a held volume Up stops until it is pressed again. */
+        const val HOLD_STOP = 80
         val KEYS = setOf(Key.VOL_UP, Key.VOL_DOWN, Key.MUTE)
 
         fun parse(s: String): RoomVolume? = try {

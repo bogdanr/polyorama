@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-25
+- en: With a USB sound card (5.1 speakers), the volume starts at 30% at most when the projector starts and when Plex, YouTube or another video app opens; holding volume up stops at 80%, press again to go higher
+  ro: Cu o placă de sunet USB (boxe 5.1), volumul pornește de la cel mult 30% la pornirea proiectorului și când se deschide Plex, YouTube sau altă aplicație video; ținut apăsat, volumul se oprește la 80%, apasă din nou ca să urci mai mult
+
 ## 2026-12-24
 - en: The Muse screens listen to the remote alone again: in a room with several projectors, OK used to open the same screen over and over. "Who is wearing the band?" shows a code to scan to add your name
   ro: Ecranele Muse ascultă din nou doar ele de telecomandă: într-o cameră cu mai multe proiectoare, OK deschidea iar și iar același ecran. „Cine poartă banda?” arată un cod de scanat ca să-ți adaugi numele

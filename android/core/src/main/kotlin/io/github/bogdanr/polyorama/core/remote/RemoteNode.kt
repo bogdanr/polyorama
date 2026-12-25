@@ -30,6 +30,8 @@ class RemoteNode(
     var cluster = true
     /** This unit's lamp/screen is on. A sleeping unit is not live and never active. */
     var awake = true
+    /** This unit has a USB sound card (the 5.1 speakers). */
+    var card = false
     /** 0 = never: otherwise the active wall dims to ambient after this long without a press. */
     var idleMs = 0L
     /** Projector numbers in the room's reading order ([Walls]); empty = number order. */
@@ -57,6 +59,8 @@ class RemoteNode(
     private val peers = HashMap<Int, Long>()
     /** Walls that said they sleep (their Hello: awake = false). A wall merely not heard is not here. */
     private val asleep = HashSet<Int>()
+    /** Peers that said they have a USB sound card. */
+    private val cards = HashSet<Int>()
     /** While standing in for a target that is only unheard: since when, and whether an app was in front then. */
     private var standSinceMs = 0L
     private var standOverApp = false
@@ -82,6 +86,9 @@ class RemoteNode(
         return Walls.sort(l.distinct(), order)
     }
 
+    /** A live projector of the room has a USB sound card: the volume keys mind it whichever wall applies them. */
+    fun cardInRoom(nowMs: Long) = card || everyLive(nowMs).any { it != wall && it in cards }
+
     /** The wall the remote commands now, or -1 if nothing is awake. */
     fun activeWall(nowMs: Long): Int = Walls.active(state.target, live(nowMs), order)
 
@@ -105,6 +112,7 @@ class RemoteNode(
         val out = when (m) {
             is Msg.Hello -> {
                 if (m.awake) { peers[m.from] = nowMs; asleep -= m.from } else { peers.remove(m.from); asleep += m.from }
+                if (m.card) cards += m.from else cards -= m.from
                 merge(m.state)
             }
             is Msg.KeyMsg -> { peers.putIfAbsent(m.from, nowMs); handle(m.press, nowMs) }
@@ -121,7 +129,7 @@ class RemoteNode(
             nowMs - lastInputMs > idleMs) {
             out += write(Nav.idle(mine(), wall))
         }
-        if (cluster) out += Out(send = listOf(Msg.Hello(wall, awake, state)))
+        if (cluster) out += Out(send = listOf(Msg.Hello(wall, awake, state, card = card)))
         return out
     }
 
@@ -219,7 +227,8 @@ class RemoteNode(
      */
     fun adopt(old: RemoteNode) {
         adopt(old.state)
-        if (cluster && old.cluster) { peers.putAll(old.peers); asleep += old.asleep }
+        if (cluster && old.cluster) { peers.putAll(old.peers); asleep += old.asleep; cards += old.cards }
+        card = old.card
         standSinceMs = old.standSinceMs
         standOverApp = old.standOverApp
         old.pool.since(Long.MIN_VALUE).forEach { pool.offer(it) }
@@ -241,7 +250,7 @@ class RemoteNode(
     private fun apply(p: Press, nowMs: Long): Out {
         if (state.covers(p, windowMs)) return Out()
         val base = mine(claim = usesMenuHere(p))
-        val r = Nav.reduce(base, p, layout, wall, live(nowMs), order)
+        val r = Nav.reduce(base, p, layout, wall, live(nowMs), order, cardInRoom(nowMs))
         // A key the scene takes itself (archaeology: turn, zoom) changes no menu state.
         if (!r.changed) return Out(effects = listOfNotNull(r.effect))
         applied++

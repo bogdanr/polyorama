@@ -276,6 +276,12 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
     /** The room's volume (volume plan v2): from the web UI, the phone, HA, or the seed at start. */
     fun setVolume(v: io.github.bogdanr.polyorama.core.remote.RoomVolume) = exec { node.setVolume(v, showMs()) }
 
+    /** This unit has a USB sound card; the other walls hear it with the next hello. */
+    fun setCard(on: Boolean) { synchronized(lock) { node.card = on } }
+
+    /** Any live projector of the room has one ([io.github.bogdanr.polyorama.core.remote.RoomVolume.HOLD_STOP]). */
+    fun cardInRoom(): Boolean = synchronized(lock) { node.cardInRoom(showMs()) }
+
     /** The projector as a lamp (plan light-fixtures v3): from HA, the web UI or the on-wall menu. */
     fun setLight(l: LightState, replay: Boolean = false) = exec { node.setLight(l, showMs(), replay) }
 
