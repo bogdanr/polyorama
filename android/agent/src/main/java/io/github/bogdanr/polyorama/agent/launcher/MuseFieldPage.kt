@@ -34,6 +34,7 @@ internal class MuseFieldPage(private val ctx: Context) {
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; strokeCap = Paint.Cap.BUTT }
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val path = Path()
+    private val art = MuseHeadArt()
     private val r = RectF()
 
     /** One field line: its points [GRID] px apart along the field, and the step (0..3) of strength it comes in at. */
@@ -95,6 +96,8 @@ internal class MuseFieldPage(private val ctx: Context) {
         c.save()
         c.clipRect(0f, TOP, Design.W, BOTTOM)
         c.translate(CX, CY)
+        // the lines are worked out around a circle; a head is longer than it is wide
+        c.scale(HEAD_PX * 0.73f / HEAD, HEAD_PX * 0.94f / HEAD)
         c.rotate(90f + 90f * lean)
         // the dashes swing about their place: the charges in the air go nowhere, 50 times a second (here about once)
         val shift = (sin(now % SWING_MS * 2 * PI / SWING_MS) * DASH_EVERY * 0.4).toFloat()
@@ -131,18 +134,13 @@ internal class MuseFieldPage(private val ctx: Context) {
 
     /** From above, nose up; each ear's dot grows with its own hum. */
     private fun head(c: Canvas, s: MuseSnap) {
-        pFill.color = Color.BLACK
-        c.drawCircle(CX, CY, HEAD, pFill)
-        pLine.color = Design.TEXT; pLine.alpha = 255; pLine.strokeWidth = Design.STROKE
-        c.drawCircle(CX, CY, HEAD, pLine)
-        path.reset(); path.moveTo(CX - 18, CY - HEAD + 2); path.lineTo(CX, CY - HEAD - 24); path.lineTo(CX + 18, CY - HEAD + 2)
-        pFill.color = Color.BLACK; c.drawPath(path, pFill); c.drawPath(path, pLine)
-        for ((ch, side) in EARS) {
+        art.draw(c, CX, CY, HEAD_PX, fromAbove = true)
+        val e = art.head.electrodes
+        for (ch in EARS) {
             val on = s.fit[ch] != Fit.OFF
             pFill.color = if (on) Design.mix(Design.accent(0), Design.accent(1), strength) else Design.FAINT
-            c.drawCircle(CX + side * (HEAD - 8f), CY + 14f, if (on) 9f + 17f * MuseField.strength(s.hum[ch]).toFloat() else 8f, pFill)
+            c.drawCircle(e[2 * ch], e[2 * ch + 1], if (on) 9f + 17f * MuseField.strength(s.hum[ch]).toFloat() else 8f, pFill)
         }
-        pLine.strokeWidth = 3f
     }
 
     /** The last minute, on the scale of [MuseField.strength]. */
@@ -162,7 +160,9 @@ internal class MuseFieldPage(private val ctx: Context) {
     private companion object {
         const val CX = Design.W / 2
         const val CY = 350f
+        /** The circle the lines bend around, and the head drawn over it, px a head unit. */
         const val HEAD = 92f
+        const val HEAD_PX = 122f
         const val TOP = 112f
         const val BOTTOM = 586f
         const val LINES = 30
@@ -174,6 +174,6 @@ internal class MuseFieldPage(private val ctx: Context) {
         const val SWING_MS = 1400L
         const val HINT_MS = 9000L
         val TIER_AT = floatArrayOf(0f, 0.12f, 0.38f, 0.65f)
-        val EARS = listOf(0 to -1f, 3 to 1f)
+        val EARS = intArrayOf(0, 3)
     }
 }

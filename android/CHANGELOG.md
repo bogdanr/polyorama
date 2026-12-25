@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-25
+- en: Muse: a new, realistic head drawn in a few pen strokes, the same on every page. It turns with you, blinks, looks aside, raises its brows, clenches its jaw, and a dot on its band beats with your heart
+  ro: Muse: un cap nou, realist, desenat din câteva linii, același pe toate paginile. Se întoarce odată cu tine, clipește, privește în lateral, ridică sprâncenele, încleștează maxilarul, iar un punct de pe bandă bate odată cu inima ta
 - en: Muse: a new Electric page shows the electric field around you, felt by the headband: turn your head and its lines turn, come near a charger and they crowd in. Muse Live names what spoils the signal and says when it got better. The Muse lab is now a page of Muse, on one card
   ro: Muse: o pagină nouă, Electric, arată câmpul electric din jurul tău, simțit de bandă: întorci capul și liniile se întorc, te apropii de un încărcător și se îndesesc. Muse Live spune ce strică semnalul și când s-a îmbunătățit. Laboratorul Muse e acum o pagină din Muse, pe un singur card
 - en: Muse lab: it says when mains hum (a laptop on its charger, a cable) drowns the ear sensors. The eyes-closed part takes 15 seconds instead of 30, with soft notes on the way and a louder bell at the end
