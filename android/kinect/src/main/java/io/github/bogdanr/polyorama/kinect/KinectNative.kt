@@ -13,8 +13,8 @@ object KinectNative {
     const val GRID_N = GRID_W * GRID_H
     /** Biggest body record (header + 8 people + 80x60 mask). */
     const val REC_MAX = 32 + 8 * 100 + 80 * 60 / 8
-    /** KBF1 + the "KBX2" staples extension (kbody.h KB_REC2_MAX): what [nativeWaitBody] can return. */
-    const val REC2_MAX = REC_MAX + 28 + 8 * ((2 + 2 + 8 + 6 * 24 + 2) + 192 * 6)
+    /** KBF1 + the "KBX2" staples extension (kbody.h KB_REC2_MAX) + "KBL1" (kball.h): what [nativeWaitBody] can return. */
+    const val REC2_MAX = REC_MAX + 28 + 8 * ((2 + 2 + 8 + 10 * 24 + 2) + 384 * 6) + 8 + 32 * 8
 
     const val VIDEO_NONE = 0
     const val VIDEO_RGB = 1
@@ -48,6 +48,8 @@ object KinectNative {
     @JvmStatic external fun nativeFrameNv12(kind: Int, step: Int, out: ByteArray): Int
 
     @JvmStatic external fun nativeBodyRate(hz: Int)
+    /** Ball-sized things ("KBL1", kball.c) in every body record while [on]; returns the cost, ms a frame. */
+    @JvmStatic external fun nativeBalls(on: Boolean): Double
     /**
      * Depth read at [hz] frames a second while the stream (and the IR projector) runs on; 0 = every frame
      * (kjni.c sip). Ignored while a viewer, a calibration capture or the depth recorder needs every frame.

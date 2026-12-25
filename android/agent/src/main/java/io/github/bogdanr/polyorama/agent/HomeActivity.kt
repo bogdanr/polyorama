@@ -666,6 +666,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         // the scene here put its sound under the game (p1 2026-10-29). onResume renders again.
         if (!resumed && (io.github.bogdanr.polyorama.agent.launcher.PongActivity.current != null ||
                 io.github.bogdanr.polyorama.agent.launcher.FightActivity.current != null ||
+                io.github.bogdanr.polyorama.agent.launcher.DuckActivity.current != null ||
                 io.github.bogdanr.polyorama.agent.sport.SportActivity.current != null ||
                 io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current != null)) return
         val t0 = System.nanoTime()
@@ -849,6 +850,7 @@ class HomeActivity : Activity(), Cluster.Listener {
                 !picking && !setupOn && !showStatus && !lightOn && !recreating && ShapePreview.active(showMs()) == null &&
                 io.github.bogdanr.polyorama.agent.launcher.PongActivity.current == null &&
                 io.github.bogdanr.polyorama.agent.launcher.FightActivity.current == null &&
+                io.github.bogdanr.polyorama.agent.launcher.DuckActivity.current == null &&
                 io.github.bogdanr.polyorama.agent.launcher.PaintActivity.current == null &&
                 io.github.bogdanr.polyorama.agent.sport.SportActivity.current == null &&
                 io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current == null)
@@ -1448,7 +1450,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         when {
             r.ok -> Unit
             id == io.github.bogdanr.polyorama.core.catalog.Catalog.PONG || id == io.github.bogdanr.polyorama.core.catalog.Catalog.FIGHT ||
-                id == io.github.bogdanr.polyorama.core.catalog.Catalog.PAINT || id == io.github.bogdanr.polyorama.core.catalog.Catalog.SPORT ->
+                id == io.github.bogdanr.polyorama.core.catalog.Catalog.PAINT || id == io.github.bogdanr.polyorama.core.catalog.Catalog.DUCK || id == io.github.bogdanr.polyorama.core.catalog.Catalog.SPORT ->
                 menu.flash(getString(R.string.card_needs_camera))
             else -> menu.flash(getString(R.string.flash_cannot_open))
         }

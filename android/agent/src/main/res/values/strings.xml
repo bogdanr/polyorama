@@ -1944,6 +1944,31 @@
     <string name="snd_film_off">Other apps play as Android sends them, not through this setup.</string>
     <string name="snd_receiver">Films and apps</string>
     <string name="snd_remove">Remove the speaker setup</string>
+    <!-- The sly duck (plan ball-games v1) -->
+    <string name="item_duck">The sly duck</string>
+    <string name="item_duck_hint">Throw a real ball at the wall and hit it</string>
+    <string name="duck_starting">The duck is on its way…</string>
+    <string name="duck_no_calibration">The Kinect must be calibrated first</string>
+    <string name="duck_level_easy">On the log</string>
+    <string name="duck_level_medium">On the pond</string>
+    <string name="duck_level_hard">In flight</string>
+    <string name="duck_how_easy">Throw the ball at the duck!</string>
+    <string name="duck_how_medium">Quick, before it dives again!</string>
+    <string name="duck_how_hard">Throw a little ahead of it!</string>
+    <string name="duck_head">In the head!</string>
+    <string name="duck_far">From afar!</string>
+    <string name="duck_dragonfly">The dragonfly!</string>
+    <string name="duck_frog">Poor frog</string>
+    <string name="duck_ling">Not the ducklings!</string>
+    <string name="duck_close">Too close! Step back and it comes out</string>
+    <string name="duck_run">%1$d points in %2$d s</string>
+    <string name="duck_record">Record %1$d</string>
+    <string name="duck_record_new">A new record!</string>
+    <string name="cs_duck_level">The sly duck: level at the start</string>
+    <string name="cs_opt_duck_level_easy">On the log (it sits still)</string>
+    <string name="cs_opt_duck_level_medium">On the pond (it comes up and dives again)</string>
+    <string name="cs_opt_duck_level_hard">In flight</string>
+    <string name="note_duck_level">Ten feathers lead to the next level. The duck starts smaller on each level, grows after a miss and shrinks after a hit. Quick hits one after another are worth up to three times as many points. The dragonfly is worth 30, the frog 5; a duckling costs 15.</string>
     <!-- Stick Fight (plan kinect-stick-fight v4) -->
     <string name="item_fight">Stick Fight</string>
     <string name="item_fight_hint">Box with your stick man, two players</string>

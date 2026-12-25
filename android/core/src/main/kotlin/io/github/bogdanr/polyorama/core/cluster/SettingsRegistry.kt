@@ -331,6 +331,10 @@ object SettingsRegistry {
         // How far apart (m) two real people stand when their stick men can touch (owner 2026-10-29: 1 m).
         SettingDef("fight_contact_m", C, E, "games", "1.0", listOf("0.8", "1.0", "1.2", "1.5"), note = "note_fight_contact_m",
             category = R, section = Section.GAMES, order = 70, needs = Cams.KINECT),
+        // The sly duck (plan ball-games v1): the level a game starts on; ten feathers lead to the next.
+        SettingDef("duck_level", C, E, "games", "easy",
+            io.github.bogdanr.polyorama.core.game.duck.DuckLevel.ids, note = "note_duck_level",
+            category = R, section = Section.GAMES, order = 80, needs = Cams.KINECT),
         // Music visuals (plan kinect-instruments-v5 M1.3): the favourite visuals, one list for every
         // wall (preset file names joined by '|', MusicSync.favsValue). Set by the picker, not a form.
         SettingDef("music_favs", C, SettingDef.Type.TEXT, "music", "", min = 0, max = 4000,
@@ -583,6 +587,7 @@ object SettingsRegistry {
         "chroma_left" to "Left eye shift (mm)", "chroma_right" to "Right eye shift (mm)", "chroma_green" to "Green shift (mm)",
         "chroma_red_light" to "Red light (%)", "chroma_green_light" to "Green light (%)", "chroma_blue_light" to "Blue light (%)",
         "fight_rounds" to "Stick Fight rounds", "fight_bot" to "Stick Fight dummy", "fight_contact_m" to "Stick Fight reach (m)",
+        "duck_level" to "Duck level",
         // Projectors
         "name" to "Name", "wall" to "Wall number", "power_on" to "Power on",
         "pic_mode" to "Picture mode", "volume" to "Volume", "volume_trim" to "Volume trim", "brightness" to "Brightness", "contrast" to "Contrast",

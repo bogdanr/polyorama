@@ -38,7 +38,12 @@ class BodyFrame(
     val mask: ByteArray?,
     /** The KBX2 header, null for a plain KBF1 record. */
     val ext: Ext? = null,
+    /** Ball-sized things in this frame (kball.c), only while a ball game asks for them; [BallTracker] tells a throw. */
+    val balls: List<Ball> = emptyList(),
 ) {
+    /** Centre in the image (0..1), distance along the optical axis (m), pixels. */
+    class Ball(val u: Float, val v: Float, val d: Float, val pixels: Int)
+
     /** Pipeline timing of this step (stage timestamps, plan 2.1). */
     class Ext(
         val rollDeg: Float,
@@ -142,6 +147,7 @@ class BodyFrame(
         const val F_BY_HEIGHT = 32
         const val EXT_MAGIC = 0x3258424b
         const val EXT_HEAD = 28
+        const val BALL_MAGIC = 0x314c424b
         const val X_HEAD = 0x0001
         const val X_HAND0 = 0x0002
         const val X_HAND1 = 0x0004
@@ -195,7 +201,21 @@ class BodyFrame(
             val mask = if (maskBytes > 0) ByteArray(maskBytes).also { bb.get(it) } else null
             val ext = decodeExt(bb, people)
             return BodyFrame(seq, (tHi shl 32) or tLo, pitch, mount, flags and 4 != 0, flags and 2 != 0, step,
-                people, mw, mh, mask, ext)
+                people, mw, mh, mask, ext, decodeBalls(bb))
+        }
+
+        /** "KBL1" after the other parts, if any (kball.h). */
+        private fun decodeBalls(bb: ByteBuffer): List<Ball> {
+            if (bb.remaining() < 8 || bb.getInt(bb.position()) != BALL_MAGIC) return emptyList()
+            bb.int
+            val n = bb.short.toInt() and 0xffff
+            bb.short
+            if (bb.remaining() < n * 8) return emptyList()
+            return List(n) {
+                val u = bb.short.toInt() and 0xffff; val v = bb.short.toInt() and 0xffff
+                val mm = bb.short.toInt() and 0xffff; val px = bb.short.toInt() and 0xffff
+                Ball((u / 16f + 0.5f) / 640f, (v / 16f + 0.5f) / 480f, mm / 1000f, px)
+            }
         }
 
         /** KBX2 after the record, if any; a malformed one is ignored (the KBF1 part still counts). */

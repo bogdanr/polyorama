@@ -123,6 +123,7 @@ object Tiles {
                     Catalog.RELAX -> Triple(Icon.UNWIND, R.string.item_relax, R.string.item_relax_hint)
                     Catalog.MUSE_LAB -> Triple(Icon.HEADBAND, R.string.item_muse_lab, R.string.item_muse_lab_hint)
                     Catalog.SPORT -> Triple(Icon.SPORT, R.string.item_sport, R.string.item_sport_hint)
+                    Catalog.DUCK -> Triple(Icon.DUCK, R.string.item_duck, R.string.item_duck_hint)
                     Catalog.PAINT -> Triple(Icon.BRUSH, R.string.item_paint, R.string.item_paint_hint)
                     "embers" -> Triple(Icon.SPARK, R.string.scene_embers, R.string.item_embers_hint)
                     "skin" -> Triple(Icon.LAMP, R.string.scene_skin, R.string.item_skin_hint)

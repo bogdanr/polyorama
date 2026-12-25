@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-25
+- en: The sly duck, a new game in Play for a projector with a Kinect: throw a real tennis ball at the duck on the wall. It sits, then hides under the water, then flies past; quick hits multiply the points, and it flees from whoever comes too near
+  ro: Rața șmecheră, un joc nou la Joacă pentru un proiector cu Kinect: arunci o minge de tenis adevărată în rața de pe perete. Întâi stă, apoi se ascunde sub apă, apoi zboară; loviturile rapide înmulțesc punctele, iar de cine vine prea aproape fuge
 - en: Muse: a new, realistic head drawn in a few pen strokes, the same on every page. It turns with you, blinks, looks aside, raises its brows, clenches its jaw, and a dot on its band beats with your heart
   ro: Muse: un cap nou, realist, desenat din câteva linii, același pe toate paginile. Se întoarce odată cu tine, clipește, privește în lateral, ridică sprâncenele, încleștează maxilarul, iar un punct de pe bandă bate odată cu inima ta
 - en: Muse: a new Electric page shows the electric field around you, felt by the headband: turn your head and its lines turn, come near a charger and they crowd in. Muse Live names what spoils the signal and says when it got better. The Muse lab is now a page of Muse, on one card

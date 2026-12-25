@@ -300,6 +300,8 @@ class KinectBridge(private val svc: AgentService) {
         // The body rate the feed's consumers need (KinectFx: presence alone under another app, 2026-12-04).
         val feedHz = link.wantHz
         if (s.optInt("feed_hz", -1) != feedHz) args += "feed_hz" to feedHz
+        // A ball game is open (plan ball-games): the whole depth frame is searched for balls.
+        if (s.optBoolean("balls") != link.wantBalls) args += "balls" to (if (link.wantBalls) 1 else 0)
         if (args.isNotEmpty()) {
             val r = call("POST", "/lab?" + form(*args.toTypedArray()))
             if (!r.ok) AgentLog.add("kinect: lab settings refused: ${r.code} ${r.text.take(100)}")

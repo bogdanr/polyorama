@@ -83,6 +83,8 @@ object Catalog {
     val INSIDE = setOf(MUSE_LAB)
     /** Light painting (plan light-painting v1): paint with light on the Kinect's wall only. */
     const val PAINT = "paint"
+    /** The sly duck (plan ball-games v1): a real ball thrown at a duck on the Kinect's wall. */
+    const val DUCK = "duck"
     const val ARCHEOLOGY = "archeology"
     /** The entity (plan entity-v1): the voice assistant, summoned from the menu (the remote's mic key later). */
     const val ENTITY = "entity"
@@ -150,6 +152,7 @@ object Catalog {
         Face(PONG, "pong", Mood.PLAY, kinect = Need.REQUIRED),
         Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),
         Face(PAINT, "paint", Mood.PLAY, kinect = Need.REQUIRED),
+        Face(DUCK, "duck", Mood.PLAY, kinect = Need.REQUIRED),
         // Sport (plan sport-v1): a programme that builds muscle for an adult, a game of jumps for a child.
         Face(SPORT, "sport", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a

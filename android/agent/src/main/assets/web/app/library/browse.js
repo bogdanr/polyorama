@@ -15,7 +15,7 @@ export const CATEGORIES = [
 /** Library items with a How to play page (SMC-PAD plan PD8). */
 const HELP = { vms: 'vms', instrument: 'synth' }
 const categoryLabel = i => ({ scene: 'ux_scenes', ambient: 'ux_scenes', game: 'web_games_title', art: 'art_title_page', photos: 'photos_title', visual: 'scene_music', video: 'card_video', story: 'ux_stories', show: 'ux_shows', instrument: 'instrument_library' }[i.kind] || 'ux_scenes')
-const itemKind = i => ['pong', 'fight', 'paint'].includes(i.id) ? 'game' : i.kind
+const itemKind = i => ['pong', 'fight', 'duck', 'paint'].includes(i.id) ? 'game' : i.kind
 const playable = i => !['system', 'add_app'].includes(i.id) && ['scene', 'ambient', 'game', 'instrument'].includes(itemKind(i))
 const itemPath = i => i.detailPath || (i.id === 'music' ? 'library/music' : i.id === 'gallery' ? 'library/photos'
   : i.id === 'constellation' ? 'library/stories' : i.kind === 'video' ? 'library/video' : null)

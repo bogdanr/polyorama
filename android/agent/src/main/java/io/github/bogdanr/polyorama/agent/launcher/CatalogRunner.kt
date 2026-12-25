@@ -102,6 +102,10 @@ class CatalogRunner(private val svc: AgentService) {
             Result(true, started = id)
         }
         Catalog.PAINT -> paint(who)
+        Catalog.DUCK -> {
+            if (!svc.duck.hasCamera()) Result(false, "no camera on this wall")
+            else { openDuck(); AgentLog.add("catalog: duck by $who"); Result(true, started = id) }
+        }
         // Învățăm (plan learn-v1): on this wall, "Who is learning now?" first; [settings] child= picks one.
         Catalog.LEARN -> {
             openLearn(settings["child"])
@@ -204,6 +208,12 @@ class CatalogRunner(private val svc: AgentService) {
         openFight()
         AgentLog.add("catalog: fight by $who")
         return Result(true, started = Catalog.FIGHT)
+    }
+
+    /** The duck's pond in front of the launcher; [preview] = without a Kinect. */
+    fun openDuck(preview: Boolean = false) {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        launch(Intent(svc, DuckActivity::class.java).putExtra(DuckActivity.EXTRA_PREVIEW, preview))
     }
 
     /** The fight screen in front of the launcher (also `POST /api/games/fight?action=open`). */

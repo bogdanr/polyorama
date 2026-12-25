@@ -138,6 +138,8 @@ enum class Icon {
     BUG,
     // Stick Fight (plan kinect-stick-fight v4): two stick men, the left one punching.
     FIGHT,
+    // The sly duck (plan ball-games v1): a duck on the water (web icons.js, same geometry).
+    DUCK,
     // Bluetooth devices plan v1: the rune and one icon per kind (web icons.js, same geometry).
     BT, SPEAKER, HEADPHONES, GAMEPAD, KEYS, HEADBAND, KEYBOARD, REMOTE,
     // Light painting (plan light-painting v1): a brush trailing a curl of light.
@@ -443,6 +445,14 @@ enum class Icon {
                 c.drawPath(path, p)
                 path.reset(); path.moveTo(75f, 42f); path.lineTo(64f, 46f); path.lineTo(66f, 36f)
                 c.drawPath(path, p)
+            }
+            // Head with its bill, breast, back and tail; the water under it.
+            DUCK -> {
+                path.moveTo(16f, 40f); path.lineTo(28f, 33f); path.cubicTo(28f, 16f, 54f, 16f, 54f, 34f); path.cubicTo(54f, 46f, 46f, 48f, 52f, 54f)
+                path.cubicTo(62f, 60f, 74f, 56f, 88f, 42f); path.cubicTo(90f, 62f, 78f, 74f, 58f, 74f); path.lineTo(46f, 74f); path.cubicTo(28f, 74f, 24f, 58f, 34f, 46f); path.lineTo(16f, 40f)
+                path.moveTo(10f, 86f); path.cubicTo(22f, 80f, 30f, 92f, 42f, 86f); path.cubicTo(54f, 80f, 62f, 92f, 74f, 86f); path.lineTo(90f, 86f)
+                c.drawPath(path, p)
+                c.drawCircle(42f, 32f, 2f, p)
             }
             BT -> {
                 path.moveTo(30f, 32f); path.lineTo(70f, 68f); path.lineTo(50f, 86f); path.lineTo(50f, 14f)

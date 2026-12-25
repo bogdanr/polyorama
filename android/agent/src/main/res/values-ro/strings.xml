@@ -1929,6 +1929,31 @@
     <string name="snd_film_off">Celelalte aplicații se aud cum le trimite Android, nu prin această configurare.</string>
     <string name="snd_receiver">Filme și aplicații</string>
     <string name="snd_remove">Șterge configurația boxelor</string>
+    <!-- The sly duck (plan ball-games v1) -->
+    <string name="item_duck">Rața șmecheră</string>
+    <string name="item_duck_hint">Arunci o minge adevărată în perete și o nimerești</string>
+    <string name="duck_starting">Rața e pe drum…</string>
+    <string name="duck_no_calibration">Mai întâi trebuie calibrat Kinectul</string>
+    <string name="duck_level_easy">Pe buștean</string>
+    <string name="duck_level_medium">Pe iaz</string>
+    <string name="duck_level_hard">În zbor</string>
+    <string name="duck_how_easy">Aruncă mingea în rață!</string>
+    <string name="duck_how_medium">Repede, până nu se scufundă iar!</string>
+    <string name="duck_how_hard">Aruncă puțin înaintea ei!</string>
+    <string name="duck_head">În cap!</string>
+    <string name="duck_far">De departe!</string>
+    <string name="duck_dragonfly">Libelula!</string>
+    <string name="duck_frog">Biata broască</string>
+    <string name="duck_ling">Nu bobocii!</string>
+    <string name="duck_close">Prea aproape! Dă-te înapoi și iese</string>
+    <string name="duck_run">%1$d puncte în %2$d s</string>
+    <string name="duck_record">Record %1$d</string>
+    <string name="duck_record_new">Record nou!</string>
+    <string name="cs_duck_level">Rața șmecheră: nivelul de început</string>
+    <string name="cs_opt_duck_level_easy">Pe buștean (stă pe loc)</string>
+    <string name="cs_opt_duck_level_medium">Pe iaz (iese și se scufundă iar)</string>
+    <string name="cs_opt_duck_level_hard">În zbor</string>
+    <string name="note_duck_level">Zece pene duc la nivelul următor. Rața e mai mică la fiecare nivel, crește după o ratare și se micșorează după o lovitură. Loviturile rapide, una după alta, valorează până la de trei ori mai multe puncte. Libelula aduce 30, broasca 5; un boboc te costă 15.</string>
     <!-- Stick Fight (plan kinect-stick-fight v4) -->
     <string name="item_fight">Luptă cu bețe</string>
     <string name="item_fight_hint">Boxează cu omulețul tău, doi jucători</string>

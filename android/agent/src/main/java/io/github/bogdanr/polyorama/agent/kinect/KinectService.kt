@@ -514,6 +514,7 @@ class KinectService : Service() {
                 q["screen_dark"]?.let { H.screenDark = it == "1" || it == "true" }
                 q["presence"]?.let { H.presence = it == "1" || it == "true" }
                 q["camera"]?.let { H.camera = it == "1" || it == "true" }
+                q["balls"]?.let { H.balls = it == "1" }
                 q["feed_hz"]?.toIntOrNull()?.let { H.feedHz = it }
                 q["mount_h"]?.toDoubleOrNull()?.let { H.mountH = if (it in 0.5..5.0) it else 0.0 }
                 H.poke()

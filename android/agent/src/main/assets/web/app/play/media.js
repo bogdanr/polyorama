@@ -46,8 +46,8 @@ export function useWallMedia(walls, kind) {
             const storage = t.status === 'fulfilled' ? t.value?.storage : null
             record = v.status === 'fulfilled' ? { data: v.value, storage } : { error: v.reason.message, storage }
           } else {
-            const results = await Promise.allSettled(['pong', 'fight', 'paint'].map(g => api(memberPath(w.unit_id, '/api/games/' + g)).then(checked)))
-            record = Object.fromEntries(results.map((r, i) => [['pong', 'fight', 'paint'][i], r.status === 'fulfilled' ? r.value : { error: r.reason.message }]))
+            const results = await Promise.allSettled(['pong', 'fight', 'duck', 'paint'].map(g => api(memberPath(w.unit_id, '/api/games/' + g)).then(checked)))
+            record = Object.fromEntries(results.map((r, i) => [['pong', 'fight', 'duck', 'paint'][i], r.status === 'fulfilled' ? r.value : { error: r.reason.message }]))
           }
         } catch (e) { record = { error: e.message } }
       }

@@ -26,6 +26,7 @@
 #include <libfreenect.h>
 #include <libfreenect_registration.h>
 
+#include "kball.h"
 #include "kbody.h"
 #include "kcal.h"
 
@@ -70,6 +71,8 @@ static long light_n; /* frame means pushed since the colour stream started */
 static freenect_registration kreg; /* factory depth->colour registration of the open device */
 static int kreg_ok;
 static volatile int body_hz;     /* 0 = body pipeline off */
+static volatile int ball_on;     /* a ball game is open: kball.c on every body step's frame */
+static volatile double t_ball;
 
 /* ---- sip (2026-12-04) ----
  * The Kinect sends depth at a fixed 30 fps, and reading it costs the same whatever the body pipeline
@@ -109,7 +112,8 @@ static uint8_t packed_new[KB_DEPTH_PACKED_BYTES + KB_PAD], packed_work[KB_DEPTH_
 static double grid_mono; /* now_ms() at arrival, for the wait stage */
 
 /* newest body record (KBF1 + KBX2) */
-static uint8_t rec_buf[KB_REC2_MAX];
+#define REC_CAP (KB_REC2_MAX + KBALL_REC_MAX)
+static uint8_t rec_buf[REC_CAP];
 static int rec_len;
 static uint32_t rec_seq;
 
@@ -294,7 +298,8 @@ static void *body_loop(void *arg) {
     (void)arg;
     double w0 = now_ms(), c0 = thread_cpu_ms(), last = 0;
     kb_result *res = calloc(1, sizeof *res);
-    uint8_t *rec = malloc(KB_REC2_MAX);
+    uint8_t *rec = malloc(REC_CAP);
+    int balls = 0;
     /* A frame waited 7-20 ms (up to 40) for this thread behind the drawing (p4 2026-11-04, tracking v3):
      * raised like the event thread, a little lower (it is not the USB deadline) */
     int pr = setpriority(PRIO_PROCESS, (id_t)gettid(), -10);
@@ -346,6 +351,15 @@ static void *body_loop(void *arg) {
         res->step_ms = (float)t_body;
         res->wait_ms = (float)(last - arrived);
         int n = kb_record2(res, 1, rec, KB_REC2_MAX);
+        if (n > 0 && ball_on) {
+            kb_ball b[KBALL_MAX];
+            double b0 = now_ms();
+            if (!balls) kball_reset(); /* the room may have changed since the last game */
+            balls = 1;
+            int nb = kball_step(packed_work, b);
+            n += kball_record(b, nb, rec + n, KBALL_REC_MAX);
+            EMA(t_ball, now_ms() - b0);
+        } else if (!ball_on) balls = 0;
         if (n > 0) {
             pthread_mutex_lock(&recmu);
             memcpy(rec_buf, rec, n);
@@ -847,6 +861,13 @@ JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
     body_hz = hz < 0 ? 0 : hz > 30 ? 30 : hz;
 }
 
+/* Ball-sized things in every body record ("KBL1", kball.h) while [on]; returns its cost, ms a frame. */
+JNIEXPORT jdouble JNICALL FN(nativeBalls)(JNIEnv *env, jclass cls, jboolean on) {
+    (void)env; (void)cls;
+    ball_on = on ? 1 : 0;
+    return on ? t_ball : 0;
+}
+
 /* Depth read at [hz] frames a second while the stream runs on (sip above); 0 = every frame. */
 JNIEXPORT void JNICALL FN(nativeSip)(JNIEnv *env, jclass cls, jint hz) {
     (void)env; (void)cls;
@@ -953,7 +974,7 @@ JNIEXPORT void JNICALL FN(nativeSetBackground)(JNIEnv *env, jclass cls, jshortAr
  * Returns the record length (0 = timeout); the record's own seq is in its header. */
 JNIEXPORT jint JNICALL FN(nativeWaitBody)(JNIEnv *env, jclass cls, jbyteArray out, jint afterSeq, jint timeoutMs) {
     (void)cls;
-    static uint8_t tmp[KB_REC2_MAX];
+    static uint8_t tmp[REC_CAP];
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_sec += timeoutMs / 1000;

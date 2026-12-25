@@ -131,6 +131,9 @@ class KinectLink(private val ctx: Context) {
         if (listeners.isEmpty()) feedRunning = false
     }
 
+    /** A ball game is open: the Kinect process searches every frame for balls ([BodyFrame.balls]); poke the bridge after a change. */
+    @Volatile var wantBalls = false
+
     /**
      * The body rate the consumers need now (Hz): the highest any of them asks, [FULL_HZ] without one.
      * [io.github.bogdanr.polyorama.agent.KinectBridge] hands it to the Kinect process.

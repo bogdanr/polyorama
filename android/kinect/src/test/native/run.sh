@@ -3,6 +3,7 @@
 #   run.sh                    body pipeline (kbody.c), projector calibration capture (kcal.c) and
 #                             microphone front end (kaudio.c) unit tests
 #   run.sh replay <file> [--quiet]   replay a krec.sh recording through the body pipeline
+#   run.sh ball <file.kdr>    ball-sized things per frame of a raw depth recording (kball.c)
 #   run.sh audio              only the kaudio tests (synthetic room, onsets from truth and from aubio)
 #   run.sh audio-replay <file.kar> [--quiet]   replay a kaudrec.sh mic recording through kaudio + aubio
 set -e
@@ -14,6 +15,11 @@ if [ "$1" = replay ]; then
     out=${TMPDIR:-/tmp}/kreplay
     cc $cflags -o "$out" "$here/kreplay.c" "$cpp/kbody.c" -lm -lz
     exec "$out" "$@"
+fi
+if [ "$1" = ball ]; then
+    out=${TMPDIR:-/tmp}/kballreplay
+    cc $cflags -o "$out" "$here/kballreplay.c" "$cpp/kball.c" "$cpp/kbody.c" -lm -lz
+    exec "$out" "$2"
 fi
 audio() {
     # Onsets as on the unit: aubio through :audiofeatures' afx.c (test-only link; the modules stay independent).
