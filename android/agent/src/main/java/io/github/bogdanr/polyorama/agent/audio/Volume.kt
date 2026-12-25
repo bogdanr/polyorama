@@ -98,6 +98,8 @@ object Volume {
     /** The room's level 0-100 for the settings rows (null before any wall knows it). */
     fun level(): Int? = room.takeIf { it.known }?.level
 
+    fun muted() = room.known && room.muted
+
     /** From the web UI, the phone, HA or a step: a state change, shown and saved like a press. */
     fun setRoom(svc: AgentService, v: RoomVolume, who: String) {
         val now = svc.showMs()

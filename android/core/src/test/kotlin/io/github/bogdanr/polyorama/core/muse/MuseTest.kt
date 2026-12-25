@@ -226,6 +226,18 @@ class MuseTest {
     }
 
     @Test
+    fun aBandWornUpsideDownIsNoticedAndAHeadTiltIsNot() {
+        val p = MusePose()
+        fun sit(s: Int, x: Double, y: Double, z: Double) = repeat(s * MuseProtocol.IMU_HZ) { p.add(x, y, z, 0.0, 0.0, 0.0) }
+        sit(10, -0.48, -0.11, -0.87) // the owner's sitting of 2026-12-25 10:34
+        assertTrue(p.upsideDown)
+        sit(5, -0.40, -0.10, 0.89)   // the night before, the right way up
+        assertTrue(!p.upsideDown)
+        sit(10, 0.0, 0.9, 0.4); assertTrue(!p.upsideDown)   // the ear to the shoulder
+        sit(10, 1.0, 0.0, -0.1); assertTrue(!p.upsideDown)  // lying down
+    }
+
+    @Test
     fun theGyroTurnsWithGravityNotAgainstIt() {
         // A head tilting at 60°/s as the band reports it: its gyro x reads against the roll (AXES).
         val p = MusePose()

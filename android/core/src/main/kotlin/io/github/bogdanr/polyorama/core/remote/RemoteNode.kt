@@ -32,6 +32,12 @@ class RemoteNode(
     var awake = true
     /** This unit has a USB sound card (the 5.1 speakers). */
     var card = false
+    /**
+     * A screen of ours that takes the remote is in front here (Muse lab, Sport, a lesson). The room's state can still
+     * come to say "menu" (another wall stood in for this one while the Wi-Fi was gone), and the menu hidden under the
+     * screen then acted on the press as well (2026-12-25: OK started a recording and opened the lab again over it).
+     */
+    var screenInFront: () -> Boolean = { false }
     /** 0 = never: otherwise the active wall dims to ambient after this long without a press. */
     var idleMs = 0L
     /** Projector numbers in the room's reading order ([Walls]); empty = number order. */
@@ -249,6 +255,8 @@ class RemoteNode(
 
     private fun apply(p: Press, nowMs: Long): Out {
         if (state.covers(p, windowMs)) return Out()
+        if (state.overlay == Overlay.MENU && p.key != Key.HOME && screenInFront())
+            return write(Nav.overlay(state, wall, Overlay.EXTERNAL)) + apply(p, nowMs)
         val base = mine(claim = usesMenuHere(p))
         val r = Nav.reduce(base, p, layout, wall, live(nowMs), order, cardInRoom(nowMs))
         // A key the scene takes itself (archaeology: turn, zoom) changes no menu state.

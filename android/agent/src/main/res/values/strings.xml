@@ -2352,6 +2352,10 @@
     <string name="muse_connecting">Looking for the headband. Is it on?</string>
     <string name="muse_unsupported">This headband speaks a protocol Polyorama can\'t read yet</string>
     <string name="muse_waiting">Waiting for the headband\'s signal</string>
+    <string name="muse_upside_down">The band is upside down: take it off and turn it over</string>
+    <string name="muse_humming">Mains hum: move away from a laptop on its charger or a cable</string>
+    <string name="lab_quiet">The sound is low: turn it up to hear the bell</string>
+    <string name="lab_busy">A recording is running on the wall. Stop it there first.</string>
     <string name="muse_fit_title">Put on the headband</string>
     <string name="muse_fit_good">Good contact</string>
     <string name="muse_fit_hold">Hold still a moment</string>
@@ -2415,7 +2419,7 @@
     <string name="lab_fit_forehead">Press the band onto your forehead</string>
     <string name="lab_intro_mind">Symbols flash in the middle, one at a time. Count the one the wall shows you, or one you pick in secret.</string>
     <string name="lab_intro_mind2">Try not to blink while a symbol is shown. About 12 minutes, with a pause before each run.</string>
-    <string name="lab_intro_eyes">Follow the dot with your eyes and keep your head still. Then close your eyes until the bell.</string>
+    <string name="lab_intro_eyes">Follow the dot with your eyes and keep your head still. Then close your eyes for 15 seconds, until the bell.</string>
     <string name="lab_intro_eyes2">About 2 minutes.</string>
     <string name="lab_intro_face">When the ring is full, do what the wall says: eyebrows, frown, clench, blink.</string>
     <string name="lab_intro_face2">About 2 minutes. Keep your head still.</string>
@@ -2436,7 +2440,7 @@
     <string name="lab_thinking">Reading your mind</string>
     <string name="lab_guess_learning">The wall is still learning your signals</string>
     <string name="lab_eyes_follow">Follow the dot</string>
-    <string name="lab_eyes_close">Close your eyes. Open them at the bell.</string>
+    <string name="lab_eyes_close">Close your eyes. Three soft notes, then a loud bell.</string>
     <string name="lab_eyes_open">Open your eyes</string>
     <string name="lab_face_brows">Raise your eyebrows</string>
     <string name="lab_face_frown">Frown</string>

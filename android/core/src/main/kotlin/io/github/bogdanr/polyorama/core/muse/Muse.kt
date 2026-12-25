@@ -174,6 +174,7 @@ class Muse {
         for (i in 0 until 4) System.arraycopy(eeg.ch[i].spectrum, 0, s.spectrum[i], 0, s.spectrum[i].size)
         s.calm = eeg.calm; s.focus = eeg.focus; s.baselineLeftS = eeg.baselineLeftS; s.clenching = eeg.clenching
         for (i in 0 until 4) s.emg[i] = if (eeg.ch[i].fit == Fit.OFF) Double.NaN else eeg.ch[i].emgRms
+        for (i in 0 until 4) s.hum[i] = eeg.ch[i].humRms
         s.alphaTp = eeg.alphaTp; s.bandsN = eeg.bandsN
         System.arraycopy(heart.logT, 0, s.ibiT, 0, MuseHeart.LOG); System.arraycopy(heart.logIbi, 0, s.ibi, 0, MuseHeart.LOG)
         s.ibiN = heart.logN; s.heartNowS = heart.nowS
@@ -181,6 +182,8 @@ class Muse {
         s.pulseSize = optics.pulseSize; s.pulseRel = optics.pulseRel; s.oxygenTrend = optics.oxygenTrend
         s.breathRate = breath.rate; s.breathConfidence = breath.confidence; s.gaze = glance.gaze; s.brows = brows.raised
         s.pitch = pose.pitch; s.roll = pose.roll; s.yaw = pose.yaw; s.motion = pose.motion
+        // (lying on a table it may be either way up)
+        s.upsideDown = pose.upsideDown && nowMs - lastImuMs < LIVE_MS && (0 until 4).any { s.fit[it] != Fit.OFF }
         s.pitchRate = pose.gyro[1]; s.rollRate = pose.gyro[0]; s.yawRate = pose.gyro[2]; s.imuAgeMs = nowMs - lastImuMs
         s.batteryPct = batteryPct; s.lostPct = lostPct
         s.eegLive = nowMs - lastEegMs < LIVE_MS; s.ppgLive = nowMs - lastPpgMs < LIVE_MS; s.imuLive = nowMs - lastImuMs < LIVE_MS
@@ -213,6 +216,9 @@ class MuseSnap {
     var calm = 0.5; var focus = 0.5; var baselineLeftS = 0.0; var clenching = false
     /** > 30 Hz RMS per scalp electrode, µV (muscle: jaw, temples, forehead); NaN where it is off. */
     val emg = DoubleArray(4)
+    /** Mains hum per scalp electrode, µV RMS; [humming] = it drowns one: a laptop on its charger on the lap gave 700, without it 3. */
+    val hum = DoubleArray(4)
+    val humming get() = (0 until 4).any { fit[it] == Fit.POOR && hum[it] > EegChannel.HUM_POOR_UV }
     var alphaTp = Double.NaN; var bandsN = 0L
     /** Accepted beats ([MuseHeart.logT] clock, [heartNowS] = now on it), [ibiN] counts all. */
     val ibiT = DoubleArray(MuseHeart.LOG); val ibi = DoubleArray(MuseHeart.LOG); var ibiN = 0L; var heartNowS = 0.0
@@ -221,6 +227,8 @@ class MuseSnap {
     var pulseSize = Double.NaN; var pulseRel = Double.NaN; var oxygenTrend = Double.NaN
     var breathRate = Double.NaN; var breathConfidence = 0.0; var gaze = 0.0; var brows = false
     var pitch = 0.0; var roll = 0.0; var yaw = 0.0; var motion = 0.0
+    /** Worn upside down: left and right are swapped. */
+    var upsideDown = false
     /** °/s now, and how old the last IMU packet is: readers draw the pose ahead to the frame time. */
     var pitchRate = 0.0; var rollRate = 0.0; var yawRate = 0.0; var imuAgeMs = 0L
     var batteryPct = -1.0; var lostPct = 0.0

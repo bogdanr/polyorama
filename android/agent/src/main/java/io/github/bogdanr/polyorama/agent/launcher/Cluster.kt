@@ -104,6 +104,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
         n.idleMs = idleMs()
         n.order = roomOrder.first
         n.aside = roomOrder.second
+        n.screenInFront = { io.github.bogdanr.polyorama.agent.KeyBus.takesRemote }
     }
 
     /**
@@ -213,7 +214,7 @@ class Cluster(private val ctx: Context, private val showMs: () -> Long) {
      * lessons, 2026-12-24: → OK on the second child's name also opened Tastez, the next card). The launcher takes the
      * menu back when it resumes.
      */
-    fun keysHere() { quietTarget(prefs.wall); setOverlay(Overlay.EXTERNAL) }
+    fun keysHere() { io.github.bogdanr.polyorama.agent.KeyBus.takeRemote(); quietTarget(prefs.wall); setOverlay(Overlay.EXTERNAL) }
 
     /**
      * Start a scene on every wall (tile on the active wall, or the API on any wall). An adult scene

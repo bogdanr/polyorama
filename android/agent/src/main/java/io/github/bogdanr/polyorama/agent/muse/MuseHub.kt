@@ -408,7 +408,8 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
             "eeg_live" to s.eegLive, "ppg_live" to s.ppgLive, "imu_live" to s.imuLive,
             "battery_pct" to s.batteryPct.takeIf { it >= 0 }?.let { r(it, 0) },
             "fit" to MuseProtocol.EEG_NAMES.take(4).mapIndexed { i, n -> Json.obj("ch" to n, "fit" to s.fit[i].id, "spread_uv" to r(s.spread[i], 1)) },
-            "all_good" to s.allGood,
+            "all_good" to s.allGood, "upside_down" to s.upsideDown, "humming" to s.humming,
+            "hum_uv" to s.hum.map { r(it, 1) },
             "bands" to Json.obj(Band.entries.map { it.id to r(s.rel[it.ordinal]) }),
             "bands_log" to Json.obj(Band.entries.map { it.id to r(s.absLog[it.ordinal]) }),
             "calm" to r(s.calm), "focus" to r(s.focus), "baseline_left_s" to r(s.baselineLeftS, 0), "clenching" to s.clenching,
@@ -486,6 +487,8 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
                 .also { i -> id?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.RelaxActivity.EXTRA_PROFILE, it) } })
             Reply(200, Json.of("ok" to true, "profile" to id))
         }
+        // starting again closes the lab's screen, and the recording with it
+        m == "POST" && p == "/api/muse/lab/start" && recording -> Reply(409, Json.of("error" to svc.getString(io.github.bogdanr.polyorama.agent.R.string.lab_busy)))
         m == "POST" && p == "/api/muse/lab/start" -> {
             svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

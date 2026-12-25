@@ -24,4 +24,16 @@ class MuseFitTest {
         assertEquals(Fit.OK, fit(72.0))
         assertEquals(Fit.POOR, fit(200.0))
     }
+
+    /** A laptop on its charger on the lap: 747 uV at one ear, 3 without it (owner, 2026-12-25). */
+    @Test
+    fun humThatDrownsAnElectrodeIsNamed() {
+        val s = MuseSnap()
+        s.fit.fill(Fit.GOOD); s.hum.fill(5.0)
+        assertEquals(false, s.humming)
+        s.fit[0] = Fit.POOR // poor for another reason: hair, movement
+        assertEquals(false, s.humming)
+        s.hum[0] = 700.0
+        assertEquals(true, s.humming)
+    }
 }

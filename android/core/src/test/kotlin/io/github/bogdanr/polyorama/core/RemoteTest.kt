@@ -647,6 +647,28 @@ class RemoteNodeTest {
         assertFalse(started(front = true))
     }
 
+    /** 2026-12-25: the state said "menu" while the Muse lab was in front, and each OK opened the lab again under itself. */
+    @Test
+    fun aScreenThatTookTheRemoteKeepsItWhenTheStateSaysMenu() {
+        fun effects(front: Boolean): Pair<Int, RemoteNode> {
+            val nodes = List(3) { RemoteNode(it, layout) }
+            val bus = Bus(nodes)
+            bus.tick(0)
+            bus.hear(1000, Key.NEXT_WALL, 0, 1)
+            nodes[2].screenInFront = { front }
+            val before = bus.effects
+            bus.hear(3000, Key.RIGHT, 0, 1)
+            bus.hear(4000, Key.OK, 0, 1)
+            return bus.effects - before to nodes[2]
+        }
+        assertTrue(effects(front = false).first > 0)
+        val (n, node) = effects(front = true)
+        assertEquals(0, n)
+        assertEquals(Overlay.EXTERNAL, node.state.overlay)
+        node.local(Key.HOME, 0, false, 5000)
+        assertEquals(Overlay.MENU to true, node.state.overlay to node.state.menu)
+    }
+
     /**
      * Snappy plan v1, H1: one remote press, heard by every receiver at once, reached a busy wall's
      * main thread 230 ms late and counted twice. Stamped with the key's own time it is one press;

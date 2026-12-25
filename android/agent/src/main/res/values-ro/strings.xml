@@ -2337,6 +2337,10 @@
     <string name="muse_connecting">Caut banda. Este pornită?</string>
     <string name="muse_unsupported">Banda folosește un protocol pe care Polyorama nu-l citește încă</string>
     <string name="muse_waiting">Aștept semnalul benzii</string>
+    <string name="muse_upside_down">Banda e cu susul în jos: scoate-o și întoarce-o</string>
+    <string name="muse_humming">Zgomot de la priză: îndepărtează laptopul pus la încărcat sau cablul</string>
+    <string name="lab_quiet">Sunetul e încet: dă-l mai tare ca să auzi clopoțelul</string>
+    <string name="lab_busy">Pe perete rulează o înregistrare. Oprește-o întâi acolo.</string>
     <string name="muse_fit_title">Pune-ți banda</string>
     <string name="muse_fit_good">Contact bun</string>
     <string name="muse_fit_hold">Stai nemișcat o clipă</string>
@@ -2400,7 +2404,7 @@
     <string name="lab_fit_forehead">Apasă banda pe frunte</string>
     <string name="lab_intro_mind">Simbolurile apar pe rând în mijloc. Numără-l pe cel arătat de perete sau unul ales de tine în secret.</string>
     <string name="lab_intro_mind2">Încearcă să nu clipești cât se vede un simbol. Cam 12 minute, cu o pauză înaintea fiecărei runde.</string>
-    <string name="lab_intro_eyes">Urmărește punctul cu privirea și ține capul nemișcat. Apoi închide ochii până la clopoțel.</string>
+    <string name="lab_intro_eyes">Urmărește punctul cu privirea și ține capul nemișcat. Apoi închide ochii 15 secunde, până la clopoțel.</string>
     <string name="lab_intro_eyes2">Cam 2 minute.</string>
     <string name="lab_intro_face">Când cercul e plin, fă ce spune peretele: sprâncene, încruntare, maxilar, clipit.</string>
     <string name="lab_intro_face2">Cam 2 minute. Ține capul nemișcat.</string>
@@ -2421,7 +2425,7 @@
     <string name="lab_thinking">Îți citesc gândurile</string>
     <string name="lab_guess_learning">Peretele încă învață semnalele tale</string>
     <string name="lab_eyes_follow">Urmărește punctul</string>
-    <string name="lab_eyes_close">Închide ochii. Deschide-i la clopoțel.</string>
+    <string name="lab_eyes_close">Închide ochii. Trei note blânde, apoi clopoțelul, tare.</string>
     <string name="lab_eyes_open">Deschide ochii</string>
     <string name="lab_face_brows">Ridică sprâncenele</string>
     <string name="lab_face_frown">Încruntă-te</string>

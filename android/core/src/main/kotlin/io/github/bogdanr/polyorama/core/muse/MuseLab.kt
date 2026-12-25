@@ -103,7 +103,10 @@ object EyesPlan {
     const val JUMPS = 24
     const val HOLD_MS = 1500.0
     const val FIRST_MS = 2000.0
-    const val CLOSED_MS = 30_000.0
+    /** Alpha is up within 5-10 s of closing the eyes and stays level (three sittings, 2026-12-25); 30 s made people wonder. */
+    const val CLOSED_MS = 15_000.0
+    /** With the eyes closed a soft note says "still going", this often; then the bell. */
+    const val NOTE_MS = 5_000.0
     const val OPEN_MS = 10_000.0
 
     fun steps(seed: Long): List<Step> {

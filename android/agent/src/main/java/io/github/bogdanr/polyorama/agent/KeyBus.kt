@@ -15,9 +15,16 @@ object KeyBus {
     @Volatile
     private var screen: Activity? = null
 
+    /** The screen that took the whole room's remote (`Cluster.keysHere`), while it is in front. */
+    @Volatile
+    private var owner: Activity? = null
+    val takesRemote get() = owner.let { it != null && it === screen }
+
+    fun takeRemote() { owner = screen }
+
     fun attach(a: Activity) { screen = a }
 
-    fun detach(a: Activity) { if (screen === a) screen = null }
+    fun detach(a: Activity) { if (screen === a) screen = null; if (owner === a) owner = null }
 
     /** True when a wall screen is in front and took the key. */
     fun press(k: Key): Boolean {

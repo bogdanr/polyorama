@@ -435,7 +435,8 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     private fun tile(item: JSONObject): View {
         val phoneOnly = RoomModel.offline && onPhone(item) == null
-        val off = item.optBoolean("off", false) || phoneOnly
+        // The paired wall says "no headband" while another projector has it: the sheet finds it, or says what to do.
+        val off = item.optBoolean("off", false) && item.str("kind") != "headband" || phoneOnly
         val running = item.optBoolean("running", false) || item.str("id") == RoomModel.runningId()
         val isApp = item.str("kind") == "app"
         val accent = moodAccent(item.str("mood"))
@@ -487,11 +488,8 @@ class LibraryTab(private val act: MainActivity) : TabView {
 
     private fun start(item: JSONObject, settings: Map<String, String>, tile: View?) {
         val id = item.str("id")
-        // Unwind asks who first (the names on the wall); a name starts it on the paired wall.
-        if (id == "relax") {
-            DevicesScreen(act, emptyMap(), emptyMap()).unwind("", "→ this wall")
-            return
-        }
+        // The headband's items ask who wears it, and start on the projector that has the band.
+        if (item.str("kind") == "headband") { MuseSheet(act).open(id, item.str("label", id)); return }
         val label = item.str("label", id)
         tile?.let { pulse(it) }
         val q = StringBuilder("/api/catalog/start?id=${enc(id)}")

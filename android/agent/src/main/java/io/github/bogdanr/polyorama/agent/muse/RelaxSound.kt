@@ -110,6 +110,21 @@ class RelaxSound {
         strike(BELLS, 62, 0.3, 4000)
     }
 
+    /** Calls somebody whose eyes are closed: two full strokes, with high partials that small speakers carry at a low volume. */
+    @Synchronized
+    fun call() {
+        if (!held) return
+        for (n in CALL) strike(BELLS, n, 1.0, 3000)
+        val now = Synth.nowMs()
+        if (now >= 0) try { for (n in CALL) Synth.sendAt(now + 450, "i${BELLS}n${n}l1.000Z") } catch (_: Exception) {}
+    }
+
+    /** "Still going", with the eyes closed: note [k] of a slow rising three. */
+    @Synchronized
+    fun note(k: Int) {
+        if (held) strike(BELLS, NOTES[k % NOTES.size], 0.25, 1500)
+    }
+
     private fun gap(deep: Double) = (9000 - 6500 * deep).toLong() + rnd.nextLong(0, 1500)
 
     private fun strike(synth: Int, n: Int, vel: Double, ms: Long) {
@@ -139,6 +154,8 @@ class RelaxSound {
             intArrayOf(43, 50, 53, 58),
             intArrayOf(45, 52, 55, 60),
         )
+        val CALL = intArrayOf(74, 86, 93)
+        val NOTES = intArrayOf(62, 65, 69)
         /** D minor pentatonic, high. */
         val PENTA = intArrayOf(74, 77, 79, 81, 84, 86)
     }

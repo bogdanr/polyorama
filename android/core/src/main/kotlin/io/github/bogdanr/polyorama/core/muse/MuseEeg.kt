@@ -38,6 +38,8 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
     /** Unfiltered µV, same indexing as [ring]. */
     val raw = DoubleArray(WINDOW)
     private var humSq = 0.0
+    /** Mains hum (50 Hz) before the notch, µV RMS. */
+    var humRms = 0.0; private set
     private var emgSq = 0.0
     private val spec = Spectrum(WINDOW, rate)
 
@@ -83,6 +85,7 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
         for (v in raw) { if (v < lo) lo = v; if (v > hi) hi = v }
         val railed = lo <= RAIL_LO || hi >= RAIL_HI
         val humRms = sqrt(humSq)
+        this.humRms = humRms
         fit = when {
             railed || spread < FLAT_UV || spread > OFF_UV -> Fit.OFF
             spread > POOR_UV || humRms > HUM_POOR_UV -> Fit.POOR

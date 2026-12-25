@@ -241,6 +241,7 @@ class MuseActivity : Activity() {
             }
             h.snapshot(snap)
             if (!snap.eegLive) { message(c, R.string.muse_waiting, now); return }
+            if (snap.upsideDown) { message(c, R.string.muse_upside_down, now, spin = false); return }
             // Fit progress: fills while ok or good, drains twice as fast otherwise.
             for (i in 0 until 4) goodMs[i] = if (snap.fit[i] >= Fit.OK) min(FIT_MS, goodMs[i] + dt) else max(0f, goodMs[i] - 2 * dt)
             val allFull = goodMs.all { it >= FIT_MS }

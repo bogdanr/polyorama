@@ -178,7 +178,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
             if (p.online && p.bluetooth != "none" && (p.unit != unit || d.optString("state") == "failed"))
                 opts += "use:${p.unit}" to (if (p.unit == unit) "Try again on" else "Use on") + " ${p.wall + 1} · ${p.name}"
         }
-        if (kind == "headband") { opts += "unwind" to "Start Unwind"; opts += "profiles" to "Unwind profiles"; opts += "live" to "Muse Live" }
+        if (kind == "headband") { opts += "lab" to "Muse lab"; opts += "unwind" to "Start Unwind"; opts += "profiles" to "People"; opts += "live" to "Muse Live" }
         if (!d.optBoolean("protected") && having.isNotEmpty()) opts += "forget" to "Forget"
         if (opts.isEmpty()) { act.say(if (d.optBoolean("protected")) "Paired before Polyorama; it stays" else "Its projector is off"); return }
         Sheet.pick(act, d.optString("name"), opts, null) { o ->
@@ -193,7 +193,8 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                         else { act.say("${d.optString("name")} → ${by[to]?.name ?: to}"); main.postDelayed(reload, 600) }
                     }
                 }
-                o == "unwind" -> profiles(unit, w, startOnly = true)
+                o == "lab" -> MuseSheet(act).open("muselab", "Muse lab")
+                o == "unwind" -> MuseSheet(act).open("relax", "Unwind")
                 o == "profiles" -> profiles(unit, w)
                 o == "live" -> Net.post(Net.relay(unit, "/api/muse/open")) { r -> act.say(if (r == null) "No answer" else "On the wall") }
                 o == "forget" -> {
@@ -440,7 +441,7 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         val opts = mutableListOf<Pair<String, String>>()
         val kind = d.optString("kind")
         if (d.optBoolean("connected") && kind in setOf("speaker", "headphones", "midi")) opts += "test" to (if (kind == "midi") "Play sounds" else "Test")
-        if (kind == "headband") { opts += "unwind" to "Start Unwind"; opts += "profiles" to "Unwind profiles"; opts += "live" to "Muse Live" }
+        if (kind == "headband") { opts += "lab" to "Muse lab"; opts += "unwind" to "Start Unwind"; opts += "profiles" to "People"; opts += "live" to "Muse Live" }
         if (!d.optBoolean("protected")) opts += "forget" to "Forget"
         if (opts.isEmpty()) { act.say("Paired before Polyorama; it stays"); return }
         Sheet.pick(act, d.optString("name"), opts, null) { o ->
@@ -450,7 +451,8 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                     if (r == null || r.has("error")) act.say("Not connected yet. Try again in a few seconds, or switch it off and on.", alert = true)
                     else act.say(if (kind == "midi") "Play some keys: the projector plays them for a minute" else "Playing…")
                 }
-                "unwind" -> profiles(unit, w, startOnly = true)
+                "lab" -> MuseSheet(act).open("muselab", "Muse lab")
+                "unwind" -> MuseSheet(act).open("relax", "Unwind")
                 "profiles" -> profiles(unit, w)
                 "live" -> Net.post(Net.relay(unit, "/api/muse/open")) { r -> act.say(if (r == null) "No answer" else "On the wall") }
                 "forget" -> Net.post(Net.relay(unit, "/api/bluetooth/forget?addr=${enc(addr)}")) { r ->
@@ -464,10 +466,9 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
 
     private val lengths = linkedMapOf("adaptive" to "Until relaxed (up to 12 min)", "5" to "5 minutes", "8" to "8 minutes", "12" to "12 minutes")
 
-    /** The people who unwind with this wall's headband; [startOnly]: tap a name to start right away. */
-    private fun profiles(unit: String, w: Int, startOnly: Boolean = false, where: String? = null) {
-        val s = Sheet(act, if (startOnly) "Who is unwinding?" else "Unwind profiles",
-            if (startOnly) where ?: "→ ${wallName(w)}" else "Each person keeps their own history. Their names show on the wall.")
+    /** The people who wear this wall's headband. */
+    private fun profiles(unit: String, w: Int) {
+        val s = Sheet(act, "People", "${wallName(w)}. Each person keeps their own history. Their names show on the wall.")
         val body = K.col(act)
         s.content.addView(body)
         fun load() {
@@ -480,16 +481,14 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
                     val p = ps!!.getJSONObject(i)
                     val n = p.optInt("sessions")
                     rows += K.listRow(act, p.optString("name"), if (n == 0) "No sessions yet" else "$n sessions", Glyph.HEADBAND,
-                        trailing = if (startOnly) null else lengths[p.optString("length")]?.substringBefore(" ("),
+                        trailing = lengths[p.optString("length")]?.substringBefore(" ("),
                         chevron = true, accent = T.accent(p.optInt("accent"))) {
-                        if (startOnly) { s.dismiss(); start(unit, p.optString("id")) } else profileActions(unit, p) { load() }
+                        profileActions(unit, p) { load() }
                     }
                 }
-                rows += K.listRow(act, "Guest", "Not saved", Glyph.HEADBAND, chevron = startOnly, accent = T.TEXT3) {
-                    if (startOnly) { s.dismiss(); start(unit, "guest") }
-                }
+                rows += K.listRow(act, "Guest", "Not saved", Glyph.HEADBAND, accent = T.TEXT3)
                 body.addView(K.group(act, rows))
-                if (!startOnly && (ps?.length() ?: 0) < j.optInt("max", 12)) {
+                if ((ps?.length() ?: 0) < j.optInt("max", 12)) {
                     val name = K.field(act, "Name")
                     body.addView(name, K.margins(K.lp(), act, t = 16f))
                     body.addView(K.button(act, "Add", Glyph.PLUS, K.Style.FILLED) {
@@ -504,9 +503,6 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
         load()
         s.show()
     }
-
-    /** Library's Unwind tile: pick a name, start on [unit] (`""` = the paired wall). */
-    fun unwind(unit: String, where: String) = profiles(unit, -1, startOnly = true, where = where)
 
     private fun start(unit: String, id: String) =
         Net.post(Net.relay(unit, "/api/muse/relax?profile=${enc(id)}")) { r -> act.say(if (r == null) "No answer" else "On the wall") }

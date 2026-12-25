@@ -25,6 +25,9 @@ class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
     val accel = DoubleArray(3)
     /** |accel| − 1 g, smoothed: how much the head is moving. */
     var motion = 0.0; private set
+    /** The band sits upside down (2026-12-25: a whole sitting had left and right swapped, and no ear contact): z points down for seconds. */
+    var upsideDown = false; private set
+    private var slowZ = 1.0
     private var have = false
     private var n = 0L
 
@@ -47,6 +50,8 @@ class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
         accel[0] = ax * AXES[0]; accel[1] = ay * AXES[1]; accel[2] = az * AXES[2]
         gyro[0] = gx * AXES[3]; gyro[1] = gy * AXES[4]; gyro[2] = gz * AXES[5]
         val dt = 1.0 / rate
+        slowZ += (accel[2] - slowZ) * dt / UPSIDE_TAU_S
+        if (slowZ < -UPSIDE_G) upsideDown = true else if (slowZ > 0) upsideDown = false
         val accPitch = Math.toDegrees(atan2(-accel[0], sqrt(accel[1] * accel[1] + accel[2] * accel[2])))
         val accRoll = Math.toDegrees(atan2(accel[1], accel[2]))
         if (!have) { pitch = accPitch; roll = accRoll; have = true }
@@ -89,6 +94,7 @@ class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
     fun recenter() { yaw = 0.0 }
 
     fun reset() {
+        upsideDown = false; slowZ = 1.0
         have = false; pitch = 0.0; roll = 0.0; yaw = 0.0; motion = 0.0; n = 0; tiltOn = 0; tiltHeld = 0
         gestureCooldown = 0; swingSign.fill(0); swingAt.fill(-1_000)
     }
@@ -97,6 +103,8 @@ class MusePose(val rate: Int = MuseProtocol.IMU_HZ) {
         /** Signs for accel x y z, gyro x y z. */
         val AXES = doubleArrayOf(1.0, 1.0, 1.0, -1.0, -1.0, 1.0)
         const val K = 0.98
+        const val UPSIDE_TAU_S = 1.5
+        const val UPSIDE_G = 0.4
         /** Yaw pulls back to 0 with a ~20 s time constant at 52 Hz. */
         const val YAW_RETURN = 0.999
         const val SWING_DPS = 60.0

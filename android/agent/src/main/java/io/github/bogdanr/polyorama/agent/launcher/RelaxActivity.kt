@@ -361,6 +361,7 @@ class RelaxActivity : Activity() {
             h.state == MuseHub.State.NO_HEADBAND -> context.getString(R.string.muse_no_headband)
             h.state == MuseHub.State.UNSUPPORTED -> context.getString(R.string.muse_unsupported)
             !snap.eegLive -> context.getString(R.string.muse_waiting)
+            snap.upsideDown -> context.getString(R.string.muse_upside_down)
             else -> null
         }
 
@@ -375,7 +376,7 @@ class RelaxActivity : Activity() {
         private fun fitView(c: Canvas, h: MuseHub?, now: Long, dt: Float, evs: List<String>) {
             val live = snap.eegLive
             for ((k, ch) in intArrayOf(0, 3).withIndex()) earMs[k] = if (live && snap.fit[ch] >= Fit.OK) min(EAR_MS, earMs[k] + dt) else maxOf(0f, earMs[k] - 2 * dt)
-            val ears = earMs.all { it >= EAR_MS }
+            val ears = earMs.all { it >= EAR_MS } && !snap.upsideDown
             val heart = snap.heartLocked
             if (ears && (heart || now - stageAt > HEART_WAIT_MS)) { startTry(now); return }
             corner(c)
@@ -404,7 +405,7 @@ class RelaxActivity : Activity() {
             }
             pSmallC.color = Design.DIM
             c.drawText(context.getString(R.string.relax_settle), cx, cy + 12f, pSmallC)
-            hint(c, bandProblem(h) ?: context.getString(if (!ears) R.string.relax_fit_ears else R.string.relax_fit_heart))
+            hint(c, bandProblem(h) ?: context.getString(if (!ears && snap.humming) R.string.muse_humming else if (!ears) R.string.relax_fit_ears else R.string.relax_fit_heart))
         }
 
         // ---- Try it: clench, let go -----------------------------------------------------------

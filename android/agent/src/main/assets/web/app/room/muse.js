@@ -284,7 +284,7 @@ export function Muse({ toast, cluster }) {
   const state = s?.state
   const note = !found ? '' : !unit ? t('muse_no_headband')
     : state === 'connecting' ? t('muse_connecting') : state === 'unsupported' ? t('muse_unsupported')
-    : s && !s.eeg_live ? t('muse_waiting') : err
+    : s && !s.eeg_live ? t('muse_waiting') : s?.upside_down ? t('muse_upside_down') : err
 
   return html`<div class="musepage">
     <div class="top"><div><h1>${t('muse_title')}</h1><p class="sub">${t('muse_sub')}</p></div>

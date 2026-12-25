@@ -257,7 +257,7 @@ class MuseLabActivity : Activity() {
                     "rec" to bin.name, "clock" to "t = ms on the recording's clock (its records' t); elapsedRealtime = t + clock_origin_ms",
                     "clock_origin_ms" to h.clockOrigin, "started_elapsed_ms" to now,
                     "wall" to ((AgentService.instance?.cluster?.prefs?.wall ?: -1) + 1), "app" to ver,
-                    "band" to h.name, "firmware" to h.firmware, "demo" to h.demo,
+                    "band" to h.name, "firmware" to h.firmware, "demo" to h.demo, "upside_down" to snap.upsideDown,
                     "refresh_hz" to 1000.0 / periodMs, "eeg_hz" to 256, "lang" to L10n.locale(context).language,
                 )))
                 newLine(); flush()
@@ -345,10 +345,11 @@ class MuseLabActivity : Activity() {
             h.state == MuseHub.State.NO_HEADBAND -> context.getString(R.string.muse_no_headband)
             h.state == MuseHub.State.UNSUPPORTED -> context.getString(R.string.muse_unsupported)
             !snap.eegLive -> context.getString(R.string.muse_waiting)
+            snap.upsideDown -> context.getString(R.string.muse_upside_down)
             else -> null
         }
 
-        private fun hint(c: Canvas, s: String) = c.drawText(s, Design.W / 2, Design.H - Design.SAFE + 8, pDim.also { it.color = Design.DIM })
+        private fun hint(c: Canvas, s: String) = c.drawText(s, Design.W / 2, Design.H - Design.SAFE + 8, pDim.also { it.color = if (snap.upsideDown) Design.TEXT else Design.DIM })
 
         private fun corner(c: Canvas) {
             if (who.id == MuseProfiles.GUEST) return
@@ -385,7 +386,7 @@ class MuseLabActivity : Activity() {
                 }
                 if (on) { fill.color = colour; c.drawRoundRect(400f, y + 14, 520f, y + 19, 3f, 3f, fill) }
             }
-            hint(c, context.getString(R.string.lab_menu_hint))
+            hint(c, context.getString(if (snap.upsideDown) R.string.muse_upside_down else R.string.lab_menu_hint))
         }
 
         private fun intro(c: Canvas) {
@@ -403,8 +404,13 @@ class MuseLabActivity : Activity() {
             for (l in wrap(context.getString(a), pBody, 900f)) { c.drawText(l, Design.W / 2, y, pBody); y += 44f }
             y += 24f
             pDim.color = Design.DIM
+            if (part == LabPart.EYES || part == LabPart.HOLD) {
+                // a bell ends it with the eyes closed: say so when it could not be heard
+                val v = io.github.bogdanr.polyorama.agent.audio.Volume
+                if (v.muted() || (v.level() ?: 100) < QUIET_PCT) c.drawText(context.getString(R.string.lab_quiet), Design.W / 2, 560f, pBody)
+            }
             for (l in wrap(context.getString(b), pDim, 900f)) { c.drawText(l, Design.W / 2, y, pDim); y += 44f }
-            hint(c, context.getString(R.string.lab_ok_start))
+            hint(c, context.getString(if (snap.upsideDown) R.string.muse_upside_down else R.string.lab_ok_start))
         }
 
         /** Contact on every electrode the part needs (and the heart for breath and holds), held [FIT_MS]. */
@@ -416,7 +422,7 @@ class MuseLabActivity : Activity() {
             val electrodes = needed.all { contactMs[it] >= FIT_MS }
             val heartNeeded = part == LabPart.BREATH || part == LabPart.HOLD
             val heart = snap.heartLocked || now - stageAt > HEART_WAIT_MS
-            if (electrodes && (!heartNeeded || heart)) { startRun(now); return }
+            if (electrodes && !snap.upsideDown && (!heartNeeded || heart)) { startRun(now); return }
             c.drawText(context.getString(R.string.lab_settle), Design.W / 2, 200f, pTitle)
             val xs = floatArrayOf(Design.W / 2 - 360, Design.W / 2 - 120, Design.W / 2 + 120, Design.W / 2 + 360)
             for (i in 0 until 4) {
@@ -438,6 +444,7 @@ class MuseLabActivity : Activity() {
             }
             val problem = bandProblem(h)
             val text = problem ?: when {
+                snap.humming -> context.getString(R.string.muse_humming)
                 (contactMs[0] < FIT_MS || contactMs[3] < FIT_MS) -> context.getString(R.string.relax_fit_ears)
                 !electrodes -> context.getString(R.string.lab_fit_forehead)
                 else -> context.getString(R.string.relax_fit_heart)
@@ -677,18 +684,19 @@ class MuseLabActivity : Activity() {
             }
         }
 
-        /** Eyes (ML3): a dot jumps left and right of the centre; then 30 s eyes closed until the bell. */
+        /** Eyes (ML3): a dot jumps left and right of the centre; then eyes closed (a soft note every 5 s) until the bell. */
         private inner class EyesRun : PartRun() {
             private val steps = EyesPlan.steps(seed)
             private var k = -1
             private var at = 0.0
             private var fromX = Design.W / 2
             private var toX = Design.W / 2
+            private var notes = 0
 
-            override fun start(now: Double) { log("plan", now, "jumps" to EyesPlan.JUMPS, "hold_ms" to EyesPlan.HOLD_MS, "dx_px" to DOT_DX); next(now) }
+            override fun start(now: Double) { log("plan", now, "jumps" to EyesPlan.JUMPS, "hold_ms" to EyesPlan.HOLD_MS, "dx_px" to DOT_DX, "closed_ms" to EyesPlan.CLOSED_MS); next(now) }
 
             private fun next(now: Double) {
-                if (k >= 0 && steps[k].kind == EyesPlan.Kind.CLOSED) { sound.bell(); log("bell", now) }
+                if (k >= 0 && steps[k].kind == EyesPlan.Kind.CLOSED) { sound.call(); log("bell", now) }
                 if (++k >= steps.size) { finishRun(now, done = true); return }
                 val s = steps[k]; at = now
                 fromX = toX; toX = Design.W / 2 + s.side.dx * DOT_DX
@@ -712,6 +720,7 @@ class MuseLabActivity : Activity() {
                         if (k < 3) c.drawText(context.getString(R.string.lab_eyes_follow), Design.W / 2, 200f, pBody.also { it.color = Design.DIM })
                     }
                     EyesPlan.Kind.CLOSED -> {
+                        if (now - at >= notes * EyesPlan.NOTE_MS) { sound.note(notes++); log("note", now) }
                         val a = (1 - (now - at) / 3000.0).coerceIn(0.0, 1.0)
                         pBody.color = Design.TEXT; pBody.alpha = (255 * a).toInt()
                         c.drawText(context.getString(R.string.lab_eyes_close), Design.W / 2, 300f, pBody); pBody.alpha = 255
@@ -850,7 +859,7 @@ class MuseLabActivity : Activity() {
                 val t = now - at
                 if (t >= s.ms) {
                     if (s.kind == HoldPlan.Kind.HOLD) {
-                        log("hold_target", now, "hold" to holdNo); sound.bell(); byTarget = true; waitOkUntil = now + 20_000
+                        log("hold_target", now, "hold" to holdNo); sound.call(); byTarget = true; waitOkUntil = now + 20_000
                     }
                     next(now); if (k >= steps.size) return
                 }
@@ -898,6 +907,7 @@ class MuseLabActivity : Activity() {
         val NAMES = listOf("TP9", "AF7", "AF8", "TP10")
         val SYMBOL_NAMES = listOf("circle", "triangle", "square", "star", "cross", "wave")
         const val FIT_MS = 3000f
+        const val QUIET_PCT = 20
         const val FIT_SKIP_MS = 20_000.0
         const val HEART_WAIT_MS = 25_000.0
         const val SHOW_ALL_MS = 4000.0

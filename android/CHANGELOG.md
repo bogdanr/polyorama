@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-25
+- en: Muse lab: it says when mains hum (a laptop on its charger, a cable) drowns the ear sensors. The eyes-closed part takes 15 seconds instead of 30, with soft notes on the way and a louder bell at the end
+  ro: Laboratorul Muse: îți spune când zgomotul de la priză (un laptop la încărcat, un cablu) acoperă senzorii de la urechi. Partea cu ochii închiși ține 15 secunde în loc de 30, cu note blânde pe parcurs și un clopoțel mai tare la final
+- en: Muse: the wall and the phone say when the band is on upside down, and the lab no longer starts a recording by itself that way. In the phone app, Muse lab and Unwind ask who wears the band: pick a name, add one, choose the part and press OK from the phone. One OK on the remote is enough again
+  ro: Muse: peretele și telefonul îți spun când banda e pusă cu susul în jos, iar laboratorul nu mai pornește singur o înregistrare așa. În aplicația de telefon, laboratorul Muse și Unwind întreabă cine poartă banda: alegi un nume, adaugi unul, alegi partea și apeși OK de pe telefon. De pe telecomandă ajunge din nou un singur OK
 - en: Polyorama Setup, which prepares a new projector from one USB stick, comes with every release, in English and Romanian
   ro: Polyorama Setup, care pregătește un proiector nou de pe un singur stick USB, vine cu fiecare versiune, în engleză și română
 - en: With a USB sound card (5.1 speakers), the volume starts at 30% at most when the projector starts and when Plex, YouTube or another video app opens; holding volume up stops at 80%, press again to go higher
