@@ -286,6 +286,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- The basketball coach (plan ball-games-v1): the Kinect's wall only. -->
+        <activity
+            android:name=".launcher.HoopsActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- Light painting (plan light-painting-v1): the Kinect's wall only. -->
         <activity
             android:name=".launcher.PaintActivity"

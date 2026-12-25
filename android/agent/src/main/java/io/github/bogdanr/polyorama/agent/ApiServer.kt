@@ -195,6 +195,8 @@ import kotlin.concurrent.thread
  *   GET  /api/games/fight[?trace=1]           Stick Fight state (phase, round, life, sides, stats); trace = last 30 s of figures + punches
  *   GET  /api/games/duck                      the sly duck's state (level, feathers, throws, hits, the last hits measured)
  *   POST /api/games/duck?action=open|close|new|throw[&x=&y=]  open on this (Kinect) wall (preview=1: any wall), leave, start again, a pretended throw (m); setting duck_level
+ *   GET  /api/games/hoops                     the basketball coach: the training, the match and the team, what the Kinect sees of the ball, each player's progress (?seen=1: the last training's track)
+ *   POST /api/games/hoops?action=open|close|new|next|prev  open on this (Kinect) wall (preview=1: any wall, nobody plays), leave, start again, another drill
  *   POST /api/games/fight?action=open|close|new|demo|sound  open on this (Kinect) wall, leave, new game, dummy vs dummy, sound check; settings fight_*
  *   GET  /api/games/paint                     light painting state (painters, strokes, hands)
  *   POST /api/games/paint?action=open|close|clear|save|demo[&quiet=1][&what=layers]  open on this (Kinect) wall, leave, a fresh black wall, save it, a ghost paints every brush (or colours over white)
@@ -704,6 +706,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/games/pong/board" -> pongBoard(m, q)
             p == "/api/games/fight" -> fight(m, q)
             p == "/api/games/duck" -> duck(m, q)
+            p == "/api/games/hoops" -> hoops(m, q)
             p == "/api/games/paint" -> paint(m, q)
             // A saved painting, for the other walls' gallery (PaintGallery) and the web UI.
             p.startsWith("/api/games/paint/paintings") -> paintings(m, p, q)
@@ -2086,6 +2089,34 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
     }
 
     /**
+     * `GET /api/games/hoops`: the basketball coach (plan ball-games v1): the training, and what each player could do first and
+     * can now. `POST /api/games/hoops?action=open|close|new|next|prev`: open the screen (this wall must have the camera, or
+     * `preview=1`: somebody made up trains), leave it, start again, go to the next drill or the one before.
+     */
+    private fun hoops(m: String, q: Map<String, String>): Reply {
+        val g = svc.hoops
+        if (m == "GET") return if (q["seen"] == "1") ok(g.seen()) else ok(Json.write(g.json()) + "\n")
+        if (m != "POST") return err("405 Method Not Allowed", "GET or POST")
+        val a = io.github.bogdanr.polyorama.agent.launcher.HoopsActivity.current
+        return when (q["action"]) {
+            "open" -> {
+                val preview = q["preview"] == "1"
+                if (!g.hasCamera() && !preview) return err("409 Conflict", "this wall has no Kinect")
+                if (a != null) return ok("ok" to true)
+                if (preview) { svc.catalog.openHoops(preview = true); return ok("ok" to true) }
+                val c = svc.catalog.start(io.github.bogdanr.polyorama.core.catalog.Catalog.HOOPS, who = "api")
+                ok("ok" to c.ok, "started" to c.started, "result" to c.error)
+            }
+            "close" -> { a?.runOnUiThread { a.finish() }; ok("ok" to (a != null)) }
+            "new", "next", "prev" -> if (!g.open) err("409 Conflict", "the game is not open") else {
+                when (q["action"]) { "new" -> g.newGame(); "next" -> g.skip(1); else -> g.skip(-1) }
+                ok(Json.write(g.json()) + "\n")
+            }
+            else -> bad("action=open|close|new|next|prev")
+        }
+    }
+
+    /**
      * `GET /api/games/fight`: Stick Fight's state (plan kinect-stick-fight v4, 4.3).
      * `POST /api/games/fight?action=open|close|new|demo|sound`: open the screen (this wall must have the
      * camera), leave it, a new game, a game of two dummies, or play every sound for a check at the
@@ -3345,7 +3376,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             card.action == Tiles.Action.VIDEO -> "video"
             card.action == Tiles.Action.SYSTEM || card.action == Tiles.Action.DISCOVER -> "system"
             card.id == Catalog.AMBIENT -> "ambient"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.DUCK || card.id == Catalog.SPORT -> "game"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.DUCK || card.id == Catalog.HOOPS || card.id == Catalog.SPORT -> "game"
             card.id == Catalog.INSTRUMENT -> "instrument"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB -> "headband"
             card.id == Catalog.ENTITY -> "entity"
@@ -3356,7 +3387,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         val placement = when {
             card.action == Tiles.Action.SYSTEM || card.action == Tiles.Action.DISCOVER -> "wall"
             card.action == Tiles.Action.APP_SLOT || card.action == Tiles.Action.ADD_APP || card.action == Tiles.Action.VIDEO -> "projector"
-            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.DUCK || card.id == Catalog.SPORT -> "camera"
+            card.id == Catalog.PONG || card.id == Catalog.FIGHT || card.id == Catalog.PAINT || card.id == Catalog.DUCK || card.id == Catalog.HOOPS || card.id == Catalog.SPORT -> "camera"
             card.id == Catalog.MUSE || card.id == Catalog.RELAX || card.id == Catalog.MUSE_LAB || card.id == Catalog.ENTITY || card.id == Catalog.LEARN || card.id == Catalog.TYPING -> "wall"
             else -> "room"
         }

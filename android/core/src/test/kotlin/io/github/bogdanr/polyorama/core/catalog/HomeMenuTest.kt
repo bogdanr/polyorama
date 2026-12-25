@@ -76,7 +76,7 @@ class HomeMenuTest {
         val g = Discover.groups(Catalog.off(kinect = false, headband = false) + Catalog.outOfSeason(now, ro) +
             setOf(Catalog.CONSTELLATION, Catalog.ENTITY, Catalog.TYPING), now, ro)
         assertEquals(listOf(Discover.Way.KINECT, Discover.Way.HEADBAND, Discover.Way.PHOTOS, Discover.Way.SEASON), g.map { it.way })
-        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.SPORT), g[0].items)
+        assertEquals(listOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.HOOPS, Catalog.SPORT), g[0].items)
         assertEquals(setOf(Catalog.MUSE, Catalog.RELAX), g[1].items.toSet())
         assertEquals(listOf("ghosts", "cemetery"), g[3].items)
         assertEquals(Season.HALLOWEEN, g[3].season)

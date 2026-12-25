@@ -56,10 +56,10 @@ class CatalogRunner(private val svc: AgentService) {
      * An item that can't run without the Kinect ([Need.REQUIRED]) on the wall with the camera, while its
      * calibration is missing, off or in doubt ([io.github.bogdanr.polyorama.agent.kinect.KinectFx.calibrationNeeded]):
      * the calibration runs first and the item starts after it (owner 2026-12-12). Not Pong: it measures
-     * the floor from the mount height and uses no calibration. Null = start now.
+     * the floor from the mount height and uses no calibration; nor the basketball coach, who only watches the player. Null = start now.
      */
     private fun calibrateFirst(id: String, settings: Map<String, String>, who: String, quiet: Boolean): Result? {
-        if (id == Catalog.PONG || Catalog.face(id)?.kinect != Need.REQUIRED) return null
+        if (id == Catalog.PONG || id == Catalog.HOOPS || Catalog.face(id)?.kinect != Need.REQUIRED) return null
         if (!runCatching { svc.cluster.kinectSource() }.getOrDefault(false)) return null
         val fx = svc.kinectFx
         val why = fx.calibrationNeeded() ?: return null
@@ -105,6 +105,10 @@ class CatalogRunner(private val svc: AgentService) {
         Catalog.DUCK -> {
             if (!svc.duck.hasCamera()) Result(false, "no camera on this wall")
             else { openDuck(); AgentLog.add("catalog: duck by $who"); Result(true, started = id) }
+        }
+        Catalog.HOOPS -> {
+            if (!svc.hoops.hasCamera()) Result(false, "no camera on this wall")
+            else { openHoops(); AgentLog.add("catalog: hoops by $who"); Result(true, started = id) }
         }
         // Învățăm (plan learn-v1): on this wall, "Who is learning now?" first; [settings] child= picks one.
         Catalog.LEARN -> {
@@ -214,6 +218,12 @@ class CatalogRunner(private val svc: AgentService) {
     fun openDuck(preview: Boolean = false) {
         MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
         launch(Intent(svc, DuckActivity::class.java).putExtra(DuckActivity.EXTRA_PREVIEW, preview))
+    }
+
+    /** The basketball coach in front of the launcher; [preview] = without a Kinect. */
+    fun openHoops(preview: Boolean = false) {
+        MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
+        launch(Intent(svc, HoopsActivity::class.java).putExtra(HoopsActivity.EXTRA_PREVIEW, preview))
     }
 
     /** The fight screen in front of the launcher (also `POST /api/games/fight?action=open`). */

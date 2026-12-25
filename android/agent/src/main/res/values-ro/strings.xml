@@ -1954,6 +1954,162 @@
     <string name="cs_opt_duck_level_medium">Pe iaz (iese și se scufundă iar)</string>
     <string name="cs_opt_duck_level_hard">În zbor</string>
     <string name="note_duck_level">Zece pene duc la nivelul următor. Rața e mai mică la fiecare nivel, crește după o ratare și se micșorează după o lovitură. Loviturile rapide, una după alta, valorează până la de trei ori mai multe puncte. Libelula aduce 30, broasca 5; un boboc te costă 15.</string>
+    <!-- To the moon (plan ball-games v1) -->
+    <string name="item_hoops">Antrenorul de baschet</string>
+    <string name="item_hoops_hint">Driblezi, schimbi mâna și sari cu un antrenor care te vede</string>
+    <string name="hoops_starting">Vine antrenorul…</string>
+    <string name="hoops_no_floor">Kinectul încă își caută podeaua</string>
+    <string name="hoops_record">record</string>
+    <string name="hoops_goal">țintă</string>
+    <string name="hoops_total">nota ta</string>
+    <string name="note_hoops">Opt exerciții scurte cu o minge de baschet adevărată. Contează doar ce cere antrenorul, iar fiecare număr se întrece cu recordul tău. El vede în ce mână e mingea și cât de sus sare, nu și dacă a trecut printre picioare. Jucătorii se deosebesc după înălțime, niciodată după nume, iar fiecare exercițiu e mai greu sau mai ușor după cât reușește fiecare. În meci mingea nu se aruncă: o ții în mâini și sari. Dacă o pasezi celui de lângă tine, sunteți echipă.</string>
+    <!-- What the coach says, in the order of HoopsWorld.Line. -->
+    <string-array name="hoops_lines">
+        <item>Ia mingea și vino în fața mea!|Hai pe teren! Ia mingea și vino în fața mea!|Te aștept! Ia mingea și vino!</item>
+        <item>Acum dreapta! Bate tare și uită-te la mine, nu la minge!</item>
+        <item>Salut, campioni! Începem cu stânga: azi mâna slabă devine mâna tare. Împinge din degete!|Bine ați venit pe teren! Întâi stânga, mâna care învață cel mai mult. Împinge din degete!</item>
+        <item>Jos și sus! Când cobor eu, mingea stă sub genunchi. Când mă ridic, bate tare!</item>
+        <item>Schimbă mâna! Mingea trece prin față, jos și repede!</item>
+        <item>Printre picioare! Un picior în față, coboară și trimite mingea pe sub tine!</item>
+        <item>Ochii la mine și fă ca mine! Schimb mâna, schimbi și tu. Cobor, bați jos. Mă ridic, bați sus!</item>
+        <item>Lasă mingea jos. Sari și atinge clopotul! De câte ori îl atingi, urcă mai sus.</item>
+        <item>Asta a fost stânga. Vreau dreapta!|Dreapta, dreapta!|Treci pe mâna dreaptă!</item>
+        <item>Asta a fost dreapta. Vreau stânga!|Stânga, stânga!|Treci pe mâna stângă!</item>
+        <item>Mai jos, sub genunchi!|Coboară mingea!|Îndoaie genunchii și bate scurt!</item>
+        <item>Mai tare, până la brâu!|Împinge mai tare!|Mai sus cu mingea!</item>
+        <item>Schimbă mâna!|În cealaltă mână!|Acum cu cealaltă!</item>
+        <item>Hai, bate mingea!|Dă-i drumul, bate mingea!|Unde e ritmul? Bate mingea!</item>
+        <item>Sari! Ajungi la clopot!|Hai, sus la clopot!|Îndoaie genunchii și sari!</item>
+        <item>Jos, jos!|Coboară!|Sub genunchi!</item>
+        <item>Sus, sus!|Acum sus!|Până la brâu!</item>
+        <item>Așa! Exact așa!|Da! Fix așa!</item>
+        <item>Îmi place mult!|Frumos!</item>
+        <item>Ce ritm! Nu te opri!|Ține-o tot așa!</item>
+        <item>Ești în mare formă!|Ce bine îți merge!</item>
+        <item>Zece! Bravo!|Zece! Hai mai departe!|Ai făcut zece!</item>
+        <item>Douăzeci! Uau!|Douăzeci! Ce tare!</item>
+        <item>Treizeci! Incredibil!|Treizeci! Nu mai obosești?</item>
+        <item>Patruzeci! Ca un profesionist!|Patruzeci! Rămân fără cuvinte!</item>
+        <item>Record nou! Nu te mai oprește nimeni!|Record! Mai bine ca niciodată!|Ai bătut recordul! Ce tare!</item>
+        <item>Ți-a ieșit! Așa se face!|Ținta e a ta! Bravo!|Ai reușit! Bate palma!</item>
+        <item>Bună treabă! Data viitoare prinzi mai multe.|Ai muncit bine! Data viitoare iese și mai bine.|Bravo pentru efort! O prindem data viitoare.</item>
+        <item>Am schimbat mâna și n-ai văzut. Ochii la mine!|Am schimbat mâna! Uită-te la mine!</item>
+        <item>Le vezi pe toate!|Nu-ți scapă nimic!|Ce ochi ai!</item>
+        <item>Atenție, ferește mingea de perete!|Mai departe de perete!</item>
+        <item>Mai facem un antrenament? Bate mingea de patru ori!|Încă unul? Bate mingea de patru ori!</item>
+        <item>Cel mai bun azi: mâna dreaptă!</item>
+        <item>Cel mai bun azi: mâna stângă!</item>
+        <item>Cel mai bun azi: jos și sus!</item>
+        <item>Cel mai bun azi: schimbările de mână!</item>
+        <item>Cel mai bun azi: printre picioare!</item>
+        <item>Cel mai bun azi: ochii, iute ca fulgerul!</item>
+        <item>Cel mai bun azi: săritura!</item>
+        <item>Cel mai bun azi: ritmul!</item>
+        <item>Data viitoare: mai multe bătăi cu dreapta.</item>
+        <item>Data viitoare lucrăm stânga.</item>
+        <item>Data viitoare: mai jos când e jos.</item>
+        <item>Data viitoare: schimbă mâna mai repede.</item>
+        <item>Data viitoare: mai multe printre picioare.</item>
+        <item>Data viitoare: uită-te la mine, nu la minge.</item>
+        <item>Data viitoare: împinge tare podeaua și sună clopotul mai des.</item>
+        <item>Data viitoare: bate egal, ca o tobă.</item>
+        <item>{drill}! Data trecută {was}, azi vrem {goal}!|{drill}! Ai avut {was}. Hai la {goal}!|{drill}! Azi vrem {goal}!</item>
+        <item>Ținta e a ta! Acum vrem {goal}!|Ai ajuns! Hai până la {goal}!|Gata, următoarea țintă e {goal}!</item>
+        <item>La fel, dar jos, sub genunchi!</item>
+        <item>Ai urcat un nivel! Data viitoare e mai greu.</item>
+        <item>{cm} cm!</item>
+        <item>Am coborât și n-ai văzut. Ochii la mine!|Eu eram jos! Uită-te la mine!</item>
+        <item>M-am ridicat și n-ai văzut. Ochii la mine!|Eu eram sus! Uită-te la mine!</item>
+        <item>Acum alegi tu! Du-te în dreptul exercițiului tău.</item>
+        <item>Meciul! Schimbă mâna, strecoară-te pe jos, iar la coș ții mingea și sari!</item>
+        <item>Ține mingea și sari!|Prinde mingea și sari la coș!</item>
+        <item>Coș!|Ce coș frumos!|Două puncte!</item>
+        <item>De trei puncte!|Trei puncte! Uau!</item>
+        <item>Ți-a luat-o! Hai, următorul atac!|A furat-o! Mergem mai departe!|A fost mai iute! Încă un atac!</item>
+        <item>Ultimul atac!</item>
+        <item>Ai câștigat meciul! Ce jucător!|Victorie! Meciul e al tău!</item>
+        <item>Egalitate! Ce meci!</item>
+        <item>Ce meci! Data viitoare îi batem!|Ai jucat tare! Data viitoare câștigăm!</item>
+        <item>Sunteți doi? Pasați-vă mingea și jucați în echipă!</item>
+        <item>Acum sunteți echipă! Punctele se adună.</item>
+        <item>Pasează!|Dă pasă!</item>
+        <item>Acum sare coechipierul!</item>
+        <item>Uite cât ai crescut! Data viitoare joci pe un teren mai mare!</item>
+        <item>Condu mingea! De la un con la altul, și o bați tot drumul. Fără pași!</item>
+        <item>Pivotul! Ține mingea cu două mâini. Un picior e lipit, cu celălalt pășești în jur!</item>
+        <item>Bate mingea pe drum!|Mergi și bate mingea!</item>
+        <item>Un picior stă lipit, cu celălalt pășești!|Pășește în jurul piciorului lipit!</item>
+        <item>Pași! Când mergi, bate mingea!|Pași! Nu duce mingea în mâini!</item>
+        <item>Pași! S-a mișcat piciorul lipit.|Pași! Ține piciorul lipit!</item>
+        <item>Acum lipește celălalt picior!</item>
+        <item>Îți arăt încet. Mingea în mâna dreaptă, piciorul stâng în față, genunchii îndoiți.</item>
+        <item>Împinge mingea tare în podea, exact între tălpi.</item>
+        <item>Mâna stângă o așteaptă jos, în spatele genunchiului stâng. Acolo o prinzi!</item>
+        <item>O singură dată și o prinzi. Apoi schimbi picioarele și o trimiți înapoi.</item>
+        <item>Vrea mingea! Treci-o în cealaltă mână și ai scăpat de el.</item>
+        <item>Are brațele sus! Bate jos de două ori și treci pe sub ele.</item>
+        <item>Cel mai bun azi: condusul mingii!</item>
+        <item>Cel mai bun azi: pivotul!</item>
+        <item>Data viitoare: bate mingea la fiecare pas.</item>
+        <item>Data viitoare: ține piciorul lipit de podea.</item>
+        <item>Apără mingea! Stai cu corpul între el și minge și bate cu mâna cealaltă!</item>
+        <item>Condu mingea! La stop o prinzi cu două mâini și îngheți. Apoi pivotezi o dată!</item>
+        <item>Cu mâna cealaltă! Mai departe de el.|Ferește mingea! Cu mâna cealaltă!</item>
+        <item>La stop, prinde mingea și îngheață!|Când zic stop, stai pe loc!</item>
+        <item>Vine din stânga!|Atenție, e în stânga!|Acum din stânga!</item>
+        <item>Vine din dreapta!|Atenție, e în dreapta!|Acum din dreapta!</item>
+        <item>Stop!</item>
+        <item>Acum pivotează!|Un pas în jur!</item>
+        <item>Pleacă!|Hai mai departe!|Condu mingea!</item>
+        <item>Cel mai bun azi: mingea apărată!</item>
+        <item>Cel mai bun azi: oprirea!</item>
+        <item>Data viitoare: bate cu mâna mai depărtată de el.</item>
+        <item>Data viitoare: îngheață imediat ce auzi stop.</item>
+    </string-array>
+    <string-array name="hoops_drills">
+        <item>Mâna dreaptă</item>
+        <item>Mâna stângă</item>
+        <item>Jos și sus</item>
+        <item>Dintr-o mână în alta</item>
+        <item>Printre picioare</item>
+        <item>Ochii sus</item>
+        <item>Săritura</item>
+        <item>Meciul</item>
+        <item>Condusul mingii</item>
+        <item>Pivotul</item>
+        <item>Apără mingea</item>
+        <item>Stop și pivot</item>
+    </string-array>
+    <string-array name="hoops_stats">
+        <item>Dreapta</item>
+        <item>Stânga</item>
+        <item>Jos și sus</item>
+        <item>Schimbări</item>
+        <item>Între picioare</item>
+        <item>Reacție</item>
+        <item>Săritură</item>
+        <item>Ritm</item>
+        <item>Meci</item>
+        <item>Condus</item>
+        <item>Pivot</item>
+        <item>Apărare</item>
+        <item>Opriri</item>
+    </string-array>
+    <string-array name="hoops_units">
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>" s"</item>
+        <item>" cm"</item>
+        <item>"%"</item>
+        <item>" p"</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+    </string-array>
     <!-- Stick Fight (plan kinect-stick-fight v4) -->
     <string name="item_fight">Luptă cu bețe</string>
     <string name="item_fight_hint">Boxează cu omulețul tău, doi jucători</string>

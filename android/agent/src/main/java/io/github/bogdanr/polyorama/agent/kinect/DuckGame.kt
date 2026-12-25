@@ -58,7 +58,7 @@ class DuckGame(private val svc: AgentService) {
         lastStep = 0L; emptySince = SystemClock.elapsedRealtime()
         open = true
         if (!preview) sfx.start() // a look at the pond is silent
-        svc.kinect.link.wantBalls = true
+        svc.kinect.link.wantBalls = 67 // a tennis ball
         svc.kinect.link.listen(listener)
         svc.kinect.touch()
         val cal = svc.kinectFx.cal
@@ -77,7 +77,7 @@ class DuckGame(private val svc: AgentService) {
     fun stop() {
         if (!open) return
         open = false
-        svc.kinect.link.wantBalls = false
+        svc.kinect.link.wantBalls = 0
         svc.kinect.link.unlisten(listener)
         svc.kinect.touch()
         sfx.stop()

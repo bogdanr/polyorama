@@ -71,7 +71,7 @@ static long light_n; /* frame means pushed since the colour stream started */
 static freenect_registration kreg; /* factory depth->colour registration of the open device */
 static int kreg_ok;
 static volatile int body_hz;     /* 0 = body pipeline off */
-static volatile int ball_on;     /* a ball game is open: kball.c on every body step's frame */
+static volatile int ball_on;     /* a ball game is open: kball.c on every body step's frame; the ball's diameter, mm */
 static volatile double t_ball;
 
 /* ---- sip (2026-12-04) ----
@@ -356,6 +356,7 @@ static void *body_loop(void *arg) {
             double b0 = now_ms();
             if (!balls) kball_reset(); /* the room may have changed since the last game */
             balls = 1;
+            kball_size(ball_on / 1000.0f);
             int nb = kball_step(packed_work, b);
             n += kball_record(b, nb, rec + n, KBALL_REC_MAX);
             EMA(t_ball, now_ms() - b0);
@@ -861,11 +862,11 @@ JNIEXPORT void JNICALL FN(nativeBodyRate)(JNIEnv *env, jclass cls, jint hz) {
     body_hz = hz < 0 ? 0 : hz > 30 ? 30 : hz;
 }
 
-/* Ball-sized things in every body record ("KBL1", kball.h) while [on]; returns its cost, ms a frame. */
-JNIEXPORT jdouble JNICALL FN(nativeBalls)(JNIEnv *env, jclass cls, jboolean on) {
+/* Ball-sized things in every body record ("KBL1", kball.h) of [mm] across, 0 = off; returns its cost, ms a frame. */
+JNIEXPORT jdouble JNICALL FN(nativeBalls)(JNIEnv *env, jclass cls, jint mm) {
     (void)env; (void)cls;
-    ball_on = on ? 1 : 0;
-    return on ? t_ball : 0;
+    ball_on = mm > 0 ? mm : 0;
+    return mm > 0 ? t_ball : 0;
 }
 
 /* Depth read at [hz] frames a second while the stream runs on (sip above); 0 = every frame. */

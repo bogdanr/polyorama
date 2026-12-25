@@ -466,6 +466,11 @@ class Unit(http.server.BaseHTTPRequestHandler):
         if p == '/api/art/light-paintings':
             return self._json({'format': 'polyorama.gallery', 'version': 1, 'id': 'light-paintings', 'name': {'en': 'Light paintings'}, 'items': [
                 {'url': 'http://polyorama.paint/u2/' + x['file'], 'title': x['title']} for x in FIX['/api/games/paint/paintings']['paintings']]})
+        if p == '/api/games/hoops':
+            def st(**k): return [{'id': i, 'first': v[0], 'now': v[-1], 'best': max(v), 'rating': 60, 'days': [[20800 + n, x] for n, x in enumerate(v)]} if (v := k.get(i)) else {'id': i, 'first': None, 'now': None, 'best': None, 'rating': None, 'days': []} for i in ('right', 'left', 'height', 'changes', 'legs', 'react_ms', 'jump_cm', 'rhythm', 'match', 'drive', 'pivot', 'shield', 'stop')]
+            return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'play', 'players': [
+                {'height_m': 1.42, 'games': 7, 'minutes': 31, 'stats': st(right=[9, 14, 34], left=[4, 11], jump_cm=[16, 24], react_ms=[1900], match=[4, 8])},
+                {'height_m': None, 'games': 0, 'minutes': 0, 'stats': st()}, {'height_m': None, 'games': 0, 'minutes': 0, 'stats': st()}]})
         if p.startswith('/api/games/'):
             return self._json({'here': unit in Unit.camera_units, 'open': Unit.game_open.get((unit, p), False), 'phase': 'fight' if p.endswith('fight') else 'play', 'score': [3, 2], 'life': [90, 70], 'round': 1, 'seconds_left': 45, 'sides': [{'player': 'person-a'}, {'bot': True}]})
         if p == '/api/apps': return self._json(apps_json(unit))

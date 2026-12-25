@@ -132,7 +132,7 @@ class DuckWorldTest {
         assertEquals(Throw.DUCKLING, d.ball(o.lings[0].x, o.lingY + 0.06)); assertEquals("never under nothing", 0, d.score)
         assertEquals(Throw.FROG, d.ball(o.frogX, o.frogY + 0.08)); assertEquals(5, d.score)
         assertFalse(o.frogThere); d.run(6.5); assertTrue(o.frogThere)
-        assertTrue(o.frogX > d.w / 2); assertTrue(DuckWorld(3.8, 2.1, frogLeft = true).others.frogX < 1.0, "where the Kinect sees less of the right, it sits at the left")
+        assertTrue(o.frogX > d.w / 2); assertTrue("where the Kinect sees less of the right, it sits at the left", DuckWorld(3.8, 2.1, frogLeft = true).others.frogX < 1.0)
         assertTrue(d.until(60.0) { o.fly == DuckOthers.Fly.HOVER && Math.hypot(o.flyX - d.x, o.flyY - d.y) > 0.8 })
         assertEquals(Throw.DRAGONFLY, d.ball(o.flyX, o.flyY + 0.05)); assertEquals(35, d.score)
         // over the water, inside the picture, below what the Kinect sees; now and then still

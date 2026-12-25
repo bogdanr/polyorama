@@ -111,6 +111,8 @@ class CoachFigure {
         set(neck, waist[0] + (TRUNK - WAIST) * sin(b), waist[1] + (TRUNK - WAIST) * cos(b), 0f)
         val h = b + rad(v[Rig.NOD])
         set(head, neck[0] + 0.012f * sin(b) + (HEAD_R + NECK) * sin(h), neck[1] + 0.012f * cos(b) + (HEAD_R + NECK) * cos(h), 0f)
+        val sway = v[Rig.SWAY]
+        waist[2] = 0.35f * sway; neck[2] = sway; head[2] = 1.15f * sway
         for (s in 0..1) {
             val o = Rig.side(s); val z = if (s == 0) 1f else -1f
             set(hipJ[s], hip[0], hip[1], z * HIP_W)
@@ -123,7 +125,7 @@ class CoachFigure {
             // The foot turns about its toes when the heel comes up.
             foot(s, -HEEL_BACK, up, yaw, heel[s]); foot(s, TOE_FWD, up, yaw, toe[s])
             this.up[s] = up; this.yaw[s] = yaw
-            set(shoulder[s], neck[0] - 0.03f * sin(b), neck[1] - 0.03f * cos(b), z * SHOULDER_W)
+            set(shoulder[s], neck[0] - 0.03f * sin(b), neck[1] - 0.03f * cos(b), sway + z * SHOULDER_W)
             set(hand[s], v[o + Rig.HNX], v[o + Rig.HNY], v[o + Rig.HNZ])
             ik(shoulder[s], hand[s], ARM, ARM, v[o + Rig.EX], v[o + Rig.EY], v[o + Rig.EZ], elbow[s])
         }
@@ -137,14 +139,15 @@ class CoachFigure {
     // ---- the camera -------------------------------------------------------------------------------
 
     private var ca = 1f; private var sa = 0f
+    private var cp = CP; private var sp = SP
     private var tx = 0f; private var ty = 0f; private var tr = 0f; private var td = 0f
 
     /** Projects a point: [tx], [ty] on the picture, [tr] = the scale there, [td] = how near. */
     private fun project(x: Float, y: Float, z: Float) {
         val near = x * sa + z * ca
         val side = x * ca - z * sa
-        val up = y * CP - near * SP
-        td = near * CP + y * SP
+        val up = y * cp - near * sp
+        td = near * cp + y * sp
         tr = FAR / (FAR - td)
         tx = side * tr; ty = up * tr
     }
@@ -246,8 +249,12 @@ class CoachFigure {
     private val up = FloatArray(2)
     private val yaw = FloatArray(2)
 
-    /** Draws him as seen from [look] degrees: 0 = from his right side, 90 = from the front. */
-    fun draw(to: Sink, look: Float = CoachMoves.look(ex)) {
+    /** Where a point beside him falls on the picture he was last drawn on: x, y, the scale there, how near. */
+    fun see(x: Float, y: Float, z: Float, out: FloatArray) { project(x, y, z); out[0] = tx; out[1] = ty; out[2] = tr; out[3] = td }
+
+    /** Draws him as seen from [look] degrees: 0 = from his right side, 90 = from the front; the camera [pitch] degrees over him. */
+    fun draw(to: Sink, look: Float = CoachMoves.look(ex), pitch: Float = PITCH_DEG) {
+        cp = cos(rad(pitch)); sp = sin(rad(pitch))
         ca = cos(rad(look)); sa = sin(rad(look))
         used = 0
         mat(to)
@@ -304,7 +311,7 @@ class CoachFigure {
         for (i in 0..5) {
             val t = a + (b - a) * i / 5; val u = 1 - t
             fun at(k: Int): Float { val c = 2 * waist[k] - (hip[k] + neck[k]) / 2; return u * u * hip[k] + 2 * u * t * c + t * t * neck[k] }
-            project(at(0), at(1), 0f); s.add(tx, ty)
+            project(at(0), at(1), at(2)); s.add(tx, ty)
         }
     }
 
@@ -495,9 +502,9 @@ class CoachFigure {
         const val HALF_W = 0.72f
         const val HIGH = 1.22f
 
-        private val PITCH = rad(13f)
-        private val CP = cos(PITCH)
-        private val SP = sin(PITCH)
+        private const val PITCH_DEG = 13f
+        private val CP = cos(rad(PITCH_DEG))
+        private val SP = sin(rad(PITCH_DEG))
         private const val FAR = 5f
         private const val MAX_PTS = 64
         private val SIDES = floatArrayOf(1f, -1f)
@@ -550,7 +557,7 @@ class CoachFigure {
 
 /** Where his hips, trunk, feet and hands are: all that moves him, so one pose can flow into another ([mix]). */
 class Rig {
-    val v = FloatArray(5 + 2 * SIDE)
+    val v = FloatArray(6 + 2 * SIDE)
 
     fun of(o: Rig): Rig { o.v.copyInto(v); return this }
     fun mix(a: Rig, b: Rig, t: Float): Rig { for (i in v.indices) v[i] = a.v[i] + (b.v[i] - a.v[i]) * t; return this }
@@ -564,6 +571,8 @@ class Rig {
         /** The hand, and where the elbow points. */
         const val HNX = 6; const val HNY = 7; const val HNZ = 8; const val EX = 9; const val EY = 10; const val EZ = 11
         const val SIDE = 12
+        /** The head and the shoulders this far to his right of the hips (0 = upright). */
+        const val SWAY = 5 + 2 * SIDE
         fun side(s: Int) = 5 + s * SIDE
     }
 }

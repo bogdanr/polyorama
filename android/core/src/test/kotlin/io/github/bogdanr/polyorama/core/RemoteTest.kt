@@ -61,7 +61,7 @@ class InputPoolTest {
 
 /**
  * Menu plan v6-v8 on the real catalogue: Calm = ambient, ghosts, cemetery, gallery; Discover = sun,
- * moon; Learn = maths; Create = instrument; Play = time machine, pong, fight, paint, duck, sport; Party = music (Kinect); Apps = youtube, system.
+ * moon; Learn = maths; Create = instrument; Play = time machine, pong, fight, paint, duck, hoops, sport; Party = music (Kinect); Apps = youtube, system.
  */
 class NavTest {
     private fun layout(bar: Bar = Bar.BOTTOM, off: Set<String> = emptySet()) =
@@ -142,8 +142,10 @@ class NavTest {
         val paint = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 3 }, menu = true).sanitized(layout)
         assertEquals(play to 4, press(paint, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // The sly duck
         val duck = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 4 }, menu = true).sanitized(layout)
-        assertEquals(play to 5, press(duck, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Sport
-        val sport = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 5 }, menu = true).sanitized(layout)
+        assertEquals(play to 5, press(duck, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // To the moon
+        val hoops = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 5 }, menu = true).sanitized(layout)
+        assertEquals(play to 6, press(hoops, Key.RIGHT).state.let { it.page to it.focusOn(play) }) // Sport
+        val sport = UiState(page = play, focus = List(Mood.values().size) { 0 }.toMutableList().also { it[play] = 6 }, menu = true).sanitized(layout)
         assertEquals(party to 0, press(sport, Key.RIGHT).state.let { it.page to it.focusOn(party) })
         val music = UiState(page = party, focus = List(Mood.values().size) { 0 }.toMutableList(), menu = true).sanitized(layout)
         assertEquals(party to 1, press(music, Key.RIGHT).state.let { it.page to it.focusOn(party) }) // Constellation
@@ -439,7 +441,7 @@ class NavTest {
 class CatalogTest {
     @Test
     fun everyFaceIsAKnownSceneOrTheAmbientField() {
-        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.MUSE_LAB || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || f.id == Catalog.LEARN || f.id == Catalog.TYPING || f.id == Catalog.SPORT || f.id == Catalog.DUCK || Scenes.byId(f.id) != null, f.id)
+        for (f in Catalog.faces) assertTrue(f.id == Catalog.INSTRUMENT || f.id == Catalog.AMBIENT || f.id == Catalog.MUSIC || f.id == Catalog.PONG || f.id == Catalog.FIGHT || f.id == Catalog.MUSE || f.id == Catalog.RELAX || f.id == Catalog.MUSE_LAB || f.id == Catalog.PAINT || f.id == Catalog.ENTITY || f.id == Catalog.LEARN || f.id == Catalog.TYPING || f.id == Catalog.SPORT || f.id == Catalog.DUCK || f.id == Catalog.HOOPS || Scenes.byId(f.id) != null, f.id)
         assertEquals(Catalog.faces.size, Catalog.faces.map { it.id }.distinct().size)
     }
 
@@ -451,7 +453,7 @@ class CatalogTest {
         // and it runs as a shared scene, like the gallery
         assertEquals(Catalog.MUSIC, io.github.bogdanr.polyorama.core.scene.Scenes.byId(Catalog.MUSIC)?.id)
         // Pong, Stick Fight and Light painting play only where the camera is: greyed out when no member has one
-        assertEquals(setOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.SPORT), Catalog.off(kinect = false))
+        assertEquals(setOf(Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.HOOPS, Catalog.SPORT), Catalog.off(kinect = false))
         // a Party item never starts by itself at power-on
         assertTrue(Catalog.bootItem(Catalog.MUSIC, 20, 20, floor = false, kinect = true) != Catalog.MUSIC)
     }
@@ -459,7 +461,7 @@ class CatalogTest {
     @Test
     fun pongIsTheFirstGameAndNeverStartsByItself() {
         // The time machine (plan time-machine v1) needs no camera, so it leads the row; the camera games follow.
-        assertEquals(listOf("timemachine", Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.SPORT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
+        assertEquals(listOf("timemachine", Catalog.PONG, Catalog.FIGHT, Catalog.PAINT, Catalog.DUCK, Catalog.HOOPS, Catalog.SPORT), Catalog.rows(floor = false, apps = emptyList())[Mood.PLAY.ordinal])
         assertTrue("timemachine" !in Catalog.off(kinect = false))
         assertTrue(Catalog.bootItem("timemachine", 20, 20, floor = false, kinect = true) != "timemachine")
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PONG)!!.kinect)
@@ -470,6 +472,11 @@ class CatalogTest {
         // Light painting (plan light-painting v1): third in Play, camera required, never at power-on
         assertEquals(Need.REQUIRED, Catalog.face(Catalog.PAINT)!!.kinect)
         assertTrue(Catalog.bootItem(Catalog.PAINT, 20, 20, floor = false, kinect = true) != Catalog.PAINT)
+        // The two games with a real ball (plan ball-games v1): camera required, never at power-on
+        for (id in listOf(Catalog.DUCK, Catalog.HOOPS)) {
+            assertEquals(Need.REQUIRED, Catalog.face(id)!!.kinect); assertTrue(id in Catalog.off(kinect = false)); assertTrue(id !in Catalog.off(kinect = true))
+            assertTrue(Catalog.bootItem(id, 20, 20, floor = false, kinect = true) != id)
+        }
         // Sport (plan sport-v1): last in Play, never at power-on
         assertTrue(Catalog.bootItem(Catalog.SPORT, 20, 20, floor = false, kinect = true) != Catalog.SPORT)
     }

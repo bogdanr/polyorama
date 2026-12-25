@@ -21,7 +21,7 @@ import android.graphics.drawable.Drawable
 enum class Glyph(val filled: Boolean = false) {
     // ---- The walls' catalogue icons (copy of Design.kt Icon) ----
     POWER, POWER_ALL, SUN, KEYSTONE, IDENTIFY, FILM, SPARK, WAVES, GEAR, PLAY, PLEX, GLOBE, GRID, PULSE, APP,
-    TAG, MOON, THERMO, LOCK, CLOCK, ROOM, GHOST, GRAVE, LAMP, CAMERA, FRAME, PONG, BUG,
+    TAG, MOON, THERMO, LOCK, CLOCK, ROOM, GHOST, GRAVE, LAMP, CAMERA, FRAME, PONG, BUG, DUCK, HOOPS,
     // Bluetooth devices plan v1 (Design.kt Icon; the phone's own REMOTE stands for a remote).
     BT, SPEAKER, HEADPHONES, GAMEPAD, KEYS, HEADBAND, KEYBOARD,
 
@@ -219,6 +219,29 @@ enum class Glyph(val filled: Boolean = false) {
                 c.drawCircle(52f, 44f, 6f, p)
                 path.moveTo(26f, 58f); path.lineTo(40f, 50f)
                 c.drawPath(path, p)
+            }
+            // A sly duck: a frown over the eye, a wing, the water under it, a ball on its way.
+            DUCK -> {
+                path.moveTo(12f, 48f); path.lineTo(25f, 41f); path.cubicTo(25f, 21f, 55f, 21f, 55f, 42f); path.cubicTo(55f, 50f, 50f, 53f, 53f, 57f); path.cubicTo(64f, 62f, 76f, 59f, 87f, 46f); path.cubicTo(91f, 67f, 79f, 80f, 57f, 80f); path.lineTo(45f, 80f); path.cubicTo(25f, 80f, 21f, 65f, 31f, 54f); path.cubicTo(28f, 52f, 26f, 50f, 25f, 47f); path.lineTo(12f, 48f)
+                path.moveTo(48f, 66f); path.cubicTo(54f, 73f, 66f, 72f, 71f, 65f)
+                path.moveTo(34f, 34f); path.lineTo(47f, 38f)
+                path.moveTo(10f, 91f); path.cubicTo(20f, 85f, 30f, 97f, 40f, 91f); path.cubicTo(50f, 85f, 60f, 97f, 70f, 91f); path.cubicTo(76f, 88f, 82f, 88f, 88f, 91f)
+                path.moveTo(66f, 25f); path.lineTo(59f, 29f)
+                c.drawPath(path, p)
+                c.drawCircle(39.5f, 43.5f, 1.2f, p)
+                c.drawCircle(80f, 17f, 9f, p)
+            }
+            // A player on the run, bouncing the ball.
+            HOOPS -> {
+                path.moveTo(43f, 28f); path.lineTo(38f, 54f); path.lineTo(53f, 69f); path.lineTo(47f, 91f)
+                path.moveTo(38f, 54f); path.lineTo(27f, 71f); path.lineTo(13f, 82f)
+                path.moveTo(43f, 32f); path.lineTo(58f, 44f); path.lineTo(73f, 47f)
+                path.moveTo(43f, 32f); path.lineTo(27f, 42f); path.lineTo(21f, 56f)
+                path.moveTo(65f, 74f); path.lineTo(91f, 74f)
+                path.moveTo(78f, 61f); path.lineTo(78f, 87f)
+                c.drawPath(path, p)
+                c.drawCircle(46f, 16f, 9f, p)
+                c.drawCircle(78f, 74f, 13f, p)
             }
             // A cockroach on its way up the wall: collar, wing cases, bent legs, long feelers (web icons.js, same geometry).
             BUG -> {

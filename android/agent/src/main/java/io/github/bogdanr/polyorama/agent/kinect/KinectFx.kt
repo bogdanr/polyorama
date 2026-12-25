@@ -728,7 +728,7 @@ class KinectFx(private val svc: AgentService) {
      * a step picks a lane), Sport, the instrument (its own dwell targets, or this unit's Kinect playing it). Then nobody
      * engages the gesture menu: a raised arm or a sideways step there must not also change the scene.
      */
-    private fun bodyInUse(): Boolean = svc.pong.open || svc.fight.open || svc.paint.open || svc.duck.open ||
+    private fun bodyInUse(): Boolean = svc.pong.open || svc.fight.open || svc.paint.open || svc.duck.open || svc.hoops.open ||
         runCatching { svc.learn.wall.open }.getOrDefault(false) ||
         io.github.bogdanr.polyorama.agent.sport.SportActivity.current != null ||
         io.github.bogdanr.polyorama.agent.instrument.InstrumentActivity.current != null ||

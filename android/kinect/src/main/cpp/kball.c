@@ -9,7 +9,6 @@
 #define H KB_DEPTH_H
 #define NONE 2047
 #define F_PX 580.0f          /* focal length, pixels */
-#define BALL_M 0.067f        /* a tennis ball */
 #define NEAR_MM 450
 #define FAR_MM 6000
 #define JOIN_MM 100          /* neighbours closer than this in depth are one thing */
@@ -26,11 +25,14 @@ static uint32_t frame_n;
 static uint16_t thr_of[2048];/* background raw -> threshold raw */
 static uint16_t raw_near, raw_far;
 static int tables;
+static float ball_m = KBALL_TENNIS;
 
 typedef struct { uint16_t row, u0, u1; int parent; } run_t;
 typedef struct { int n, su, sv, u0, u1, v0, v1; double sd; } blob_t;
 static run_t *runs;
 static blob_t *blobs;
+
+void kball_size(float m) { if (m > 0.03f && m < 0.5f) ball_m = m; }
 
 void kball_reset(void) {
     frame_n = 0;
@@ -158,11 +160,13 @@ int kball_step(const uint8_t *packed, kb_ball *out) {
     }
     frame_n++;
     int no = 0;
+    /* a tennis ball nearer than ~0.9 m is a hand; the cap grows with the ball */
+    const int most = (int)(1500 * (ball_m / KBALL_TENNIS) * (ball_m / KBALL_TENNIS));
     for (int i = 0; i < nr && no < KBALL_MAX; i++) {
         if (runs[i].parent != i) continue;
         const blob_t *b = &blobs[i];
-        if (b->n < 8 || b->n > 1500) continue;
-        float d = (float)(b->sd / b->n / 1000), e = F_PX * BALL_M / d, area = e * e * 0.785f;
+        if (b->n < 8 || b->n > most) continue;
+        float d = (float)(b->sd / b->n / 1000), e = F_PX * ball_m / d, area = e * e * 0.785f;
         if (b->n < 0.2f * area || b->n > 2.6f * area || b->u1 - b->u0 + 1 > 3 * e || b->v1 - b->v0 + 1 > 3 * e) continue;
         out[no++] = (kb_ball){ (float)b->su / b->n, (float)b->sv / b->n, d, (uint16_t)b->n };
     }

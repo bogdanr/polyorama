@@ -1969,6 +1969,162 @@
     <string name="cs_opt_duck_level_medium">On the pond (it comes up and dives again)</string>
     <string name="cs_opt_duck_level_hard">In flight</string>
     <string name="note_duck_level">Ten feathers lead to the next level. The duck starts smaller on each level, grows after a miss and shrinks after a hit. Quick hits one after another are worth up to three times as many points. The dragonfly is worth 30, the frog 5; a duckling costs 15.</string>
+    <!-- To the moon (plan ball-games v1) -->
+    <string name="item_hoops">Basketball coach</string>
+    <string name="item_hoops_hint">Dribble, change hands and jump with a coach who sees you</string>
+    <string name="hoops_starting">The coach is on his way…</string>
+    <string name="hoops_no_floor">The Kinect is still looking for the floor</string>
+    <string name="hoops_record">record</string>
+    <string name="hoops_goal">goal</string>
+    <string name="hoops_total">your score</string>
+    <string name="note_hoops">Eight short drills with a real basketball. Only what the coach asks for counts, and every number races your own record. He sees which hand has the ball and how high it bounces, not whether it went between your legs. Players are told apart by height, never by name, and each drill gets harder or easier with what each one does. In the match the ball is never thrown: hold it and jump. Pass it to a second player and you are a team.</string>
+    <!-- What the coach says, in the order of HoopsWorld.Line. -->
+    <string-array name="hoops_lines">
+        <item>Get the ball and come stand in front of me!|On the court! Get the ball and come here!|I am waiting for you! Bring the ball!</item>
+        <item>Now the right! Pound it, and look at me, not at the ball!</item>
+        <item>Hi, champions! Left hand first: today the weak hand gets strong. Use your fingertips!|Welcome to the court! Left first, the hand that learns the most. Use your fingertips!</item>
+        <item>Low and high! When I go down, the ball stays under your knee. When I rise, pound it!</item>
+        <item>Crossover! From one hand to the other, in front of you, low and quick!</item>
+        <item>Between the legs! One foot forward, get down, and send it under you!</item>
+        <item>Eyes on me and do what I do! I change hands, you change too. I go low, you bounce low. I rise, you bounce high!</item>
+        <item>Put the ball down. Jump and touch the bell! Each time you ring it, it climbs.</item>
+        <item>That was the left. I want the right!|Right, right!|Over to your right hand!</item>
+        <item>That was the right. I want the left!|Left, left!|Over to your left hand!</item>
+        <item>Lower, under your knee!|Get the ball down!|Bend your knees, short bounces!</item>
+        <item>Harder, up to your waist!|Push harder!|Ball up higher!</item>
+        <item>Change hands!|To the other hand!|Now the other one!</item>
+        <item>Come on, keep it bouncing!|Off you go, bounce the ball!|Where is the rhythm? Bounce it!</item>
+        <item>Jump! Reach the bell!|Up to the bell!|Bend your knees and jump!</item>
+        <item>Down, down!|Get low!|Under your knee!</item>
+        <item>Up, up!|Now high!|Up to your waist!</item>
+        <item>Yes! Just like that!|That\'s it!</item>
+        <item>I love it!|Beautiful!</item>
+        <item>What a rhythm! Don\'t stop!|Keep it going!</item>
+        <item>You are on fire!|You are doing so well!</item>
+        <item>Ten! Well done!|Ten! Keep going!|You made ten!</item>
+        <item>Twenty! Wow!|Twenty! So cool!</item>
+        <item>Thirty! Unbelievable!|Thirty! Don\'t you ever get tired?</item>
+        <item>Forty! Like a pro!|Forty! I have no words!</item>
+        <item>A new record! Nobody can stop you!|Record! Better than ever!|You beat the record! Wow!</item>
+        <item>You did it! That\'s how it\'s done!|The goal is yours! Well done!|You made it! High five!</item>
+        <item>Good work! Next time you\'ll get a few more.|You worked hard! Next time goes even better.|Good effort! We get it next time.</item>
+        <item>I changed hands and you missed it. Eyes on me!|I changed hands! Look at me!</item>
+        <item>You see everything!|Nothing gets past you!|What eyes you have!</item>
+        <item>Careful, keep the ball off the wall!|Farther from the wall!</item>
+        <item>One more training? Bounce the ball four times!|Another one? Bounce the ball four times!</item>
+        <item>Best today: your right hand!</item>
+        <item>Best today: your left hand!</item>
+        <item>Best today: low and high!</item>
+        <item>Best today: your crossover!</item>
+        <item>Best today: between the legs!</item>
+        <item>Best today: your eyes, quick as lightning!</item>
+        <item>Best today: your jump!</item>
+        <item>Best today: your rhythm!</item>
+        <item>Next time: more bounces with the right.</item>
+        <item>Next time we work on the left.</item>
+        <item>Next time: get lower on the low ones.</item>
+        <item>Next time: change hands quicker.</item>
+        <item>Next time: more between the legs.</item>
+        <item>Next time: look at me sooner, not at the ball.</item>
+        <item>Next time: push the floor away and ring the bell more.</item>
+        <item>Next time: bounce it evenly, like a drum.</item>
+        <item>{drill}! Last time {was}, today we want {goal}!|{drill}! You had {was}. Let\'s get {goal}!|{drill}! Today we want {goal}!</item>
+        <item>You got it! Now we want {goal}!|You are there! On to {goal}!|Done, the next goal is {goal}!</item>
+        <item>Same thing, but low, under your knee!</item>
+        <item>You are one level up! Next time it gets harder.</item>
+        <item>{cm} cm!</item>
+        <item>I went low and you missed it. Eyes on me!|I was low! Look at me!</item>
+        <item>I went high and you missed it. Eyes on me!|I was up high! Look at me!</item>
+        <item>Now you choose! Stand in front of the one you want.</item>
+        <item>The match! Change hands, slip under, and at the hoop hold the ball and jump!</item>
+        <item>Hold the ball and jump!|Catch the ball and jump to the hoop!</item>
+        <item>Basket!|What a basket!|Two points!</item>
+        <item>Three points!|Three points! Wow!</item>
+        <item>He took it! Next attack!|He stole it! On we go!|He was quicker! One more attack!</item>
+        <item>Last attack!</item>
+        <item>You won the match! What a player!|Victory! The match is yours!</item>
+        <item>A draw! What a match!</item>
+        <item>What a match! Next time we beat them!|You played well! Next time we win!</item>
+        <item>Two of you? Pass the ball and play as a team!</item>
+        <item>You are a team now! Your points add up.</item>
+        <item>Pass it!|Give the pass!</item>
+        <item>Now your teammate jumps!</item>
+        <item>Look how far you have come! Next time you play in a bigger place!</item>
+        <item>Drive the ball! From cone to cone, and it bounces all the way. No walking with it in your hands!</item>
+        <item>The pivot! Hold the ball with both hands. One foot is glued, the other steps around it!</item>
+        <item>Bounce the ball on the way!|Walk and bounce the ball!</item>
+        <item>One foot stays glued, step with the other!|Step around the glued foot!</item>
+        <item>Travelling! Bounce the ball when you walk!|Travelling! Don\'t carry the ball!</item>
+        <item>Travelling! Your fixed foot moved.|Travelling! Keep that foot glued!</item>
+        <item>Now glue the other foot!</item>
+        <item>Let me show you slowly. Ball in your right hand, left foot in front, knees bent.</item>
+        <item>Push the ball hard into the floor, right between your feet.</item>
+        <item>Your left hand waits low, behind your left knee. Catch it there!</item>
+        <item>Just once, and catch it. Then swap your feet and send it back.</item>
+        <item>He wants the ball! Bounce it to your other hand and you are past him.</item>
+        <item>His arms are up! Bounce low twice and slip under them.</item>
+        <item>Best today: driving the ball!</item>
+        <item>Best today: the pivot!</item>
+        <item>Next time: bounce the ball at every step.</item>
+        <item>Next time: keep your fixed foot glued.</item>
+        <item>Keep the ball safe! Your body between him and the ball, and the far hand bounces!</item>
+        <item>Drive the ball! At stop, hold it with both hands and freeze. Then pivot once!</item>
+        <item>The other hand! Farther from him.|Keep it safe! The other hand!</item>
+        <item>At stop, hold the ball and freeze!|When I say stop, stand still!</item>
+        <item>He\'s on your left!|Careful, on the left!|Now from the left!</item>
+        <item>He\'s on your right!|Careful, on the right!|Now from the right!</item>
+        <item>Stop!</item>
+        <item>Now pivot!|One step around!</item>
+        <item>Off you go!|Keep going!|Drive the ball!</item>
+        <item>Best today: keeping the ball safe!</item>
+        <item>Best today: the stop!</item>
+        <item>Next time: the hand farther from him.</item>
+        <item>Next time: freeze as soon as you hear stop.</item>
+    </string-array>
+    <string-array name="hoops_drills">
+        <item>Right hand</item>
+        <item>Left hand</item>
+        <item>Low and high</item>
+        <item>Crossover</item>
+        <item>Between the legs</item>
+        <item>Eyes up</item>
+        <item>Jump</item>
+        <item>The match</item>
+        <item>Driving the ball</item>
+        <item>The pivot</item>
+        <item>Keep it safe</item>
+        <item>Stop and pivot</item>
+    </string-array>
+    <string-array name="hoops_stats">
+        <item>Right hand</item>
+        <item>Left hand</item>
+        <item>Low and high</item>
+        <item>Crossover</item>
+        <item>Between legs</item>
+        <item>Reaction</item>
+        <item>Jump</item>
+        <item>Rhythm</item>
+        <item>Match</item>
+        <item>Driving</item>
+        <item>Pivot</item>
+        <item>Kept safe</item>
+        <item>Stops</item>
+    </string-array>
+    <string-array name="hoops_units">
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>" s"</item>
+        <item>" cm"</item>
+        <item>"%"</item>
+        <item>" p"</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+        <item>""</item>
+    </string-array>
     <!-- Stick Fight (plan kinect-stick-fight v4) -->
     <string name="item_fight">Stick Fight</string>
     <string name="item_fight_hint">Box with your stick man, two players</string>

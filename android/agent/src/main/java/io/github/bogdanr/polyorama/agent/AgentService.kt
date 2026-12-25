@@ -128,6 +128,8 @@ class AgentService : Service() {
     lateinit var pong: io.github.bogdanr.polyorama.agent.kinect.PongGame
     /** The sly duck: a real ball at the wall, while its screen is in front (plan ball-games v1). */
     val duck by lazy { io.github.bogdanr.polyorama.agent.kinect.DuckGame(this) }
+    /** To the moon: a basketball dribbled in front of the wall (plan ball-games v1). */
+    val hoops by lazy { io.github.bogdanr.polyorama.agent.kinect.HoopsGame(this) }
     /** Stick Fight: runs here while its screen is in front (plan kinect-stick-fight v4). */
     lateinit var fight: io.github.bogdanr.polyorama.agent.kinect.FightGame
         private set

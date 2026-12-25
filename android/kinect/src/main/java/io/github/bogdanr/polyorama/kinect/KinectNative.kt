@@ -49,7 +49,7 @@ object KinectNative {
 
     @JvmStatic external fun nativeBodyRate(hz: Int)
     /** Ball-sized things ("KBL1", kball.c) in every body record while [on]; returns the cost, ms a frame. */
-    @JvmStatic external fun nativeBalls(on: Boolean): Double
+    @JvmStatic external fun nativeBalls(mm: Int): Double
     /**
      * Depth read at [hz] frames a second while the stream (and the IR projector) runs on; 0 = every frame
      * (kjni.c sip). Ignored while a viewer, a calibration capture or the depth recorder needs every frame.

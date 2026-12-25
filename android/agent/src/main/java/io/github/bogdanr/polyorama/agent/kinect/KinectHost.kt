@@ -137,8 +137,8 @@ object KinectHost {
      */
     @Volatile var feedHz = LIVE_HZ
         set(v) { field = v.coerceIn(PRESENCE_HOT_HZ, LIVE_HZ) }
-    /** A ball game is open ([KinectLink.wantBalls]): every record carries the ball-sized things (kball.c). */
-    @Volatile var balls = false
+    /** A ball game is open ([KinectLink.wantBalls]): every record carries the things of that size (kball.c); mm across, 0 = none. */
+    @Volatile var balls = 0
     @Volatile private var ballMs = 0.0
     @Volatile private var streamClients = 0
     @Volatile private var streamKind = "rgb"
@@ -378,7 +378,7 @@ object KinectHost {
             val liveHz = if (full) LIVE_HZ else feedHz
             val bodyHz = if (!wantPeople) 0 else if (live) liveHz else if (presenceOnly || (streaming && !on)) presenceHz else LAB_HZ
             N.nativeBodyRate(bodyHz)
-            ballMs = N.nativeBalls(balls && live)
+            ballMs = N.nativeBalls(if (live) balls else 0)
             // At the presence rate nothing else wants the other frames: read only those the body pipeline
             // takes (the stream runs on, the USB goes quiet in between; kjni.c sip). Motion samples at 5 Hz.
             N.nativeSip(if (!full && bodyHz in 1..PRESENCE_HZ) bodyHz else 0)
@@ -812,7 +812,7 @@ object KinectHost {
             put("screen_dark", screenDark)
             put("feed_hz", feedHz)
             put("balls", balls)
-            if (balls) put("ball_ms", round1(ballMs))
+            if (balls > 0) put("ball_ms", round1(ballMs))
             put("presence", presence)
             put("experiments", JSONArray(experiments.sorted()))
             if (lastError.isNotEmpty()) put("error", lastError)

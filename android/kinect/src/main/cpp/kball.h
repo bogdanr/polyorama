@@ -1,6 +1,6 @@
 /*
  * Thrown balls in the Kinect's depth (plan 2026-12-24-polyorama-ball-games-v1): every frame, the small things in front
- * of the room that have a tennis ball's size at their distance. The body pipeline (kbody.c) works on a 160x120 grid and
+ * of the room that have the ball's size at their distance. The body pipeline (kbody.c) works on a 160x120 grid and
  * drops anything under 0.06 m2; a ball 3.5 m away is ~9 x 9 pixels of the 640x480 frame, so this reads the whole frame.
  *
  * It only says "something ball-sized is here"; what flies like a ball is decided in core/kinect/BallTracker.kt.
@@ -19,6 +19,9 @@ typedef struct {
     uint16_t n;     /* pixels */
 } kb_ball;
 
+/* The ball looked for, its diameter in m (a tennis ball until told otherwise). */
+#define KBALL_TENNIS 0.067f
+void kball_size(float m);
 /* Forgets the room (it is learned again within a second). */
 void kball_reset(void);
 /* One packed 11-bit frame (with KB_PAD bytes after it); needs kb_set_lut(). Returns how many [out] holds (<= KBALL_MAX). */

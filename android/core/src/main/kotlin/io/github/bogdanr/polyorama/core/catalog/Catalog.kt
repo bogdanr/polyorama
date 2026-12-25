@@ -85,6 +85,8 @@ object Catalog {
     const val PAINT = "paint"
     /** The sly duck (plan ball-games v1): a real ball thrown at a duck on the Kinect's wall. */
     const val DUCK = "duck"
+    /** The basketball coach (plan ball-games v1): a real ball dribbled in front of the Kinect's wall. */
+    const val HOOPS = "hoops"
     const val ARCHEOLOGY = "archeology"
     /** The entity (plan entity-v1): the voice assistant, summoned from the menu (the remote's mic key later). */
     const val ENTITY = "entity"
@@ -153,6 +155,7 @@ object Catalog {
         Face(FIGHT, "fight", Mood.PLAY, kinect = Need.REQUIRED),
         Face(PAINT, "paint", Mood.PLAY, kinect = Need.REQUIRED),
         Face(DUCK, "duck", Mood.PLAY, kinect = Need.REQUIRED),
+        Face(HOOPS, "hoops", Mood.PLAY, kinect = Need.REQUIRED),
         // Sport (plan sport-v1): a programme that builds muscle for an adult, a game of jumps for a child.
         Face(SPORT, "sport", Mood.PLAY, kinect = Need.REQUIRED),
         // Adult section (adult plan v2): only in [rows] while unlocked. Crescendo also runs on a
