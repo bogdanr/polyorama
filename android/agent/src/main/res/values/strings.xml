@@ -2455,7 +2455,7 @@
     <string name="lab_saved_hint">OK: back to the parts</string>
     <string name="relax_pick_title">Who is unwinding?</string>
     <string name="relax_pick_hint">Tilt your head to choose, clench your jaw to start</string>
-    <string name="relax_add_on_phone">Add your name at %1$s, or on the phone: Bluetooth › headband</string>
+    <string name="relax_scan_name">Scan to add your name</string>
     <string name="relax_guest">Guest</string>
     <string name="relax_guest_hint">Not saved</string>
     <string name="relax_never">No sessions yet</string>

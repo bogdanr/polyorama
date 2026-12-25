@@ -42,6 +42,9 @@ class MuseWho(
     private var lengthAt = 0L
     private var lookAt = 0L
     private var picked = false
+    private val qr = QrArt()
+    private var urlAt = 0L
+    private var url: String? = null
 
     private val pTitle = text(Design.TITLE, Design.TEXT)
     private val pName = text(Design.LABEL, Design.DIM)
@@ -129,6 +132,7 @@ class MuseWho(
     fun draw(c: Canvas, snap: MuseSnap, dt: Float, hint: String?) {
         if (picker.update(snap, dt)) picked = true
         val now = SystemClock.elapsedRealtime()
+        followBook()
         c.drawText(ctx.getString(title), Design.W / 2, 150f, pTitle)
         val n = items.size
         val shown = min(n, 5)
@@ -174,9 +178,33 @@ class MuseWho(
             c.drawText(if (row == 2) "‹  $l  ›" else l, Design.W / 2, 586f, pSmall)
         }
         pSmall.color = Design.TEXT
-        val add = { ctx.getString(R.string.relax_add_on_phone, "${AgentService.instance?.ipv4() ?: "<projector>"}:8400/#/room/muse") }
-        c.drawText(hint ?: if (!hasProfiles) add() else ctx.getString(R.string.relax_pick_hint),
+        if (!withLength && book.profiles.size < MuseProfiles.MAX) scan(c, now)
+        c.drawText(hint ?: ctx.getString(R.string.relax_pick_hint),
             Design.W / 2, Design.H - Design.SAFE + 8, pSmall)
+    }
+
+    /** A code for the phone: this projector's people page. The name shows up here as soon as it is added. */
+    private fun scan(c: Canvas, now: Long) {
+        if (urlAt == 0L || now - urlAt > 2_000) {
+            urlAt = now
+            url = AgentService.instance?.ipv4()?.let { "http://$it:${AgentService.PORT}/#/room/muse?me" } // at most 42 bytes (Qr.MAX)
+        }
+        val u = url ?: return
+        val s = ctx.getString(R.string.relax_scan_name)
+        val x = (Design.W - QR_SIZE - 28f - pSmall.measureText(s)) / 2
+        qr.draw(c, u, x, 448f, QR_SIZE)
+        pSmall.textAlign = Paint.Align.LEFT
+        c.drawText(s, x + QR_SIZE + 28f, 448f + QR_SIZE / 2 + 9f, pSmall)
+        pSmall.textAlign = Paint.Align.CENTER
+    }
+
+    /** The phone changed the people while this screen is up: read them again; somebody just added is selected. */
+    private fun followBook() {
+        val b = AgentService.instance?.muse?.profiles?.book() ?: return
+        if (b === book) return
+        val known = book.profiles.map { it.id }
+        load()
+        b.profiles.lastOrNull { it.id !in known }?.let { select(it.id) }
     }
 
     /** "today", "yesterday", a weekday this week, else "3 Nov". */
@@ -208,6 +236,7 @@ class MuseWho(
     }
 
     companion object {
+        private const val QR_SIZE = 184f
         val GUEST = MuseProfile(MuseProfiles.GUEST, "Guest", 0)
     }
 }

@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: The Muse screens listen to the remote alone again: in a room with several projectors, OK used to open the same screen over and over. "Who is wearing the band?" shows a code to scan to add your name
+  ro: Ecranele Muse ascultă din nou doar ele de telecomandă: într-o cameră cu mai multe proiectoare, OK deschidea iar și iar același ecran. „Cine poartă banda?” arată un cod de scanat ca să-ți adaugi numele
 - en: Muse: blinks, raised eyebrows, looks left and right and slow breathing are found much better, and mains hum no longer reads as a poor contact. In the Muse lab the mind reader now says its guess first, then asks if it was right
   ro: Muse: clipitul, sprâncenele ridicate, privirile la stânga și la dreapta și respirația lentă sunt recunoscute mult mai bine, iar brumul de la rețea nu mai apare drept contact slab. În laboratorul Muse, cititorul de gânduri spune întâi ce crede, apoi te întreabă dacă a ghicit
 - en: HY300HIFI: the lamp really goes off, with Power and after the set time; before, the picture stayed lit

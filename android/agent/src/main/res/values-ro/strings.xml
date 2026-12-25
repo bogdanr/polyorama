@@ -2440,7 +2440,7 @@
     <string name="lab_saved_hint">OK: înapoi la părți</string>
     <string name="relax_pick_title">Cine se relaxează?</string>
     <string name="relax_pick_hint">Înclină capul ca să alegi, strânge din dinți ca să începi</string>
-    <string name="relax_add_on_phone">Adaugă-ți numele la %1$s sau din telefon: Bluetooth › bandă</string>
+    <string name="relax_scan_name">Scanează ca să-ți adaugi numele</string>
     <string name="relax_guest">Oaspete</string>
     <string name="relax_guest_hint">Nu se salvează</string>
     <string name="relax_never">Nicio sesiune încă</string>

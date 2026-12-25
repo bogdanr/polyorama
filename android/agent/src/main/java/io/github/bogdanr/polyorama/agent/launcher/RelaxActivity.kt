@@ -91,6 +91,7 @@ class RelaxActivity : Activity() {
     override fun onResume() {
         super.onResume()
         KeyBus.attach(this)
+        AgentService.instance?.cluster?.keysHere() // or the menu below opens this again at each OK another wall hears
         gl.onResume()
         attach()
         sound.start()

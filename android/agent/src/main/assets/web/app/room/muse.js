@@ -278,6 +278,9 @@ export function Muse({ toast, cluster }) {
   const demoOff = async () => { await act('/api/muse/demo?on=0'); setUnit(null); setS(null); setScan(x => x + 1) }
   // Unwind's people live on the unit with the headband; without one found, on the first wall that answers
   const home = walls.find(w => w.online)?.unit_id
+  // `?me` = the code on a wall's "Who is wearing the band?": the name goes to that wall, the one serving this page
+  const me = new URLSearchParams(location.hash.split('?')[1] || '').has('me') && walls.find(w => w.unit === 'self')?.unit_id
+  const people = me || unit || home
   const state = s?.state
   const note = !found ? '' : !unit ? t('muse_no_headband')
     : state === 'connecting' ? t('muse_connecting') : state === 'unsupported' ? t('muse_unsupported')
@@ -293,7 +296,7 @@ export function Muse({ toast, cluster }) {
         ${s?.demo && html`<button class="btn" onClick=${demoOff}>${t('muse_demo_off')}</button>`}
       </div>`}
       ${found && !unit && html`<button class="btn" onClick=${demoOn}>${t('muse_demo_on')}</button>`}</div>
-    ${(unit || home) && html`<${Profiles} unit=${unit || home} toast=${toast} />`}
+    ${people && html`<${Profiles} unit=${people} toast=${toast} />`}
     ${unit && html`<${FitRow} s=${s} />`}
     ${note && html`<p class="sub">${note}</p>`}
     ${unit && html`<canvas ref=${cv} class="musecv" />`}

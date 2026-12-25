@@ -1282,7 +1282,8 @@ def media_tests(c, base, shots=None):
     click('Close game'); c.pump(.5)
     check('closing a game addresses the same Kinect member', any(p == '/api/u/u2/api/games/fight?action=close' for p, _, _ in mockunit.Unit.requests))
     mockunit.Unit.camera_units = set()
-    c.open(base + '/#/library/games', 1280, 1000); c.pump(1)
+    c.open(base + '/#/library/games', 1280, 1000)
+    c.wait_for("document.querySelector('.gamelaunch')?.innerText.includes('Connect a Kinect')", 15)
     check('no Kinect explains next step and disables launch', c.eval("document.querySelector('.gamelaunch .primary').disabled && document.querySelector('.gamelaunch').innerText.includes('Connect a Kinect')"))
     mockunit.Unit.camera_units = {'u2'}
     if shots: c.shot(os.path.join(shots, 'desktop-games-details.png'))

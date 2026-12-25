@@ -101,6 +101,7 @@ class MuseLabActivity : Activity() {
     override fun onResume() {
         super.onResume()
         KeyBus.attach(this)
+        AgentService.instance?.cluster?.keysHere() // or the menu below opens this again at each OK another wall hears
         attach()
         sound.start()
         periodMs = 1000.0 / (display?.refreshRate?.takeIf { it > 1f } ?: 60f)
