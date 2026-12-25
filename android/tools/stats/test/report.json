@@ -1,0 +1,1 @@
+{"v":1,"id":"20261224-kry5","version":"2026.12.25-gabcdef12","code":516000,"channel":"prod","dev":false,"model":"HY300 Pro","soc":"sun50iw12p1","android":30,"walls":2,"devices":["bt:headband","kinect","usb:0d8c:0014"],"days":{"2026-12-24":{"travellers":[1,20]},"2026-12-25":{"app:youtube":[1,45]}}}

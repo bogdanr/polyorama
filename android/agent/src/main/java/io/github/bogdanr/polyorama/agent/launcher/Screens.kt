@@ -186,6 +186,14 @@ class SettingsActivity : Activity() {
                     svc.settings.set(mapOf("tips" to next), "remote").error?.let { io.github.bogdanr.polyorama.agent.AgentLog.add("settings by remote: $it") }
                 }
             },
+            // The one place on the wall where usage statistics are turned off (what is sent: the web page).
+            Row(SYSTEM, getString(R.string.cs_usage_stats), {
+                getString(if (AgentService.instance?.stats?.on == false) R.string.light_off else R.string.light_on)
+            }, getString(R.string.note_usage_stats)) { _ ->
+                val svc = AgentService.instance
+                svc?.settings?.set(mapOf(io.github.bogdanr.polyorama.agent.stats.Stats.KEY to (!svc.stats.on).toString()), "remote")
+                    ?.error?.let { io.github.bogdanr.polyorama.agent.AgentLog.add("settings by remote: $it") }
+            },
             // Adult plan v2, 1.4: unlock by hand for this boot (every unit), or lock again now.
             if (AgentService.instance?.adultOrNull?.unlocked == true)
                 action(ROOM, R.string.adult_lock, R.string.adult_lock_hint, io.github.bogdanr.polyorama.agent.HomeActivity.SYS_ADULT)

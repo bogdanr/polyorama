@@ -751,6 +751,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/update" || p.startsWith("/api/update/") -> svc.updater.handle(m, p).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
             }
+            // Usage statistics: what is told, and forgetting it.
+            p == "/api/stats" || p.startsWith("/api/stats/") -> svc.stats.handle(m, p).let { o ->
+                Reply("${o.code} ${reason(o.code)}", o.body)
+            }
             // Archaeology packs (plan archeology v1).
             p == "/api/archeology" || p.startsWith("/api/archeology/") -> svc.arch.handle(m, p, q).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)

@@ -247,6 +247,7 @@ class Telemetry(private val ctx: Context, private val svc: AgentService) {
             roomLight = try { svc.roomLight.json() } catch (e: Exception) { null },
         )
         snapshot = snap
+        try { svc.statsIfStarted?.look(counters.sinceMs) } catch (e: Exception) { CrashLog.caught("usage statistics", e) }
         if (prev == null || prev.interactive != interactive || prev.lampOn != lampOn) {
             Events.publish("power", Json.write(Json.obj("interactive" to interactive, "lamp_on" to lampOn, "bl_power" to bl)))
         }

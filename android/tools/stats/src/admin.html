@@ -1,0 +1,1102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Polyorama</title>
+<style>
+/* ---- Tokens: light-dark(day, night). One line per token; color-scheme decides. ---------------- */
+:root {
+  color-scheme: light dark;
+  --bg:    light-dark(#edf2f4, #000000);
+  --raise: light-dark(#ffffff, #0d1214);
+  --tint:  light-dark(#dbe6eb, #172024);
+  --ink:   light-dark(#10202a, #ffffff);
+  --dim:   light-dark(#4a5d68, #a9b4ba);
+  --rule:  light-dark(#cad6dc, #283035);
+  --edge:  light-dark(#6f828d, #6b7981);
+  --win:   light-dark(#1d3440, #ffb54a);
+  --pick:  light-dark(#c06500, #ffffff);
+  --up:    light-dark(#006673, #3fd8e8);
+  --down:  light-dark(#ad1c5f, #ff7ab8);
+
+  --serif: "Palatino Linotype", Palatino, "URW Palladio L", P052, "Book Antiqua", "Noto Serif", serif;
+  --sans: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Roboto, system-ui, sans-serif;
+
+  --pad: clamp(16px, 4.4vw, 56px);
+  --hit: 36px;
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+@media (pointer: coarse), (max-width: 719px) { :root { --hit: 44px } }
+
+* { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--sans); font-variant-numeric: tabular-nums lining-nums; accent-color: var(--win) }
+h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0 }
+ol, ul { list-style: none }
+h1, h2 { font-family: var(--serif); font-style: italic; font-weight: 400; text-wrap: balance }
+h1 { font-size: 25px; line-height: 1 }
+h2 { font-size: 23px; line-height: 1.2 }
+h3 { font-size: 15px; font-weight: 600; line-height: 1.3 }
+p { text-wrap: pretty }
+.dim { color: var(--dim) }
+.s { font-size: 13px }
+.num { font-family: var(--serif); font-weight: 400; font-variant-numeric: lining-nums }
+button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: inherit }
+button { background: none; border: 0; padding: 0; cursor: pointer }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+[hidden] { display: none !important }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* ---- Controls ---------------------------------------------------------------------------------- */
+.btn { min-height: var(--hit); padding: 0 14px; border: 1px solid var(--edge); border-radius: 2px; white-space: nowrap }
+.btn:hover { border-color: var(--ink); background: var(--tint) }
+.btn:disabled { color: var(--dim); border-color: var(--rule); background: none; cursor: default }
+.btn, .link { display: inline-block }
+a.link { display: inline-flex; align-items: center }
+.btn.main { background: var(--ink); color: var(--bg); border-color: var(--ink) }
+.btn.main:hover { background: var(--dim); border-color: var(--dim) }
+.link { min-height: var(--hit); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: .25em; text-decoration-thickness: 1px }
+.link:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px }
+.danger { color: var(--down) }
+.tabs { display: flex; gap: 20px }
+.tabs button, .tabs a { min-height: var(--hit); color: var(--dim); border-block: 2px solid transparent; white-space: nowrap }
+.tabs a { display: flex; flex-direction: column; justify-content: center; text-decoration: none }
+.tabs button:hover, .tabs a:hover { color: var(--ink) }
+.tabs [aria-pressed=true], .tabs [aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink) }
+/* Bold must not move its neighbours: every tab reserves its bold width. */
+.tabs button::after, .tabs a::after { content: attr(data-t); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600 }
+.pickr { position: relative; display: inline-flex; align-items: center }
+.pickr select { appearance: none; min-height: var(--hit); padding: 0 22px 0 0; background: none; border: 0; border-radius: 0; cursor: pointer; max-width: 190px; text-overflow: ellipsis }
+.pickr::after { content: ''; position: absolute; right: 5px; width: 6px; height: 6px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); pointer-events: none }
+.pickr:hover select { text-decoration: underline; text-underline-offset: .25em }
+.pickr.on select { font-weight: 600; border-bottom: 2px solid var(--ink) }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--hit); cursor: pointer }
+input[type=checkbox] { width: 16px; height: 16px; margin: 0; flex: none }
+.field { width: 100%; min-height: 32px; padding: 3px 8px; margin-left: -9px; background: none; border: 1px solid transparent; border-radius: 2px; text-overflow: ellipsis }
+.field::placeholder { color: var(--dim); opacity: 1 }
+.field:hover, .field.hover { border-color: var(--edge) }
+.field:focus, .field.focus { background: var(--raise); border-color: var(--ink); outline: 1px solid var(--ink); outline-offset: 0 }
+.field.bad { border-color: var(--down); outline: 1px solid var(--down) }
+
+/* ---- Head -------------------------------------------------------------------------------------- */
+.wrap { padding-inline: max(var(--pad), calc((100vw - 1480px) / 2)) }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; padding-block: 14px }
+.brand { display: flex; align-items: center; gap: 11px; margin-right: auto }
+.brand svg { width: 22px; height: 22px; stroke-width: 16; stroke-linecap: round; fill: none }
+.filters { display: flex; align-items: center; gap: 4px 22px }
+
+/* ---- The first look: one number, then the panorama --------------------------------------------- */
+.lead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 clamp(40px, 7vw, 112px); align-items: end; align-items: last baseline; padding-top: 50px }
+.big { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: end; align-items: last baseline }
+.big .num { font-size: 148px; line-height: .72; letter-spacing: -.035em; margin-left: -.04em }
+.big b { display: block; font: 600 17px/1.3 var(--sans) }
+.delta { font-weight: 600; white-space: nowrap }
+.delta svg { width: 10px; height: 10px; fill: currentColor; margin-right: 5px }
+.delta.up { color: var(--up) } .delta.down { color: var(--down) } .delta.same { color: var(--dim) }
+.terms { display: flex; flex-wrap: wrap; justify-content: space-between; max-width: 860px; gap: 16px 28px }
+.terms a, .terms span.t { color: inherit; text-decoration: none; font-size: 13px }
+.terms .num { display: block; font-size: 34px; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap }
+.terms .op { color: var(--dim); margin-right: .22em }
+.terms a > :last-child { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: .25em; text-decoration-thickness: 1px }
+.terms a:hover > :last-child { text-decoration-color: currentColor; text-decoration-thickness: 2px }
+.more { margin-top: 26px; max-width: 125ch; text-wrap: pretty }
+.sky { position: relative; margin-top: 44px }
+.skyhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 24px }
+.key { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; font-size: 13px; color: var(--dim) }
+.key span, .key label { display: inline-flex; align-items: center; gap: 7px }
+.key i { width: 16px; height: 9px; background: var(--win) }
+.key .hollow { background: none; border: 1.5px solid var(--win) }
+.key .off { background: none; border: 1px solid var(--edge) }
+.key .before { height: 0; background: none; border-top: 2px solid var(--dim) }
+.key .wkend { height: 3px; background: var(--dim) }
+.plot { position: relative; margin-top: 14px; touch-action: pan-y }
+.plot svg { display: block; width: 100%; overflow: visible }
+.plot text { font: 12px var(--sans); fill: var(--dim); font-variant-numeric: tabular-nums }
+.w { fill: var(--win) }
+.col.today .w { fill: none; stroke: var(--win); stroke-width: 1.5 }
+.col.on .w { fill: var(--pick) }
+.col.today.on .w { fill: none; stroke: var(--pick) }
+/* Windows too small to be drawn hollow are drawn dim instead. */
+.tiny .col.today .w { fill: var(--win); fill-opacity: .45; stroke: none }
+.was { stroke: var(--dim); stroke-width: 2 } .was.cut { stroke: var(--bg); stroke-width: 6 }
+/* The period before stays out of the picture: only the pointed day shows its mark, or all of them when asked. */
+.bef { visibility: hidden } .bef.on, .plot.compare .bef { visibility: visible }
+.grid { stroke: var(--rule) }
+.wk { stroke: var(--dim); stroke-width: 3 }
+.horizon { position: absolute; left: 50%; width: 100vw; margin-left: -50vw; height: 1px; background: var(--ink) }
+.read { min-height: 24px } .read b { font-weight: 600; margin-right: 10px }
+.lbl.on { font-weight: 600; fill: var(--ink) !important }
+@media (prefers-reduced-motion: no-preference) {
+  .rise .col { animation: lit .2s ease-out both; animation-delay: calc(var(--i) * 14ms) }
+  @keyframes lit { from { opacity: 0 } }
+}
+
+/* ---- What is on the walls, and on what --------------------------------------------------------- */
+.what { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px clamp(36px, 5vw, 80px); padding-top: 68px }
+.sect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 24px; margin-bottom: 8px }
+.rank li, .rank .hd { display: grid; grid-template-columns: 26px minmax(100px, 176px) minmax(40px, 1fr) 52px 62px 54px; gap: 0 12px; align-items: center; min-height: 36px }
+.rank .hd { min-height: 26px; font-size: 13px; color: var(--dim) }
+.rank .r { text-align: right; white-space: nowrap }
+.rank .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.rank .kind { color: var(--dim); font-size: 13px; margin-left: 6px }
+.rank .bar { height: 10px; background: var(--win) }
+.rank .key1 { font-weight: 600 }
+.rank li:hover .bar { background: var(--pick) }
+.side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px clamp(24px, 3vw, 44px); align-content: start }
+.side h3 { min-height: var(--hit); display: flex; align-items: center }
+/* The row's own rule is its chart: the whole line is every projector, the lit part is this row's. */
+.share li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0 6px; position: relative; border-bottom: 1px solid var(--rule) }
+.share li::after { content: ''; position: absolute; left: 0; bottom: -2px; height: 3px; width: var(--p); background: var(--win) }
+.share li + li { margin-top: 2px }
+.share span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.strip { display: flex; gap: 2px; height: 18px; margin: 4px 0 8px }
+.strip i { background: var(--win); border: 1.5px solid var(--win); min-width: 4px }
+.strip i:nth-child(2) { background: repeating-linear-gradient(90deg, var(--win) 0 2px, transparent 2px 5px) }
+.strip i:nth-child(n+3) { background: none }
+.vers li, .homes li { display: flex; gap: 9px; align-items: center; padding: 4px 0 }
+.vers .sw { width: 16px; height: 9px; flex: none; border: 1.5px solid var(--win); background: var(--win) }
+.vers li:nth-child(2) .sw { background: repeating-linear-gradient(90deg, var(--win) 0 2px, transparent 2px 5px) }
+.vers li:nth-child(n+3) .sw { background: none }
+.vers span:last-child, .homes span:last-child { margin-left: auto }
+.homes .panes { display: flex; gap: 2px; width: 52px }
+.homes .panes i { width: 16px; height: 9px; background: var(--win) }
+
+/* ---- Every projector --------------------------------------------------------------------------- */
+.all { padding-top: 72px; padding-bottom: 72px }
+.search { min-height: var(--hit); width: 240px; padding: 0 10px; background: var(--raise); border: 1px solid var(--edge); border-radius: 2px }
+.search::placeholder { color: var(--dim); opacity: 1 }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 36px; align-items: start; border-top: 1px solid var(--ink) }
+.list { container: list / inline-size; min-width: 0 }
+.list table { width: 100%; border-collapse: collapse; table-layout: fixed }
+.list th { text-align: left; font-weight: 400; font-size: 13px; color: var(--dim); height: 36px; padding: 0 12px 0 0 }
+.list th button { color: inherit; min-height: 28px; white-space: nowrap }
+.list th button:hover { color: var(--ink) }
+.list th[aria-sort] button { color: var(--ink); font-weight: 600 }
+.list td { height: 50px; padding: 4px 12px 4px 0; border-top: 1px solid var(--rule); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.list .r { text-align: right }
+.list tbody tr { cursor: pointer }
+.list tbody tr:hover { background: var(--raise) }
+.list tr.sel, .list tr.sel:hover { background: var(--tint) }
+.list tr.open { box-shadow: inset 4px 0 var(--pick) }
+.list tr.gone td, .list tr.gone .field { color: var(--dim); font-weight: 400 }
+.c-x { width: 40px } .list td.c-x, .list th.c-x { padding-left: 14px; padding-right: 0 }
+.c-x label { display: grid; place-items: center start; height: 40px; cursor: pointer }
+.c-l { width: 206px } .c-d { width: 132px } .c-s { width: 104px } .c-t { width: 78px } .list .c-t { padding-right: 22px } .c-c { width: 118px } .c-m { width: 72px } .c-v { width: 92px }
+.list td.c-l { overflow: visible; padding-left: 9px }
+.c-l .field { font-weight: 600; line-height: 1.2; min-height: 25px; padding-block: 1px }
+.c-l .field::placeholder { font-weight: 400 }
+.c-l .id { display: block; font-size: 12px; color: var(--dim); line-height: 1.3 }
+.tag { border: 1px solid var(--edge); border-radius: 2px; padding: 0 5px; font-size: 12px; margin-left: 6px; color: var(--ink) }
+.nights { display: block; fill: var(--win) }
+.nights .no { fill: var(--edge) }
+@container list (max-width: 1080px) { .c-v { display: none } }
+@container list (max-width: 960px) { .c-m { display: none } }
+@container list (max-width: 860px) { .c-c { display: none } }
+@container list (max-width: 700px) { .c-n { display: none } .c-l { width: auto } }
+.bulk { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-height: 52px; padding: 4px 16px calc(4px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg) }
+.bulk b { margin-right: auto }
+.bulk .link { text-decoration-color: currentColor }
+.bulk .danger { color: light-dark(#ff9cc9, #ad1c5f) }
+.bulk :focus-visible { outline-color: var(--bg) }
+
+/* ---- One projector ----------------------------------------------------------------------------- */
+.one { background: var(--raise); padding: 18px 22px 24px }
+.one .top { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: -8px -8px 2px 0 }
+.x { width: var(--hit); height: var(--hit); display: grid; place-items: center }
+.x svg { width: 15px; stroke: currentColor; stroke-width: 1.6; fill: none }
+.x:hover { background: var(--tint) }
+.one .title { font: italic 25px/1.2 var(--serif); min-height: 42px }
+.one textarea { display: block; width: 100%; min-height: 64px; margin: 4px 0 0; padding: 7px 9px; background: none; border: 1px solid var(--edge); border-radius: 2px; resize: vertical; line-height: 1.4 }
+.one h3 { margin: 22px 0 8px }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; max-width: 250px }
+.cal i { aspect-ratio: 16/9; background: var(--win) }
+.cal .no { background: none; border: 1px solid var(--edge) }
+.cal .none { background: none }
+.cal span { font-size: 12px; color: var(--dim); text-align: center }
+.kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 5px 12px }
+.kv dt { color: var(--dim) } .kv dd { overflow-wrap: anywhere }
+.one .acts { display: flex; gap: 20px; margin-top: 20px }
+
+@media (min-width: 1080px) { .split.with { grid-template-columns: minmax(0, 1fr) 348px } .one { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto } }
+@media (max-width: 1079px) {
+  .one { position: fixed; inset: 0; z-index: 3; overflow-y: auto; padding: calc(14px + env(safe-area-inset-top)) var(--pad) calc(32px + env(safe-area-inset-bottom)) }
+  .lead { grid-template-columns: 1fr; gap: 34px } .terms { justify-content: start; gap: 20px 56px }
+  .what { grid-template-columns: minmax(0, 1fr) }
+}
+
+.fault { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 14px; align-items: center; border-left: 4px solid var(--down); background: var(--raise); padding: 12px 14px; margin-top: 20px }
+.fault svg { width: 20px; fill: none; stroke: var(--down); stroke-width: 1.8 }
+@media (forced-colors: active) { .bar, .key i, .strip i, .sw, .panes i, .cal i, .share li::after { forced-color-adjust: none } }
+
+/* ---- Phone ------------------------------------------------------------------------------------- */
+@media (max-width: 719px) {
+  header { padding-block: 10px 0; gap: 0 16px }
+  .period { order: 3; width: 100%; justify-content: space-between; border-bottom: 1px solid var(--rule) }
+  .period button { margin-bottom: -1px }
+  .filters { order: 4; width: 100%; justify-content: space-between; gap: 0 12px }
+  .filters .pickr select { max-width: 160px }
+  .lead { padding-top: 26px; gap: 28px }
+  .big { gap: 14px 16px } .big .num { font-size: 104px }
+  .terms { gap: 12px 10px } .terms .num { font-size: 27px }
+  .sky { margin-top: 40px }
+  .what { padding-top: 52px } .all { padding-top: 56px }
+  .rank li, .rank .hd { grid-template-columns: minmax(0, 1fr) 50px 56px 48px; gap: 0 8px }
+  .rank .hd { min-height: 30px } .rank .hd .bar { display: none }
+  .rank li { padding: 9px 0 8px; row-gap: 5px } .rank .no { display: none }
+  .rank .bar { grid-column: 1/-1; grid-row: 2; height: 6px }
+  .side { grid-template-columns: minmax(0, 1fr); gap: 28px }
+  .search { width: 100% }
+  .list table, .list tbody { display: block } .list thead { display: none }
+  .list tr { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; border-top: 1px solid var(--rule); padding: 8px 0 }
+  .list tbody tr:first-child { border-top: 0 }
+  .list td { display: none; border: 0; height: auto; width: auto; padding: 0 }
+  .list td.c-x { display: block; grid-row: 1/3; padding-left: 10px } .c-x label { height: 44px }
+  .list td.c-l { display: block; padding: 0 12px 0 9px; grid-row: 1/3; align-self: center }
+  .list td.c-s { display: block; text-align: right; padding-right: 8px; font-size: 13px; align-self: end }
+  .list td.c-d { display: block; padding-right: 8px; align-self: center }
+  .c-l .field { min-height: 32px; font-size: 16px }
+  .search, .one textarea, .one .title { font-size: 16px } .one .title { font-size: 25px }
+  .bulk { margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); gap: 0 18px } .bulk b { width: 100%; padding-top: 6px }
+}
+
+/* ---- What the mock does not have --------------------------------------------------------------- */
+a { color: inherit; text-decoration-color: var(--edge); text-underline-offset: .25em; text-decoration-thickness: 1px }
+a:hover { text-decoration-color: currentColor }
+.quiet { text-decoration: none } .quiet:hover { text-decoration: underline }
+.skip { position: absolute; left: -999px } .skip:focus { left: var(--pad); top: 6px; z-index: 5; background: var(--bg); padding: 8px 12px }
+main:focus, .one:focus, h2:focus { outline: none }
+header nav { margin-right: auto } .brand { margin-right: 14px }
+.read > :last-child { margin-right: 0 }
+[aria-busy=true] { opacity: .55 }
+.lead { min-height: 164px; align-content: start }
+.note { max-width: 80ch; margin-top: 8px }
+.plot details { margin-top: 0 }
+.tab { border-collapse: collapse; margin: 10px 0 0; font-size: 13px } .tab th { font-weight: 400; color: var(--dim); text-align: left } .tab td, .tab th { padding: 3px 24px 3px 0; border-bottom: 1px solid var(--rule) } .tab .r { text-align: right }
+summary { cursor: pointer; min-height: var(--hit); display: inline-flex; align-items: center; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: .25em; text-decoration-thickness: 1px; list-style: none }
+summary::-webkit-details-marker { display: none } summary:hover { text-decoration-color: currentColor }
+.nm { position: absolute; font-weight: 600; font-size: 15px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none } .nm.un { font-weight: 400 } .nm:hover { text-decoration: underline }
+.no { fill: none; stroke: var(--edge) } .col.on .no { stroke: var(--ink) }
+
+.odd { padding-top: 60px } .odd ul { border-top: 1px solid var(--ink) }
+.odd li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; border-bottom: 1px solid var(--rule); min-height: 50px; padding: 4px 0 }
+.odd p { margin-right: auto; max-width: 90ch; padding: 4px 0 } .odd span { display: inline-flex; gap: 20px }
+
+/* The bar: came back to it is solid, one day only is hollow; together they are everybody who used it. */
+.rank li, .rank .hd { grid-template-columns: 26px minmax(100px, 168px) minmax(40px, 1fr) 54px 70px 52px 58px }
+.rank.nocmp li, .rank.nocmp .hd { grid-template-columns: 26px minmax(100px, 168px) minmax(40px, 1fr) 54px 70px 58px }
+.rank.nodays li, .rank.nodays .hd { grid-template-columns: 26px minmax(100px, 168px) minmax(40px, 1fr) 54px 58px }
+.rank li { position: relative } .rank li:hover { background: var(--raise) }
+.rank .n a { text-decoration: none } .rank .n a::after { content: ''; position: absolute; inset: 0 }
+.rank .bar { display: flex; background: none } .rank .bar i { background: var(--win); border: 1.5px solid var(--win); min-width: 0 } .rank .bar i + i { background: none; border-left: 0 }
+.rank .bar i.z { display: none }
+.rank li:hover .bar { background: none } .rank li:hover .bar i { border-color: var(--pick) } .rank li:hover .bar i:first-child { background: var(--pick) }
+.rank .foot { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 0 20px; align-items: center }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 20px; font-size: 13px; color: var(--dim); margin-top: 8px } .legend span { display: inline-flex; align-items: center; gap: 7px } .legend i { width: 16px; height: 9px; background: var(--win); border: 1.5px solid var(--win) } .legend .h { background: none }
+.nob { margin-top: 30px } .nob dl { grid-template-columns: 170px minmax(0, 1fr) }
+.side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start } .side > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px; align-content: start }
+.share a, .vers a, .homes a { text-decoration: none } .share li:hover, .vers li:hover { background: var(--raise) }
+.share a::after, .vers a::after { content: ''; position: absolute; inset: 0 } .vers li { position: relative }
+.share small, .vers small { display: block; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis }
+.vers li { align-items: baseline } .homes .panes { width: 70px; flex: none } .homes li { min-height: 32px } .homes li:hover { background: var(--raise) } .homes li { position: relative } .homes a::after { content: ''; position: absolute; inset: 0 }
+.weeks { padding-top: 68px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px clamp(36px, 5vw, 80px); align-items: end }
+.weeks.bare { align-items: baseline } .weeks .plot { margin-top: 18px } .weeks .horizon { left: 0; width: 100%; margin: 0 }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; padding-bottom: 10px }
+.tools h2 { margin-right: auto }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px }
+.chip { min-height: var(--hit); padding: 0 10px 0 12px; border: 1px solid var(--edge); border-radius: 2px } .chip:hover { background: var(--tint) } .chip svg { width: 10px; stroke: currentColor; stroke-width: 1.8; margin-left: 9px }
+.all { padding-top: 40px }
+.list th.c-l { padding-left: 9px } .list .c-c { width: 168px } .pickr select { field-sizing: content } #sortbox { display: none } .list .c-l .id a { text-decoration: none } .list .c-l .id a:hover { text-decoration: underline }
+.err { font-size: 13px; color: var(--down); white-space: normal } .err .link { min-height: 0 }
+.one textarea::placeholder { color: var(--dim); opacity: 1 }
+.empty { padding: 28px 0 }
+dialog { color: inherit; border: 0; max-width: none; max-height: none; width: auto; height: auto }
+dialog.one:not([open]) { display: none } dialog.one::backdrop { background: var(--bg) }
+.one .title { width: calc(100% + 9px) } .one .check { margin-top: 6px }
+.one .share li { min-height: 0 } .steps { display: flex; margin-left: auto }
+.one .cal { max-width: 250px }
+.ask { height: fit-content; margin: auto; max-width: min(460px, calc(100vw - 32px)); background: var(--raise); padding: 22px 24px; border: 1px solid var(--edge); border-radius: 2px } .ask::backdrop { background: rgb(0 0 0 / .5) }
+.ask h2 { margin-bottom: 8px } .ask div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px }
+.msg { position: fixed; inset: auto 0 0; z-index: 4; display: flex; align-items: center; gap: 0 22px; min-height: 52px; padding-block: 4px calc(4px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg) }
+body:has(.msg:not([hidden])) .bulk { bottom: 52px }
+.msg b { font-weight: 600 } .msg .link { text-decoration-color: currentColor } .msg :focus-visible { outline-color: var(--bg) } .msg .x { margin-left: auto; color: inherit } .msg .x:hover { background: none }
+footer { border-top: 1px solid var(--rule); padding-block: 14px 80px; margin-top: 72px; font-size: 13px; color: var(--dim) } footer > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px }
+footer .link, footer summary { color: var(--ink) } footer dl { max-width: 110ch; grid-template-columns: 170px minmax(0, 1fr); padding-bottom: 12px } footer dt { color: var(--ink) !important }
+
+@media (min-width: 1080px) { dialog.one { display: block; margin: 0 } }
+@media (max-width: 1079px) { dialog.one { width: 100%; height: 100% } .weeks { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 899px) { .period { order: 3; width: 100%; justify-content: space-between; border-bottom: 1px solid var(--rule) } .period button { margin-bottom: -1px } }
+@media (max-width: 719px) {
+  header .brand { margin-right: auto } header nav { order: 2; width: 100%; margin: 0 } header .filters { order: 0; width: auto }
+  .more { margin-top: 22px }
+  .rank li, .rank .hd { grid-template-columns: minmax(0, 1fr) 48px 62px 40px 52px }
+  .rank.nocmp li, .rank.nocmp .hd { grid-template-columns: minmax(0, 1fr) 52px 66px 54px } .rank.nodays li, .rank.nodays .hd { grid-template-columns: minmax(0, 1fr) 52px 62px }
+  .side { grid-template-columns: minmax(0, 1fr); gap: 34px }
+  .lead { min-height: 0 } .big { flex-wrap: nowrap } .big p { min-width: 0 }
+  .rank .foot { padding-left: 0 }
+  .nob dl, footer dl { grid-template-columns: minmax(0, 1fr) } .nob dd, footer dd { margin-bottom: 8px }
+  .odd { padding-top: 48px } .weeks { padding-top: 52px }
+  .tools h2 { width: 100% } .all { padding-top: 26px } .tools .pickr { width: calc(50% - 11px); justify-content: space-between } .tools .pickr select { width: 100%; max-width: none } #sortbox { display: inline-flex }
+  .terms { justify-content: space-between; max-width: 420px } .lead { padding-top: 34px }
+  .list tr.open { box-shadow: none }
+}
+@media (max-width: 379px) { header { gap: 0 8px } .brand h1 { font-size: 22px } header .filters { gap: 0 10px } .filters .pickr select { padding-right: 17px } .big .num { font-size: 84px } .terms .num { font-size: 24px } .terms { gap: 12px 8px } }
+@media (forced-colors: active) { .rank .bar i, .legend i, .nights, .plot { forced-color-adjust: none } }
+</style>
+
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap">
+  <div class="brand"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M16 23v54" style="stroke:light-dark(#0092a3,#3fd8e8)"/><path d="M50 9v82" style="stroke:light-dark(#d97a00,#ffb54a)"/><path d="M84 23v54" style="stroke:light-dark(#d62f7c,#ff5ca8)"/></svg><h1>Polyorama</h1></div>
+  <nav class="tabs" id="views" aria-label="Views"></nav>
+  <div class="tabs period" id="period" role="group" aria-label="Period"></div>
+  <div class="filters"><span class="pickr" id="whobox"><select id="who" aria-label="Whose projectors"></select></span><button class="link" id="theme"></button></div>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="wrap" id="faults"></div>
+  <div id="overview">
+    <section class="wrap" aria-label="In use" id="use">
+      <div class="lead" id="lead"></div>
+      <p class="dim more" id="more"></p>
+      <div class="sky">
+        <div class="skyhead"><h2 id="skyt">Used each day</h2><p class="read" id="read" aria-live="polite"></p></div>
+        <div class="plot rise" id="plot" role="group"><svg id="svg" aria-hidden="true"></svg><div id="names"></div><div class="horizon"></div></div>
+        <div class="key" id="key"></div>
+        <div id="astable"></div>
+      </div>
+    </section>
+    <section class="wrap odd" id="odd" hidden></section>
+    <div class="wrap what" id="what" hidden>
+      <section><div class="sect"><h2>What they use</h2><div class="tabs" id="order" role="group" aria-label="Order by"></div></div><div class="rank" id="rank"></div><div class="nob" id="nob"></div></section>
+      <div class="side" id="side"></div>
+    </div>
+    <section class="wrap weeks" id="weeks" hidden></section>
+  </div>
+  <section class="wrap all" id="list" hidden>
+    <div class="tools"><h2 id="listt" tabindex="-1">Projectors</h2><span class="pickr"><select id="show" aria-label="Show"></select></span><span class="pickr"><select id="has" aria-label="Connected device"></select></span><span class="pickr"><select id="version" aria-label="Version"></select></span><span class="pickr" id="sortbox"><select id="sort" aria-label="Order"></select></span><input class="search" id="q" type="search" placeholder="Label, note, ID or address" aria-label="Find a projector" maxlength="80"></div>
+    <div class="chips" id="chips"></div>
+    <div class="split" id="split">
+      <div class="list"><div id="rows"></div><div class="bulk" id="bulk" role="region" aria-label="Selected projectors" hidden></div></div>
+      <dialog class="one" id="one" aria-label="One projector" tabindex="-1"></dialog>
+    </div>
+  </section>
+</main>
+<footer class="wrap" id="foot"></footer>
+<div class="msg wrap" id="msg" hidden></div>
+<p class="vh" id="say" role="status"></p>
+<dialog class="ask" id="ask" aria-labelledby="askt"></dialog>
+
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+// Everything shown comes from strangers: text goes in as text, never as HTML.
+const el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.flat().filter(x => x != null && x !== false)); return e }
+const sv = (t, a = {}, ...k) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const x in a) e.setAttribute(x, a[x]); e.append(...k); return e }
+const attr = (e, a) => { for (const x in a) e.setAttribute(x, a[x]); return e }
+
+/* ---- What there is to use: id: [name, kind, needs, season, added]. Only names a projector can send (test/worker.test.mjs
+   compares it with the app). Things for adults are never reported, so they are not here either. ---- */
+const ITEMS = {
+  travellers: ['Travellers', 'scene'], jungle: ['Jungle', 'scene'], gallery: ['Gallery', 'scene'], varmints: ['Varmints', 'scene'], windows: ['Windows', 'scene', '', '', '2026-12-12'],
+  snowglobe: ['Snow globe', 'scene', '', 'winter', '2026-12-08'], ghosts: ['Ghosts', 'scene', '', 'halloween'], cemetery: ['Cemetery', 'scene', '', 'halloween'],
+  sun: ['Sun', 'scene'], moon: ['Moon', 'scene'], archeology: ['Archaeology', 'scene'], solids: ['Anaglyph', 'scene'], prism: ['ChromaDepth', 'scene', '', '', '2026-12-01'],
+  timemachine: ['Time machine', 'scene', '', '', '2026-11-27'], constellation: ['Constellation', 'scene'], video: ['Video wall', 'scene'], mood: ['Installed moods', 'scene'],
+  music: ['Music visuals', 'music'], instrument: ['Instrument', 'music'], vms: ['VMS-1', 'music'], sampler: ['Sampler', 'music'], midilive: ['MIDI keyboard live', 'music'],
+  pong: ['Pong', 'game', 'kinect'], fight: ['Stick Fight', 'game', 'kinect'], paint: ['Light Painting', 'game', 'kinect'], duck: ['The sly duck', 'game', 'kinect', '', '2026-12-25'],
+  hoops: ['Basketball coach', 'game', 'kinect', '', '2026-12-25'], sport: ['Sport', 'game', 'kinect', '', '2026-12-23'], kinectlive: ['Kinect live', 'tool', 'kinect'],
+  learn: ['Lessons', 'lesson'], typing: ['Typing', 'lesson', '', 'later'], muse: ['Muse', 'headband', 'headband'], relax: ['Unwind', 'headband', 'headband'], controller: ['Controller live', 'tool'],
+  menu: ['Menu', 'rest'], ambient: ['Idle picture', 'rest'], light: ['Lamp', 'rest'], mirror: ['Screen mirroring', 'rest'],
+  'app:youtube': ['YouTube', 'app'], 'app:plex': ['Plex', 'app'], 'app:netflix': ['Netflix', 'app'], 'app:hbo': ['HBO Max', 'app'], 'app:disney': ['Disney+', 'app'], 'app:prime': ['Prime Video', 'app'], 'app:other': ['Other apps', 'app'],
+}
+const DEVICES = { kinect: 'Kinect', 'bt:speaker': 'Bluetooth speaker', 'bt:headphones': 'Headphones', 'bt:gamepad': 'Game controller', 'bt:midi': 'Bluetooth MIDI', 'bt:headband': 'Headband', 'bt:keyboard': 'Bluetooth keyboard', 'bt:remote': 'Remote control', 'bt:other': 'Other Bluetooth' }
+const VENDORS = { '046d': 'Logitech', '045e': 'Microsoft', '054c': 'Sony', '1235': 'Focusrite', '0582': 'Roland', '1c75': 'Arturia', '0763': 'M-Audio', '09e8': 'Akai', '0d8c': 'C-Media' }
+const ANDROID = { 28: 9, 29: 10, 30: 11, 31: 12, 32: 12, 33: 13, 34: 14, 35: 15, 36: 16 }
+
+/* ---- Words ---- */
+const DAY = 864e5
+const num = n => Number(n).toLocaleString('en')
+const hours = m => m < 60 ? `${num(m)} min` : `${num(Math.round(m / 60))} h`
+const many = (n, one, more = one + 's') => `${num(n)} ${n === 1 ? one : more}`
+const itemName = id => Object.hasOwn(ITEMS, id) ? ITEMS[id][0] : id
+const deviceName = d => DEVICES[d] ?? (d.startsWith('usb:') ? `USB ${VENDORS[d.slice(4, 8)] ?? d.slice(4)}` : d)
+const REGION = new Intl.DisplayNames('en', { type: 'region' })
+const country = c => { try { return /^[A-Z]{2}$/.test(c) && c !== 'XX' ? REGION.of(c) : 'Unknown' } catch { return 'Unknown' } }
+const fmt = (t, o) => new Date(t).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o })
+const YEAR = new Date().getUTCFullYear()
+/** 23 Dec, with the year only when it is another one. */
+const date = d => fmt(Date.parse(d), { day: 'numeric', month: 'short', ...(+d.slice(0, 4) === YEAR ? {} : { year: 'numeric' }) })
+const built = v => date(v.slice(0, 10).replaceAll('.', '-'))
+const local = (s, o) => new Date(s * 1000).toLocaleString('en-GB', o)
+function seen(s) {
+  const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(s * 1000).setHours(0, 0, 0, 0)) / DAY)
+  return ago <= 0 ? local(s, { hour: '2-digit', minute: '2-digit' }) : ago === 1 ? 'Yesterday' : local(s, { day: 'numeric', month: 'short', ...(new Date(s * 1000).getFullYear() === YEAR ? {} : { year: 'numeric' }) })
+}
+const clock = s => { const w = seen(s); return w.includes(':') ? `today at ${w}` : `${w === 'Yesterday' ? 'yesterday' : w} at ${local(s, { hour: '2-digit', minute: '2-digit' })}` }
+/** A share of a small group misleads: under 20 only the count is told. */
+const pct = (n, of) => of >= 20 ? ` (${Math.round(100 * n / of)}%)` : ''
+
+/* ---- The address says what is shown, so reload and Back work ---- */
+const FREE = { q: 80, has: 20, item: 48, version: 40, country: 2, hw: 100, walls: 2, near: 13, id: 13, first: 5 }
+const PICK = { view: ['overview', 'projectors'], who: ['others', 'mine', 'all'], range: ['30', '7', '90', '365', 'all'], sort: ['seen', 'name', 'days', 'time', 'model', 'version'], up: ['', '1'],
+  show: ['', 'used', 'new', 'back', 'stopped', 'before', 'again', 'dark', 'quiet', 'fresh', 'note', 'hidden'] }
+const LIST = ['q', 'show', 'has', 'item', 'version', 'country', 'hw', 'walls', 'near', 'first', 'id']
+let S = {}
+function parse() {
+  const p = new URLSearchParams(location.search); S = {}
+  for (const k in PICK) S[k] = PICK[k].includes(p.get(k)) ? p.get(k) : k === 'who' ? '' : PICK[k][0]
+  for (const k in FREE) S[k] = (p.get(k) ?? '').slice(0, FREE[k])
+}
+function url(over, clean) {
+  const n = { ...S, ...(clean ? Object.fromEntries(LIST.map(k => [k, ''])) : {}), ...over }, p = new URLSearchParams()
+  for (const k of [...Object.keys(PICK), ...Object.keys(FREE)]) if (n[k] && n[k] !== (k === 'who' ? '' : PICK[k]?.[0])) p.set(k, n[k])
+  const t = p.toString(); return '/admin' + (t ? '?' + t : '')
+}
+/** The list of projectors behind a number. */
+const behind = over => url({ view: 'projectors', ...over }, true)
+function go(to, replace) {
+  const was = S; history[replace ? 'replaceState' : 'pushState'](null, '', to); parse(); changed(was)
+}
+function changed(was) {
+  if (was.view !== S.view) { scrollTo(0, 0); limit = 100; chosen.clear() }
+  if (LIST.some(k => k !== 'id' && was[k] !== S[k]) || was.who !== S.who) { limit = 100; chosen.clear() }
+  if (was.range !== S.range) loadUse()
+  render()
+  if (was.view !== S.view) (S.view === 'projectors' ? $('listt') : $('main')).focus({ preventScroll: true })
+  if (S.id && was.id !== S.id) openOne(); else if (!S.id && was.id) focusOn(`open:${was.id}`)
+}
+onpopstate = () => { const was = S; parse(); changed(was) }
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="/admin"]')
+  if (a && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); go(a.getAttribute('href')) }
+})
+
+/* ---- Data: the server tells about each projector, everything below is counted here ---- */
+let P = null, G = null, F = null, total = 0, bytes = 0, chosen = new Set(), limit = 100, turn = 0, busy = false, listAt = 0
+const fails = { list: '', use: '', first: '' }, past = new Map() // past: one projector's days, asked for when it is opened
+class Out extends Error {}
+async function call(path, body) {
+  let r
+  try { r = await fetch('/admin/api/' + path, { redirect: 'manual', ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }) } catch { throw new Error('no connection') }
+  if (r.type === 'opaqueredirect' || r.status === 403 && !body) throw new Out('you are signed out')
+  const o = await r.json().catch(() => null)
+  if (!r.ok || !o) throw new Error(o?.error ? `${o.error}, HTTP ${r.status}` : `HTTP ${r.status}`)
+  return o
+}
+const guard = async (k, f) => { try { await f(); fails[k] = '' } catch (e) { fails[k] = e } }
+async function loadList() {
+  await guard('list', async () => {
+    const o = await call('projectors'), old = P
+    P = new Map(o.projectors.map(p => [p.id, { ...p, devices: JSON.parse(p.devices), draft: old?.get(p.id)?.draft }])); total = o.total; bytes = o.bytes; listAt = Date.now() / 1000
+  })
+  join(); render()
+}
+async function loadUse(fresh) {
+  const mine = ++turn, range = S.range
+  busy = true; frame()
+  await guard('use', async () => { const o = await call(`usage?range=${range}${fresh ? '&fresh' : ''}`); if (mine === turn) G = o })
+  if (mine !== turn) return
+  busy = false; on = null; join(); render()
+}
+async function loadFirst(fresh) { await guard('first', async () => { F = await call('firsts' + (fresh ? '?fresh' : '')) }); join(); if (S.view === 'overview' && P && G) weeks(people()); else render() }
+
+/* ---- Counting: nothing here touches the page, test/worker.test.mjs runs it as it is ---- */
+const bit = (m, k) => k >= 0 && Math.floor(m / 2 ** k) % 2 === 1
+const isMine = p => !!(p.mine || p.dev)
+let cmp = false
+/** Puts each projector's use on it, and the group it is in: every projector used now or before is in exactly one. */
+function join() {
+  if (!P || !G) return
+  cmp = G.back > 0 && !!G.since && G.since <= G.before
+  const use = new Map(G.use.map(u => [u.id, u])), firsts = new Map(F?.use.map(f => [f.id, f.days]))
+  for (const p of P.values()) {
+    const u = use.get(p.id)
+    p.lit = u?.lit ?? 0; p.was = u?.was ?? 0; p.days = u?.days ?? 0; p.items = u ? JSON.parse(u.items) : {}; p.first = firsts.get(p.id)
+    p.minutes = Object.values(p.items).reduce((s, i) => s + i[1], 0)
+    // The 30 days before end four weeks ago, so they share two days with these 30.
+    const share = 2 ** Math.max(0, G.n - G.back)
+    p.before = cmp && (p.was > 0 || p.lit % share > 0)
+    p.again = p.before && Math.floor(p.lit / share) > 0
+    p.group = p.before ? p.lit ? 'stayed' : 'stopped' : p.lit ? p.installed.slice(0, G.from.length) >= G.from ? 'new' : 'back' : ''
+  }
+}
+const all = () => P ? [...P.values()] : []
+const shown = () => all().filter(p => !p.hidden)
+/** Whose projectors: other people's, unless there are none yet. */
+function who() {
+  if (S.who) return S.who
+  const l = shown(); return !l.length || l.some(p => !isMine(p)) ? 'others' : 'mine'
+}
+const inWho = (p, w) => w === 'all' || isMine(p) === (w === 'mine')
+const people = () => { const w = who(); return shown().filter(p => inWho(p, w)) }
+const WEEKS = [['0', 'never', 0, 0], ['1', '1 day', 1, 1], ['2-4', '2 to 4', 2, 4], ['5-12', '5 to 12', 5, 12], ['13+', '13 or more', 13, 28]]
+const inWeeks = (p, k) => { const w = WEEKS.find(w => w[0] === k); return p.first != null && w && p.first >= w[2] && p.first <= w[3] }
+/* ---- Counting ends ---- */
+const called = p => p.label || p.id
+const now = () => Date.now() / 1000
+const quiet = (p, days = 14) => p.last_at < now() - days * 86400
+
+/* ---- Periods ---- */
+const NAMES = { 7: '7 days', 30: '30 days', 90: '3 months', 365: '12 months', all: 'All' }
+const EARLIER = { 7: 'a week earlier', 30: '4 weeks earlier', 90: '13 weeks earlier' }
+const THESE = { 7: 'these 7 days', 30: 'these 30 days', 90: 'these 13 weeks', 365: 'these 12 months', all: 'the whole time' }
+const step = () => G.by === 'week' ? 7 : 1
+/** The day bucket [k] starts on (k < 0: earlier than the range). */
+const start = k => G.by === 'month' ? Date.UTC(+G.from.slice(0, 4), +G.from.slice(5, 7) - 1 + k, 1) : Date.parse(G.from) + k * step() * DAY
+const bucketOf = d => G.by === 'month' ? +d.slice(0, 4) * 12 + +d.slice(5, 7) - +G.from.slice(0, 4) * 12 - +G.from.slice(5, 7) : Math.floor((Date.parse(d) - Date.parse(G.from)) / DAY / step())
+const SHORT = { day: 'numeric', month: 'short' }
+const long = k => G.by === 'day' ? fmt(start(k), { weekday: 'short', ...SHORT }) : G.by === 'week' ? `${fmt(start(k), SHORT)} to ${fmt(start(k + 1) - DAY, SHORT)}` : fmt(start(k), { month: 'long', year: 'numeric' })
+const tick = k => G.by === 'month' ? fmt(start(k), { month: 'short', year: k && new Date(start(k)).getUTCMonth() ? undefined : 'numeric' }) : fmt(start(k), SHORT)
+
+/* ---- The street: a window for every projector, or a row of windows for each when they are few ---- */
+let on = null, geo = null, V = null, drawn = false, compare = false, orderBy = 'n', every = false
+// The largest 16:9 window that fits: more windows side by side first, then more projectors in each window.
+function fit(top, colW, H) {
+  const inner = Math.floor(colW - Math.max(2, colW * .15))
+  for (const least of [8, 5, 3, 1]) for (const unit of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) for (let k = 1; ; k++) {
+    const gap = inner / k >= 10 ? 2 : 1, pw = Math.floor((inner - (k - 1) * gap) / k)
+    if (pw < least) break
+    const ph = Math.max(3, Math.round(pw * 9 / 16)), rows = Math.ceil(top / unit / k)
+    if (rows * (ph + gap) <= H) return { unit, k, gap, pw, ph, used: k * pw + (k - 1) * gap }
+  }
+  return { unit: 1000, k: 1, gap: 1, pw: 1, ph: 3, used: 1 }
+}
+const pane = (x, y, w, h, o = 0) => `M${x + o} ${y + o}h${w - 2 * o}v${h - 2 * o}h${2 * o - w}z`
+function stack(v, x0, base, g, o = 0) {
+  let d = ''
+  for (let j = 0, left = v && Math.max(1, Math.round(v / g.unit)); left > 0; j++, left--) d += pane(x0 + (j % g.k) * (g.pw + g.gap), base - (Math.floor(j / g.k) + 1) * (g.ph + g.gap), g.pw, g.ph, o)
+  return d
+}
+const text = (t, a) => { const e = sv('text', a); e.textContent = t; return e }
+/** Dates under the horizon, as many as there is room for, the last one always. */
+function dates(out, xs, y, max) {
+  let next = Infinity
+  for (let i = G.n - 1; i >= 0; i--) {
+    const lastOne = i === G.n - 1, want = lastOne || G.by !== 'day' || G.n < 10 || new Date(start(i)).getUTCDay() === 1, x = Math.min(max - 16, Math.max(20, xs[i]))
+    const t = text(lastOne && G.by === 'day' ? 'Today' : tick(i), { class: 'lbl', 'data-i': i, 'data-x': x, x, y, 'text-anchor': 'middle' })
+    if (want && next - x > 58) { t.dataset.at = 1; next = x }
+    out.push(t)
+  }
+}
+function draw() {
+  const box = $('plot'), W = box.clientWidth
+  if (!V || !W) return
+  const n = G.n, out = []; let base
+  $('names').replaceChildren()
+  if (V.few) {
+    const aside = W >= 640 ? 190 : 0, colW = Math.min(72, (W - aside) / n), gap = colW >= 12 ? 3 : 2, pw = Math.floor(colW) - gap, ph = Math.max(4, Math.round(pw * 9 / 16)), rowH = Math.max(aside ? 26 : 0, ph + 6) + (aside ? 0 : 22)
+    const cols = Array.from({ length: n }, (_, i) => sv('g', { class: 'col', style: `--i:${i}` })), xs = cols.map((_, i) => aside + Math.round(i * colW) + pw / 2)
+    V.few.forEach((p, r) => {
+      const y = r * rowH + (aside ? Math.round((rowH - ph) / 2) : 20), from = Math.max(0, bucketOf(p.installed)), a = el('a', { className: 'nm' + (p.label ? '' : ' un'), dir: 'auto', href: behind({ id: p.id }) }, called(p))
+      attr(a, { 'aria-label': `${called(p)}, ${litText(p)}` }); a.style.top = r * rowH + (aside ? (rowH - 20) / 2 : -2) + 'px'; a.style.width = (aside || W) - 14 + 'px'; $('names').append(a)
+      cols.forEach((c, i) => { if (bit(p.lit, i)) c.append(sv('path', { class: 'w', d: pane(aside + Math.round(i * colW), y, pw, ph) })); else if (i >= from) c.append(sv('path', { class: 'no', d: pane(aside + Math.round(i * colW), y, pw, ph, .5) })) })
+    })
+    base = V.few.length * rowH + 4; out.push(...cols)
+    geo = { x0: aside, colW }
+    if (G.by === 'day') for (let i = 0; i < n; i++) if (new Date(start(i)).getUTCDay() % 6 === 0) out.push(sv('line', { class: 'wk', x1: xs[i] - pw / 2, x2: xs[i] + pw / 2, y1: base + 4, y2: base + 4 }))
+    dates(out, xs, base + 22, aside + n * colW + 12)
+    box.classList.remove('tiny')
+  } else {
+    const top = Math.max(1, ...V.now, ...(cmp ? V.was : [])), axis = top > 999 ? 48 : 30, H = W > 900 ? 230 : 190, head = 8, colW = (W - axis) / n, g = fit(top, colW, H)
+    const rowH = g.ph + g.gap, y = v => base - v / g.unit / g.k * rowH
+    base = head + Math.ceil(top / g.unit / g.k) * rowH
+    box.classList.toggle('tiny', g.ph < 5)
+    const pow = 10 ** Math.floor(Math.log10(Math.max(1, top / 3))), by = Math.max(1, pow * [1, 2, 5, 10].find(m => top / (m * pow) <= 4))
+    for (let v = by; v <= top; v += by) out.push(sv('line', { class: 'grid', x1: 0, x2: W - axis, y1: y(v) + .5, y2: y(v) + .5 }), text(num(v), { x: W, y: y(v) + 4, 'text-anchor': 'end' }))
+    const xs = []
+    V.now.forEach((v, i) => {
+      const x0 = Math.round(i * colW + (colW - g.used) / 2), last = i === n - 1; xs.push(x0 + g.used / 2)
+      out.push(sv('g', { class: 'col' + (last ? ' today' : ''), style: `--i:${i}` }, sv('path', { class: 'w', d: stack(v, x0, base, g, last && g.ph >= 5 ? .75 : 0) })))
+      if (cmp) out.push(sv('g', { class: 'bef', 'data-i': i }, ...['was cut', 'was'].map(c => { const h = Math.round(y(V.was[i])); return sv('line', { class: c, x1: x0 - 2, x2: x0 + g.used + 2, y1: h, y2: h }) })))
+      if (G.by === 'day' && new Date(start(i)).getUTCDay() % 6 === 0) out.push(sv('line', { class: 'wk', x1: x0, x2: x0 + g.used, y1: base + 4, y2: base + 4 }))
+    })
+    dates(out, xs, base + 22, W - axis)
+    geo = { x0: 0, colW }; V.unit = g.unit
+  }
+  box.querySelector('.horizon').style.top = base + 'px'
+  $('svg').setAttribute('height', base + 28); $('svg').replaceChildren(...out)
+  if (drawn) box.classList.remove('rise') // the windows light up one time only
+  drawn = true
+  legend(); tip()
+}
+function legend() {
+  const day = G.by, unit = V.few ? null : V.unit === 1 ? 'one projector' : `${V.unit} projectors`
+  const c = el('input', { type: 'checkbox', checked: compare, onchange: () => { compare = c.checked; $('plot').classList.toggle('compare', compare) } }); c.dataset.f = 'compare'
+  keep(() => $('key').replaceChildren(...[
+    V.few ? el('span', {}, el('i'), 'used') : el('span', {}, el('i'), unit),
+    V.few ? el('span', {}, el('i', { className: 'off' }), 'not used') : el('span', {}, el('i', { className: 'hollow' }), day === 'day' ? 'today, so far' : `this ${day}, so far`),
+    day === 'day' && el('span', {}, el('i', { className: 'wkend' }), 'weekend'),
+    cmp && !V.few && el('label', { className: 'check' }, c, el('i', { className: 'before' }), EARLIER[G.range])].filter(Boolean)))
+}
+// The readout has a fixed place above the chart, so it never covers a day and never jumps.
+function tip() {
+  if (!V || !geo) return
+  const last = G.n - 1, dim = t => el('span', { className: 'dim' }, t), unit = { day: 'today', week: 'this week', month: 'this month' }[G.by]
+  $('svg').querySelectorAll('.col').forEach((c, i) => c.classList.toggle('on', i === on))
+  $('svg').querySelectorAll('.bef').forEach(c => c.classList.toggle('on', +c.dataset.i === on))
+  $('svg').querySelectorAll('.lbl').forEach(t => { const i = +t.dataset.i, me = i === on, x = $('svg').querySelector(`.lbl[data-i="${on}"]`)?.dataset.x; t.classList.toggle('on', me); t.style.visibility = me || t.dataset.at && (on == null || Math.abs(t.dataset.x - x) > 58) ? '' : 'hidden' })
+  const best = V.now.indexOf(Math.max(...V.now.slice(0, last), 0))
+  $('read').replaceChildren(...on == null ? [el('b', {}, `${num(V.now[last])} so far ${unit}`), !V.few && last > 0 && V.now[best] > V.now[last] ? dim(`busiest ${num(V.now[best])}, ${long(best)}`) : null].filter(Boolean)
+    : V.few ? [el('b', {}, V.now[on] ? V.few.filter(p => bit(p.lit, on)).slice(0, 3).map(called).join(', ') + (V.now[on] > 3 ? ` and ${V.now[on] - 3} more` : '') : 'None'), dim(long(on))]
+    : [el('b', {}, many(V.now[on], 'projector') + (on === last ? ' so far' : '')), dim([long(on), V.fresh[on] && `${num(V.fresh[on])} new`, cmp && (G.by === 'day' ? `${num(V.was[on])} on ${long(on - G.back)}` : `${EARLIER[G.range]} it was ${num(V.was[on])}`)].filter(Boolean).join(', '))])
+}
+{
+  const p = $('plot'), move = e => { if (!V || !geo || e.target.closest('a')) return; const i = Math.floor((e.clientX - p.getBoundingClientRect().left - geo.x0) / geo.colW), to = i >= 0 && i < G.n ? i : null; if (to !== on) { on = to; tip() } }
+  p.onpointermove = p.onpointerdown = move
+  p.onpointerleave = e => { if (e.pointerType === 'mouse') { on = null; tip() } }
+  p.onkeydown = e => {
+    if (!V || e.target !== p) return
+    const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    if (s) { on = Math.min(G.n - 1, Math.max(0, (on ?? G.n) + s)); tip(); e.preventDefault() } else if (e.key === 'Escape') { on = null; tip() }
+  }
+  p.onblur = () => { on = null; tip() }
+}
+let plotW = 0
+new ResizeObserver(e => { const w = Math.round(e[0].contentRect.width); if (w === plotW) return; plotW = w; if (V) draw(); else if (!P || !G) ghost() }).observe($('plot'))
+/** Hollow windows on the horizon while the first answer is on its way. */
+function ghost() {
+  const W = $('plot').clientWidth; if (!W) return
+  let d = ''; for (let i = 0; i * 39 < W - 30; i++) for (let j = 0; j < 2 + (i * 7) % 5; j++) d += pane(i * 39 + 1, 190 - (j + 1) * 21, 32, 18, .5)
+  $('svg').setAttribute('height', 218); $('svg').replaceChildren(...fails.use || fails.list ? [] : [sv('path', { class: 'no', d })])
+  $('plot').querySelector('.horizon').style.top = '190px'
+}
+
+/* ---- Keeping the keyboard's place when a part is drawn again ---- */
+const focusOn = f => { const e = f && document.querySelector(`[data-f="${CSS.escape(f)}"]`); e?.focus(); return e }
+function keep(f) { const was = document.activeElement?.dataset?.f; f(); if (was && document.activeElement?.dataset?.f !== was) focusOn(was) }
+const say = t => { $('say').textContent = ''; setTimeout(() => { $('say').textContent = t }, 50) }
+const tri = up => sv('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, sv('path', { d: up ? 'M5 0l5 9H0z' : 'M5 10l5-9H0z' }))
+const cross = () => sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: 'M2 2l12 12M14 2L2 14' }))
+const button = (label, f, more = {}) => { const { f: key, ...rest } = more, b = el('button', { type: 'button', className: 'link', onclick: f, ...rest }, label); if (key) b.dataset.f = key; return b }
+const tabs = (box, list, chosenOne, f) => keep(() => box.replaceChildren(...list.map(([k, t]) => { const b = attr(el('button', { type: 'button', onclick: () => f(k) }, t), { 'aria-pressed': k === chosenOne, 'data-t': t }); b.dataset.f = `${box.id}:${k}`; return b })))
+
+/* ---- The page ---- */
+function render() { frame(); keep(() => S.view === 'overview' ? overview() : list()) }
+function frame() {
+  const over = S.view === 'overview', w = who(), l = shown(), counts = { others: l.filter(p => !isMine(p)).length, mine: l.filter(isMine).length, all: l.length }
+  document.title = (over ? '' : 'Projectors – ') + 'Polyorama'
+  keep(() => $('views').replaceChildren(...[['overview', 'Overview'], ['projectors', P ? `Projectors ${num(counts[w])}` : 'Projectors']].map(([k, t]) => {
+    const a = attr(el('a', { href: url({ view: k }, k !== S.view) }, t), { 'data-t': t }); if (k === S.view) attr(a, { 'aria-current': 'page' }); a.dataset.f = `view:${k}`; return a })))
+  const old = G?.since && (Date.parse(G.to) - Date.parse(G.since)) / DAY > 365
+  tabs($('period'), Object.entries(NAMES).sort((a, b) => ['7', '30', '90', '365', 'all'].indexOf(a[0]) - ['7', '30', '90', '365', 'all'].indexOf(b[0])).filter(([k]) => k !== '365' || old || S.range === '365'), S.range, k => go(url({ range: k }), true))
+  options($('who'), [['others', 'Other people'], ['mine', 'Mine'], ['all', 'Everyone']].map(([k, t]) => [k, P ? `${t} (${num(counts[k])})` : t]), w)
+  $('overview').hidden = !over; $('list').hidden = over
+  attr($('main'), { 'aria-busy': busy && !!G })
+  const box = (e, what, again) => { const out = e instanceof Out, at = what === 'list' ? P && listAt : P && G?.made_at
+    return attr(el('div', { className: 'fault' }, sv('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }, sv('path', { d: 'M10 2.5l8 14.5H2zM10 8v4.4M10 14v1' })),
+      el('p', {}, el('b', {}, out ? 'You are signed out.' : { all: 'Could not load the statistics.', use: 'Could not load the numbers.', list: 'Could not load the projectors.' }[what]), el('br'), el('span', { className: 's dim' }, (out ? 'Your place on this page is kept.' : `The reason: ${e.message}.`) + (at ? ` Below are the numbers from ${clock(at)}.` : ''))),
+      button(out ? 'Sign in again' : 'Try again', out ? () => location.reload() : again, { className: 'btn', f: 'again:' + what })), { role: 'alert' }) }
+  const f = (fails.list && fails.use ? [box(fails.list, 'all', () => Promise.all([loadList(), loadUse(), loadFirst()]))] : [fails.list && box(fails.list, 'list', loadList), fails.use && box(fails.use, 'use', () => loadUse())]).filter(Boolean)
+  const key = f.map(x => x.textContent).join(); if ($('faults').dataset.key !== key) { $('faults').dataset.key = key; keep(() => $('faults').replaceChildren(...f)) }
+  foot()
+}
+function options(sel, list, value) {
+  const key = JSON.stringify(list); if (sel.dataset.key !== key) { sel.dataset.key = key; sel.replaceChildren(...list.map(([v, t]) => el('option', { value: v }, t))) }
+  sel.value = value
+}
+function foot() {
+  if (!P && !G) return
+  const mb = bytes / 1e6, open = $('foot').querySelector('details')?.open, costly = G?.rows_read > 500_000
+  const dl = el('dl', { className: 'kv' }, [['Used', 'The lamp was on with something on the wall, the menu and the idle picture included. A projector left plugged in and dark is heard from, not used.'],
+    ['A day', "The projector's own day, where it stands. Today is not over yet."],
+    ['Compared with', 'Always whole weeks back, so a Saturday is never measured against a Thursday: 7 days with the 7 before, 30 days with the 30 that ended four weeks ago (the two share two days), 3 months, which is 13 weeks from Monday, with the 13 weeks before.'],
+    ['Mine', 'The ones you marked, and every development build. Other people is everything else. Hidden projectors are never counted.'],
+    ['Homes', 'Each projector says how many are in its home; homes are counted from that.'],
+    ['Quiet', 'Not heard from for 14 days: unplugged, offline, statistics turned off, or something broke. The reports cannot tell which.'],
+    ['Not here', 'Projectors that turned statistics off, and things for adults. A factory reset makes a projector count as a new one.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)]))
+  const details = el('details', { open: !!open }, el('summary', {}, 'How this is counted'), dl); details.firstChild.dataset.f = 'how'
+  keep(() => $('foot').replaceChildren(el('p', {}, G && el('span', {}, `Use counted ${clock(G.made_at)}.`), button('Refresh', refresh, { f: 'refresh' }),
+    costly && el('span', {}, `Refreshing reads ${(G.rows_read / 1e6).toFixed(1)} of the 5 million free rows a day.`),
+    el('span', {}, `Database ${mb.toFixed(1)} MB of 500 MB.` + (mb >= 300 ? ' Time to fold old months (compact.sql).' : ''))), details))
+}
+async function refresh() { await Promise.all([loadList(), loadUse(true), loadFirst(true)]); if (!fails.use && !fails.list) say('Refreshed') }
+
+/* ---- Overview ---- */
+const litText = p => { const n = Array.from({ length: G.n }, (_, i) => bit(p.lit, i)).filter(Boolean).length; return G.by === 'day' ? `used on ${n} of ${G.n} days` : `used in ${n} of ${G.n} ${G.by}s` }
+function overview() {
+  const ready = P && G, failed = fails.use || fails.list
+  for (const id of ['odd', 'what', 'weeks']) $(id).hidden = !ready
+  $('use').hidden = !ready && !!failed && !busy
+  if (!ready) {
+    V = null; $('lead').replaceChildren(); $('key').replaceChildren(); $('astable').replaceChildren(); $('names').replaceChildren()
+    $('more').textContent = ''; $('read').replaceChildren(el('span', { className: 'dim' }, fails.use || fails.list ? '' : 'Reading the reports…')); ghost(); return
+  }
+  const l = people(), used = l.filter(p => p.lit), n = used.length, w = who()
+  const count = f => Array.from({ length: G.n }, (_, i) => l.reduce((s, p) => s + (f(p, i) ? 1 : 0), 0))
+  V = { now: count((p, i) => bit(p.lit, i)), was: cmp ? count((p, i) => i < G.back ? bit(p.was, i) : bit(p.lit, i - G.back)) : [], fresh: count((p, i) => bit(p.lit, i) && bucketOf(p.installed) === i),
+    few: n > 0 && n <= 12 ? [...used].sort((a, b) => b.lit - a.lit || called(a).localeCompare(called(b))) : null }
+  lead(l, used)
+  $('skyt').textContent = V.few ? `Lit ${G.by}s` : `Used each ${G.by}`
+  attr($('plot'), n ? { tabindex: 0, 'aria-label': V.few ? `${many(n, 'projector')}, a row of ${G.by}s for each. Arrow keys read each ${G.by}.` : `Projectors used each ${G.by}, ${long(0)} to ${long(G.n - 1)}. Between ${num(Math.min(...V.now.slice(0, -1), ...(G.n < 2 ? V.now : [])))} and ${num(Math.max(...V.now))}. Arrow keys read each ${G.by}.` } : { tabindex: -1, 'aria-label': 'Nothing was used' })
+  if (n) draw(); else nothing(l, w)
+  $('what').hidden = !n
+  asTable(n); odd(); if (n) { uses(l, used); sides(l, used) } weeks(l)
+}
+function lead(l, used) {
+  const n = used.length, g = k => l.filter(p => p.group === k).length, before = l.filter(p => p.before).length, again = l.filter(p => p.again).length, d = n - before, r = G.range
+  const big = el('div', { className: 'big' }, el('span', { className: 'num' }, num(n)), el('p', {}, el('b', {}, el('a', { className: 'quiet', href: behind({ show: 'used' }) }, `projector${n === 1 ? '' : 's'} used`)),
+    cmp ? [el('span', { className: 'delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'same') }, d ? tri(d > 0) : null, d > 0 ? `${num(d)} more` : d < 0 ? `${num(-d)} fewer` : 'as many'), ' ', el('span', { className: 'dim' }, (d ? 'than ' : 'as ') + EARLIER[r])] : el('span', { className: 'dim' }, r === 'all' ? `since ${date(G.since ?? G.to)}` : `in ${THESE[r]}`)))
+  const term = (op, v, t, show) => el(show ? 'a' : 'span', { className: 't', ...(show ? { href: behind({ show }) } : {}) }, el('span', { className: 'num' }, op && el('span', { className: 'op' }, op), v), el('span', {}, t))
+  const homes = Math.max(used.length ? 1 : 0, Math.round(used.reduce((s, p) => s + 1 / p.walls, 0))), mins = used.reduce((s, p) => s + p.minutes, 0), days = used.map(p => p.days).sort((a, b) => a - b), typical = days[Math.floor((days.length - 1) / 2)]
+  const terms = cmp ? [term('=', num(before), EARLIER[r], 'before'), term('−', num(g('stopped')), 'stopped', 'stopped'), term('+', num(g('new')), 'new', 'new'), term('+', num(g('back')), 'back after a break', 'back')]
+    : [term('', num(r === 'all' ? l.filter(p => p.lit && p.days === 1).length : g('new')), r === 'all' ? 'used on one day only' : 'of them new', r === 'all' ? null : 'new'), term('', hours(mins), 'on the walls'), term('', num(homes), `home${homes === 1 ? '' : 's'}, about`)]
+  $('lead').replaceChildren(big, !all().length ? '' : attr(el('div', { className: 'terms' }, ...terms), { role: 'group', 'aria-label': cmp ? 'How that adds up' : 'More numbers' }))
+  const say = []
+  if (cmp && before) say.push(el('a', { href: behind({ show: 'again' }) }, `${num(again)} of the ${num(before)} ${G.until > G.from ? 'were used again' : 'came back'}`), `${G.until > G.from ? ` after ${date(new Date(Date.parse(G.until) - DAY).toISOString())}` : ''}${pct(again, before)}. `)
+  if (!cmp && r !== 'all' && r !== '365' && G.since) say.push(`Counting began on ${date(G.since)}, so there is no full earlier period to compare with yet. `)
+  if (n && cmp) say.push(`${hours(mins)} on the walls of about ${many(homes, 'home')}. `)
+  if (n >= 5 && r !== 'all') say.push(`Half of them were used on ${many(typical, 'day')} or fewer.`)
+  if (who() === 'mine' && !S.who) say.unshift('Only your own projectors so far. ')
+  if (total > all().length) say.push(` Only ${num(all().length)} of ${num(total)} projectors are loaded, so these totals are not complete.`)
+  $('more').replaceChildren(...say)
+}
+function nothing(l, w) {
+  V = null; geo = null; $('names').replaceChildren(); $('svg').setAttribute('height', 96); $('svg').replaceChildren(); $('plot').querySelector('.horizon').style.top = '76px'
+  $('read').replaceChildren(); $('key').replaceChildren()
+  const wider = { 7: '30', 30: '90', 90: 'all' }[G.range]
+  $('key').replaceChildren(el('div', { className: 'empty', style: 'padding:0;font-size:15px;color:var(--ink)' }, el('p', {}, !all().length ? 'No projector has reported yet. The first report comes about a minute after a lamp goes on.' : !l.length ? 'There are no projectors here.' : `No projector was used in ${THESE[G.range]}.`),
+    l.length && wider ? button(`Show ${NAMES[wider] === 'All' ? 'the whole time' : NAMES[wider]}`, () => go(url({ range: wider }), true), { f: 'wider' }) : all().length && w !== 'all' ? button('Show everyone', () => go(url({ who: 'all' }), true), { f: 'wider' }) : null))
+}
+function asTable(n) {
+  const open = $('astable').querySelector('details')?.open
+  if (!n) return $('astable').replaceChildren()
+  const d = el('details', { open: !!open }, el('summary', { className: 's' }, 'The same as a table')); d.firstChild.dataset.f = 'astable'
+  const v = V, fill = () => { if (d.open && !d.querySelector('table')) d.append(el('table', { className: 'tab' }, el('thead', {}, el('tr', {}, el('th', {}, cap(G.by)), el('th', { className: 'r' }, 'Used'), el('th', { className: 'r' }, 'New'), cmp && el('th', { className: 'r' }, cap(EARLIER[G.range])))),
+    el('tbody', {}, ...v.now.map((x, i) => el('tr', {}, el('td', {}, long(i)), el('td', { className: 'r' }, num(x)), el('td', { className: 'r' }, num(v.fresh[i])), cmp && el('td', { className: 'r' }, num(v.was[i])))).reverse()))) }
+  d.ontoggle = fill; fill(); $('astable').replaceChildren(d)
+}
+const cap = s => s[0].toUpperCase() + s.slice(1)
+
+/* ---- Worth a look: over everything that is not hidden, whoever is shown ---- */
+function findings() {
+  const out = [], l = shown(), nets = new Map(), mine = l.filter(isMine), others = l.filter(p => !isMine(p)), look = over => ['Look', behind({ who: 'all', ...over })]
+  for (const p of l) if (!quiet(p, 30)) nets.set(p.net, [...nets.get(p.net) ?? [], p])
+  if (l.length && !mine.length) out.push(['Which of these are yours? Mark them, and the numbers show other people only.', look({})])
+  const near = [...nets.values()].flatMap(g => g.some(isMine) ? g.filter(p => !isMine(p)) : [])
+  if (near.length) out.push([`${many(near.length, 'projector shares', 'projectors share')} an address with yours.`, ['Look', behind({ who: 'others', near: near[0].id })], ['Mark as mine', () => act('mine', near.map(p => p.id))]])
+  for (const g of [...nets.values()].filter(g => !g.some(isMine) && g.length > Math.max(...g.map(p => p.walls)) + 1).sort((a, b) => b.length - a.length).slice(0, 3)) {
+    const w = Math.max(...g.map(p => p.walls)); out.push([`${g.length} projectors at one address, but they say there ${w === 1 ? 'is 1' : `are ${w}`} in the home.`, look({ near: g[0].id })])
+  }
+  const today = Math.floor(now() / 86400) * 86400, fresh = others.filter(p => p.first_at >= today).length, usual = others.filter(p => p.first_at < today && p.first_at >= today - 14 * 86400).length / 14
+  if (fresh >= 5 && fresh > 3 * usual) out.push([`${num(fresh)} projectors reported for the first time today; usually it is ${usual < 1 ? 'less than one' : num(Math.round(usual))}.`, look({ show: 'fresh' })])
+  const odd = new Map(); for (const p of l) for (const i in p.items) if (!Object.hasOwn(ITEMS, i)) odd.set(i, (odd.get(i) ?? 0) + 1)
+  for (const [i, n] of [...odd].sort((a, b) => b[1] - a[1]).slice(0, 3)) out.push([`${many(n, 'projector')} sent a name this page does not know: ${i}. A newer app, or made up.`, look({ item: i })])
+  for (const [v, g] of versions(l)) {
+    const q = g.filter(p => quiet(p, 7)).length
+    if (Date.parse(v.slice(0, 10).replaceAll('.', '-')) > Date.now() - 60 * DAY && g.length >= 5 && q >= 3 && q >= .3 * g.length) out.push([`Version of ${built(v)}: ${q} of ${g.length} projectors have been quiet for a week or more.`, look({ version: v })])
+  }
+  return out
+}
+function odd() {
+  const f = findings(); $('odd').hidden = !f.length
+  $('odd').replaceChildren(el('div', { className: 'sect' }, el('h2', {}, 'Worth a look')), el('ul', {}, ...f.map(([t, ...acts], i) => el('li', {}, el('p', {}, t), el('span', {}, ...acts.map(([a, to], j) => {
+    const e = typeof to === 'string' ? el('a', { className: 'link', href: to }, a) : button(a, to); e.dataset.f = `odd:${i}:${j}`; attr(e, { 'aria-label': `${a}: ${t}` }); return e }))))))
+}
+
+/* ---- What they use, and what nobody does ---- */
+const kind = i => Object.hasOwn(ITEMS, i) ? ITEMS[i][1] : 'unknown'
+const needs = i => Object.hasOwn(ITEMS, i) ? ITEMS[i][2] : ''
+const has = (p, d) => d === 'kinect' ? p.devices.includes('kinect') : p.devices.includes('bt:headband')
+function uses(l, used) {
+  const by = new Map()
+  for (const p of l) for (const [i, [starts, minutes, days, was]] of Object.entries(p.items)) {
+    const o = by.get(i) ?? { i, n: 0, again: 0, was: 0, m: 0, s: 0 }; by.set(i, o)
+    if (days) { o.n++; if (days > 1) o.again++; o.m += minutes; o.s += starts } if (was) o.was++
+  }
+  const own = [...by.values()].filter(o => o.n && !['app', 'rest'].includes(kind(o.i))), days = G.by !== 'month', key = days || orderBy !== 'again' ? orderBy : 'n'
+  own.sort((a, b) => b[key] - a[key] || b.n - a.n || b.m - a.m)
+  tabs($('order'), [['n', 'Projectors'], ...(days ? [['again', 'Came back']] : []), ['m', 'Time']], key, k => { orderBy = k; keep(() => uses(l, used)) })
+  const top = Math.max(1, ...own.map(o => o[key === 'm' ? 'm' : 'n'])), cut = every ? own : own.slice(0, 12), r = (v, k) => el('span', { className: 'r' + (k === key ? ' key1' : ' dim') }, v)
+  const change = o => { const d = o.n - o.was; return el('span', { className: 'r delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'same'), style: 'font-weight:400' }, d > 0 ? `+${num(d)}` : d < 0 ? `−${num(-d)}` : '0') }
+  const cols = (cmp ? '' : ' nocmp') + (days ? '' : ' nodays')
+  $('rank').className = 'rank' + cols
+  $('rank').replaceChildren(...own.length ? [
+    el('div', { className: 'hd', ariaHidden: 'true' }, el('span', { className: 'no' }), el('span', { className: 'n' }, 'Scene, game or lesson'), el('span', { className: 'bar', style: 'visibility:hidden;grid-row:auto' }), el('span', { className: 'r' }, 'Used by'), days && el('span', { className: 'r' }, 'Came back'), cmp && el('span', { className: 'r' }, 'Change'), el('span', { className: 'r' }, 'Time')),
+    el('ol', {}, ...cut.map((o, n) => {
+      const need = needs(o.i), can = need ? used.filter(p => has(p, need)).length : 0, b = el('span', { className: 'bar' }), one = o.n - o.again, len = 100 * o[key === 'm' ? 'm' : 'n'] / top
+      if (key === 'm' || !days) b.append(el('i', { style: `width:${len}%` })); else b.append(el('i', { className: o.again ? '' : 'z', style: `width:${len * o.again / o.n}%` }), el('i', { className: one ? '' : 'z', style: `width:${len * one / o.n}%;${o.again ? '' : 'border-left:1.5px solid var(--win)'}` }))
+      const a = el('a', { href: behind({ item: o.i }) }, itemName(o.i)); a.dataset.f = `item:${o.i}`
+      attr(a, { 'aria-label': `${itemName(o.i)}: used by ${o.n}${can >= o.n && can ? ` of the ${can} with a ${need}` : ''}${days ? `, ${o.again} came back to it` : ''}, ${hours(o.m)}, ${many(o.s, 'start')}` })
+      return el('li', { title: many(o.s, 'start') }, el('span', { className: 'dim r no' }, n + 1), el('span', { className: 'n' }, a, ['game', 'unknown'].includes(kind(o.i)) && el('span', { className: 'kind' }, kind(o.i))), b,
+        r(can >= o.n && can ? [num(o.n), el('span', { className: 'dim', style: 'font-weight:400' }, `/${num(can)}`)] : num(o.n), 'n'), days && r(num(o.again), 'again'), cmp && change(o), r(hours(o.m), 'm'))
+    })),
+    el('div', { className: 'legend' }, days && key !== 'm' && [el('span', {}, el('i'), 'used on two days or more'), el('span', {}, el('i', { className: 'h' }), 'on one day')], cut.some(o => needs(o.i)) && el('span', {}, 'after the slash: how many have the Kinect or headband it needs')),
+    el('div', { className: 'foot' }, own.length > 12 && button(every ? 'Show fewer' : `Show all ${own.length}`, () => { every = !every; keep(() => uses(l, used)) }, { f: 'every' }))] : [el('p', { className: 'dim' }, `Nothing in ${THESE[G.range]}.`)])
+  const rest = [...by.values()].filter(o => o.n && kind(o.i) === 'rest').sort((a, b) => b.m - a.m)
+  if (rest.length) $('rank').append(el('p', { className: 's dim note' }, `Also on the wall: ${rest.map(o => `${itemName(o.i).toLowerCase()} ${hours(o.m)}`).join(', ')}.`))
+
+  // What exists and was not used. A game nobody could play is no failure of the game.
+  const month = new Date().getUTCMonth(), season = { winter: month >= 10 || month <= 1, halloween: month === 9 || month === 10 }, could = [], groups = { kinect: [], headband: [], season: [], fresh: [] }
+  for (const [i, [name, k, need, when, added]] of Object.entries(ITEMS)) {
+    if (['app', 'rest', 'tool'].includes(k) || by.get(i)?.n || when === 'later') continue
+    if (added && Date.parse(added) > Date.now() - 30 * DAY) groups.fresh.push(name)
+    else if (when && !season[when]) groups.season.push(name)
+    else if (need && !used.some(p => has(p, need))) groups[need].push(name)
+    else could.push(name)
+  }
+  const rows = [['Could have been', could], ['Nobody has a Kinect', groups.kinect], ['Nobody has a headband', groups.headband], ['Out of season', groups.season], ['Newer than a month', groups.fresh]].filter(r => r[1].length)
+  $('nob').replaceChildren(...rows.length && used.length ? [el('h3', { style: 'margin-bottom:8px' }, 'Nobody used'), el('dl', { className: 'kv' }, ...rows.flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b.join(', '))]))] : [])
+}
+
+/* ---- What they have ---- */
+const versions = l => { const m = new Map(); for (const p of l) m.set(p.version, [...m.get(p.version) ?? [], p]); return [...m].sort((a, b) => a[0] < b[0] ? 1 : -1) }
+const hw = p => `${p.model}|${p.soc}|${p.android}`
+const homesOf = p => p.walls > 3 ? '4+' : String(p.walls)
+const tally = (l, f) => { const m = new Map(); for (const p of l) for (const k of new Set([f(p)].flat())) m.set(k, (m.get(k) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)) }
+let more = {}
+function sides(l, used) {
+  const n = used.length
+  const share = (name, rows, key, note) => {
+    const cut = more[name] ? rows : rows.slice(0, rows.length > 7 ? 6 : 7), rest = rows.length - cut.length
+    return el('section', {}, el('h3', {}, name), rows.length ? el('ul', { className: 'share' }, ...cut.map(([t, v, over, small]) => {
+      const a = over ? el('a', { href: behind({ show: 'used', ...over }) }, t) : el('span', {}, t); a.dataset.f = `${name}:${t}`
+      const e = el('li', {}, el('span', {}, a, small && el('small', {}, small)), el('span', {}, num(v))); e.style.setProperty('--p', 100 * v / Math.max(1, n) + '%'); return e
+    })) : el('p', { className: 'dim' }, 'None.'), rest > 0 || more[name] ? button(more[name] ? 'Show fewer' : `${rest} more`, () => { more[name] = !more[name]; keep(() => sides(l, used)) }, { f: `more:${name}` }) : null, note && el('p', { className: 's dim note' }, note))
+  }
+  const dev = tally(used, p => p.devices.length ? p.devices : 'none'), kin = used.filter(p => has(p, 'kinect')), played = kin.filter(p => Object.keys(p.items).some(i => kind(i) === 'game' && needs(i) === 'kinect' && p.items[i][2]))
+  const connected = share('Connected', dev.map(([d, v]) => [d === 'none' ? 'Nothing' : deviceName(d), v, { has: d }]).sort((a, b) => (a[2].has === 'none') - (b[2].has === 'none')), 'has',
+    `Seen in the 30 days before each one's last report.${kin.length ? ` ${played.length} of the ${kin.length} with a Kinect played a Kinect game.` : ''}`)
+  const apps = tally(used, p => Object.keys(p.items).filter(i => kind(i) === 'app' && p.items[i][2]))
+  const models = share('Models', tally(used, hw).map(([k, v]) => { const [m, soc, a] = k.split('|'); return [m, v, { hw: k }, `Android ${ANDROID[a] ?? `API ${a}`}, ${soc}`] }))
+  const vs = versions(l).map(([v, g]) => [v, g.filter(p => !quiet(p)).length, g.filter(p => quiet(p)).length]), live = vs.filter(v => v[1]), off = l.filter(p => p.channel === 'off').length, beta = l.filter(p => p.channel === 'beta').length
+  const strip = attr(el('div', { className: 'strip' }), { 'aria-hidden': 'true' }), same = d => vs.filter(v => built(v[0]) === d).length > 1
+  const newest = live.slice(0, 2), older = live.slice(2).reduce((s, v) => s + v[1], 0)
+  strip.append(...[...newest.map(v => v[1]), older].filter(Boolean).map(v => { const i = el('i'); i.style.flex = v; return i }))
+  const cutV = more.Versions ? vs : vs.slice(0, 4)
+  const vers = el('section', {}, el('h3', {}, 'Versions'), live.length ? strip : null, el('ul', { className: 'vers' }, ...cutV.map(([v, a, q], i) => {
+    const t = el('a', { href: behind({ version: v }) }, built(v)); t.dataset.f = `v:${v}`
+    return el('li', {}, el('i', { className: 'sw' }), el('span', {}, t, i ? null : el('span', { className: 'dim' }, ', newest'), same(built(v)) && el('span', { className: 'dim' }, ` ${v.slice(12, 16)}`), q > 0 && el('small', {}, `and ${num(q)} quiet for 14 days`)), el('span', {}, num(a)))
+  })), vs.length > 4 && button(more.Versions ? 'Show fewer' : `${vs.length - 4} more`, () => { more.Versions = !more.Versions; keep(() => sides(l, used)) }, { f: 'more:Versions' }),
+  (beta || off) > 0 && el('p', { className: 's dim note' }, [beta && `${num(beta)} on beta`, off && `${num(off)} with updates off`].filter(Boolean).join(', ') + '.'))
+  const homes = el('section', {}, el('h3', {}, 'Homes, about'), el('ul', { className: 'homes' }, ...['1', '2', '3', '4+'].map(k => [k, used.filter(p => homesOf(p) === k)]).filter(([, g]) => g.length).map(([k, g]) => {
+    const a = el('a', { href: behind({ show: 'used', walls: k }) }, { 1: 'with one', 2: 'with two', 3: 'with three', '4+': 'four or more' }[k]); a.dataset.f = `h:${k}`
+    return el('li', {}, attr(el('span', { className: 'panes' }, ...Array.from({ length: parseInt(k) }, () => el('i'))), { 'aria-hidden': 'true' }), a, el('span', {}, num(Math.max(1, Math.round(g.reduce((s, p) => s + 1 / p.walls, 0)))))) })))
+  const where = share('Countries', tally(used, p => p.country).map(([c, v]) => [country(c), v, { country: c }]))
+  $('side').replaceChildren(el('div', {}, connected, vers, apps.length ? share('Android apps', apps.map(([i, v]) => [itemName(i), v, { item: i }])) : null), el('div', {}, models, homes, where))
+}
+
+/* ---- The first four weeks ---- */
+function weeks(l) {
+  const box = $('weeks'), g = l.filter(p => p.first != null), n = g.length
+  box.hidden = !F || !shown().length
+  if (box.hidden) return
+  const v = WEEKS.map(w => g.filter(p => inWeeks(p, w[0])).length), little = v[0] + v[1], much = v[3] + v[4]
+  const plot = el('div', { className: 'plot' }), t = n ? [`Of the ${many(n, 'projector')} installed between 28 and 180 days ago, ${num(little)}${pct(little, n)} ${little === 1 ? 'was' : 'were'} used on one day or never in the first four weeks, and ${num(much)}${pct(much, n)} on five days or more.`, 'Everyone here has had the same 28 days, so old and new are fair to compare. The period above does not change this.']
+    : ['No projector has had its first four weeks yet since the counting began.']
+  box.classList.toggle('bare', n < 5)
+  box.replaceChildren(el('div', {}, el('h2', {}, 'The first four weeks'), n >= 5 ? plot : null), el('div', {}, ...t.map((x, i) => el('p', { className: i ? 's dim note' : '' }, x))))
+  if (n < 5) return
+  const paint = () => {
+    const W = plot.clientWidth, colW = W / 5, f = fit(Math.max(...v), Math.min(colW, 150), 120), base = 22 + Math.ceil(Math.max(...v) / f.unit / f.k) * (f.ph + f.gap), out = []
+    v.forEach((x, i) => { const x0 = Math.round(i * colW), rows = Math.ceil((x && Math.max(1, Math.round(x / f.unit))) / f.k)
+      out.push(sv('path', { class: 'w', d: stack(x, x0, base, f) }), Object.assign(text(num(x), { x: x0, y: base - rows * (f.ph + f.gap) - 6 }), { style: 'fill:var(--ink);font-size:13px' }), text(WEEKS[i][1], { x: x0, y: base + 20 })) })
+    plot.replaceChildren(attr(sv('svg', { height: base + 28 }, ...out), { 'aria-hidden': 'true' }), el('div', { className: 'horizon' }), el('p', { className: 's dim' }, `Days of use in the first 28 days${f.unit > 1 ? `; one window is ${f.unit} projectors` : ''}.`, ' '))
+    plot.querySelector('.horizon').style.top = base + 'px'
+    const links = el('p', { className: 'vh' }, WEEKS.map((w, i) => `${w[1]}: ${v[i]}`).join('; ')); plot.append(links)
+  }
+  paint(); watch.disconnect(); watch.observe(plot); repaint = paint
+}
+let repaint = null, seenW = 0
+const watch = new ResizeObserver(e => { const w = Math.round(e[0].contentRect.width); if (w !== seenW) { seenW = w; repaint?.() } })
+
+/* ---- The projectors ---- */
+const SHOW = { '': 'All of them', used: 'Used', new: 'New and used', back: 'Back after a break', stopped: 'Stopped', before: 'Used before', again: 'Came back', dark: 'Heard from, not used', quiet: 'Quiet for 14 days', fresh: 'First heard from today', note: 'With a note', hidden: 'Hidden' }
+const SHOWS = { used: p => p.lit > 0, new: p => p.group === 'new', back: p => p.group === 'back', stopped: p => p.group === 'stopped', before: p => p.before, again: p => p.again, dark: p => !p.lit && !quiet(p), quiet: p => quiet(p), fresh: p => p.first_at >= Math.floor(now() / 86400) * 86400, note: p => !!p.note }
+const hasDevice = (p, d) => d === 'none' ? !p.devices.length : p.devices.includes(d)
+const words = p => p.words ??= [p.id, p.ip, p.model, p.soc, country(p.country), p.version, ...p.devices.map(deviceName)].join('\n').toLowerCase()
+function filtered() {
+  const w = who(), q = S.q.trim().toLowerCase(), near = S.near && P.get(S.near)?.net
+  const l = all().filter(p => (S.show === 'hidden' ? p.hidden : !p.hidden && inWho(p, w)) && (!SHOWS[S.show] || SHOWS[S.show](p)) && (!S.has || hasDevice(p, S.has)) && (!S.item || p.items?.[S.item]?.[2]) && (!S.version || p.version === S.version)
+    && (!S.country || p.country === S.country) && (!S.hw || hw(p) === S.hw) && (!S.walls || homesOf(p) === S.walls) && (!S.near || p.net === near) && (!S.first || inWeeks(p, S.first)) && (!q || words(p).includes(q) || p.label.toLowerCase().includes(q) || p.note.toLowerCase().includes(q)))
+  const key = { seen: p => -p.last_at, name: p => called(p).toLowerCase(), days: p => -(p.days ?? 0), time: p => -(p.minutes ?? 0), model: p => p.model, version: p => p.version }[S.sort], up = S.up ? -1 : 1, late = S.sort === 'version' ? -1 : 1
+  return l.sort((a, b) => { const x = key(a), y = key(b); return (S.sort === 'name' && !a.label - !b.label) || (x < y ? -1 : x > y ? 1 : 0) * up * late || (a.id < b.id ? -1 : 1) })
+}
+const nights = p => {
+  const s = sv('svg', { class: 'nights', width: G.n * 4 - 1, height: 16, role: 'img', 'aria-label': cap(litText(p)) }), from = bucketOf(p.installed), wide = G.n <= 13 ? 8 : 4; let a = '', b = ''
+  s.setAttribute('width', G.n * wide - 1)
+  for (let i = 0; i < G.n; i++) if (bit(p.lit, i)) a += `M${i * wide} 1h${wide - 1}v14h${1 - wide}z`; else if (i >= from) b += `M${i * wide} 13h${wide - 1}v2h${1 - wide}z`
+  s.append(sv('path', { d: a }), sv('path', { d: b, style: 'fill:var(--edge)' })); return s
+}
+let rowsNow = []
+function list() {
+  const w = who()
+  if (!P) { $('rows').replaceChildren(el('p', { className: 'dim empty' }, fails.list ? '' : 'Reading the reports…')); $('chips').replaceChildren(); $('split').classList.remove('with'); return }
+  const pool = shown().filter(p => inWho(p, w)), hidden = all().filter(p => p.hidden).length, l = rowsNow = filtered()
+  $('listt').replaceChildren(S.show === 'hidden' ? 'Hidden ' : { others: "Other people's projectors ", mine: 'My projectors ', all: 'Every projector ' }[w], el('span', { className: 'dim' }, num(l.length)))
+  options($('show'), Object.entries(SHOW).filter(([k]) => cmp || !['back', 'stopped', 'before', 'again'].includes(k) || S.show === k).map(([k, t]) => [k, k === 'hidden' ? `Hidden (${num(hidden)})` : t]), S.show)
+  options($('has'), [['', 'Any device'], ...tally(pool, p => p.devices.length ? p.devices : 'none').map(([d]) => [d, d === 'none' ? 'Nothing connected' : deviceName(d)])], S.has)
+  options($('version'), [['', 'Any version'], ...versions(pool).map(([v]) => [v, `${built(v)} ${v.slice(12, 16)}`])], S.version)
+  options($('sort'), [['seen', 'Latest first'], ['name', 'By label'], ['days', 'Most days'], ['time', 'Most time'], ['model', 'By model'], ['version', 'By version']], S.sort)
+  for (const k of ['show', 'has', 'version']) $(k).parentNode.classList.toggle('on', !!S[k])
+  if ($('q') !== document.activeElement) $('q').value = S.q
+  const chip = (k, t) => { const b = el('button', { type: 'button', className: 'chip', onclick: () => go(url({ [k]: '', id: '' })) }, t, cross()); attr(b, { 'aria-label': `Remove the filter: ${t}` }); b.dataset.f = `chip:${k}`; return b }
+  $('chips').replaceChildren(...[S.item && chip('item', `Used ${itemName(S.item)}`), S.country && chip('country', country(S.country)), S.hw && chip('hw', S.hw.split('|')[0]), S.walls && chip('walls', `${S.walls} in the home`), S.near && chip('near', `Same address as ${P.get(S.near) ? called(P.get(S.near)) : S.near}`), S.first && chip('first', `First four weeks: ${WEEKS.find(x => x[0] === S.first)?.[1] ?? S.first}`)].filter(Boolean))
+  $('chips').hidden = !$('chips').children.length
+  for (const id of chosen) if (!P.has(id)) chosen.delete(id)
+  if (l.length) $('rows').replaceChildren(table(l)); else $('rows').replaceChildren(el('div', { className: 'empty' }, el('p', {}, S.show === 'hidden' && !hidden ? 'Nothing is hidden.' : all().length ? 'No projector fits these filters.' : 'No projector has reported yet. The first report comes about a minute after a lamp goes on.'),
+    LIST.some(k => S[k] && k !== 'id') && el('a', { className: 'link', href: url({ view: 'projectors' }, true) }, 'Clear the filters')))
+  if (l.length > limit) $('rows').append(button(`Show ${Math.min(100, l.length - limit)} more of ${num(l.length)}`, () => { limit += 100; render() }, { f: 'morerows' }))
+  bulk(l); one()
+}
+function table(l) {
+  const head = (k, c, t) => { const me = S.sort === k, th = attr(el('th', { className: c }), { role: 'columnheader', scope: 'col' }); if (!k) { th.append(t); return th }
+    const desc = !['name', 'model'].includes(k) !== !!S.up; if (me) attr(th, { 'aria-sort': desc ? 'descending' : 'ascending' })
+    const b = el('button', { type: 'button', onclick: () => go(url({ sort: k, up: me && !S.up ? '1' : '' }), true) }, t + (me ? desc ? ' ↓' : ' ↑' : '')); b.dataset.f = `sort:${k}`; th.append(b); return th }
+  const allOn = l.every(p => chosen.has(p.id)), box = el('input', { type: 'checkbox', checked: allOn && chosen.size > 0, indeterminate: !allOn && l.some(p => chosen.has(p.id)), ariaLabel: `Select all ${l.length}`, onchange: () => { for (const p of l) box.checked ? chosen.add(p.id) : chosen.delete(p.id); render() } }); box.dataset.f = 'sel:all'
+  attr(box, { 'aria-label': `Select all ${l.length}` })
+  const h = attr(el('tr', {}, attr(el('th', { className: 'c-x' }, el('label', {}, box)), { role: 'columnheader' }), head('name', 'c-l', 'Projector'), head('', 'c-n', 'Notes'), head('days', 'c-d', G ? NAMES[G.range] === 'All' ? 'All months' : `Last ${NAMES[G.range]}` : 'Used'), head('seen', 'c-s', 'Heard from'), head('time', 'c-t r', 'Time'), head('', 'c-c', 'Connected'), head('model', 'c-m', 'Model'), head('version', 'c-v', 'Version')), { role: 'row' })
+  return attr(el('table', {}, attr(el('thead', {}, h), { role: 'rowgroup' }), attr(el('tbody', {}, ...l.slice(0, limit).map(row)), { role: 'rowgroup' })), { role: 'table', 'aria-label': 'Projectors' })
+}
+const tags = p => [p.mine ? el('span', { className: 'tag' }, 'mine') : null, p.dev ? el('span', { className: 'tag' }, 'dev') : null, p.hidden ? el('span', { className: 'tag' }, 'hidden') : null]
+function row(p) {
+  const c = el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: () => { c.checked ? chosen.add(p.id) : chosen.delete(p.id); render() } }); c.dataset.f = `sel:${p.id}`; attr(c, { 'aria-label': `Select ${called(p)}` })
+  const td = (k, ...x) => attr(el('td', { className: k }, ...x), { role: 'cell' }), a = el('a', { href: url({ id: p.id }) }, p.id); a.dataset.f = `open:${p.id}`; attr(a, { 'aria-label': `Open ${called(p)}` })
+  const id = el('span', { className: 'id' }, a, ...tags(p)), dev = p.devices.map(deviceName).join(', ')
+  return attr(el('tr', { className: [chosen.has(p.id) && 'sel', S.id === p.id && 'open', p.hidden && 'gone'].filter(Boolean).join(' '), onclick: e => { if (!e.target.closest('input,label,a,button') && !String(getSelection())) go(url({ id: p.id }), !!S.id) } },
+    td('c-x', el('label', {}, c)), td('c-l', field(p, 'label', 'row', id), id), td('c-n', el('span', { className: p.note ? '' : 'dim', title: p.note }, p.note || '–')), td('c-d', G ? nights(p) : ''), td('c-s', seen(p.last_at)), td('c-t r', G ? p.minutes ? hours(p.minutes) : '–' : ''),
+    td('c-c', el('span', { className: dev ? '' : 'dim', title: dev }, dev || '–')), td('c-m', p.model), td('c-v', built(p.version))), { role: 'row' })
+}
+
+/* ---- A label or a note: Enter saves, Escape undoes, a text that could not be saved stays ---- */
+function field(p, key, where, status) {
+  const d = p.draft?.[key], ta = key === 'note', f = `${where}:${key}:${p.id}`
+  const e = el(ta ? 'textarea' : 'input', { value: d?.text ?? p[key], maxLength: ta ? 2000 : 60, placeholder: ta ? 'Notes, only for you' : 'Add a label', dir: 'auto', className: ta ? '' : where === 'one' ? 'field title' : 'field', autocomplete: 'off' })
+  attr(e, { 'aria-label': `${ta ? 'Notes' : 'Label'} for ${p.id}` }); e.dataset.f = f
+  const wrap = el(ta ? 'div' : 'span', {}, e), show = why => { wrap.querySelector('.err')?.remove(); e.classList.toggle('bad', !!why); if (why) { attr(e, { 'aria-invalid': true }); wrap.append(el('p', { className: 'err' }, `Not saved, ${why}. `, button('Try again', () => save()))) } else e.removeAttribute('aria-invalid') }
+  const save = async () => {
+    const text = e.value.trim(), was = p[key]
+    if (text === was && !p.draft?.[key]) { e.value = text; return }
+    p.draft = { ...p.draft, [key]: { text: e.value } }
+    try {
+      await call('note', { id: p.id, label: key === 'label' ? text : p.label, note: key === 'note' ? text : p.note })
+      p[key] = text; delete p.draft[key]; show(''); say('Saved')
+      const s = el('span', { className: 's dim' }, ' Saved'); status?.append(s); setTimeout(() => s.remove(), 2000)
+      twin(p, key, f)
+    } catch (x) { if (p.draft[key]) p.draft[key].why = x.message; show(x.message); say(`Not saved, ${x.message}`) }
+  }
+  e.onchange = save
+  e.onkeydown = k => {
+    if (k.key === 'Enter' && (!ta || k.ctrlKey || k.metaKey)) { k.preventDefault(); save() }
+    if (k.key === 'Escape' && (e.value !== p[key] || p.draft?.[key])) { k.preventDefault(); k.stopPropagation(); e.value = p[key]; if (p.draft) delete p.draft[key]; show('') }
+  }
+  if (d?.why) show(d.why)
+  return wrap
+}
+/** The same text stands in the row and in the panel. */
+function twin(p, key, from) {
+  for (const w of ['row', 'one']) { const f = `${w}:${key}:${p.id}`, e = f !== from && document.querySelector(`[data-f="${f}"]`); if (e && e !== document.activeElement) e.value = p[key] }
+  const r = document.querySelector(`[data-f="open:${p.id}"]`)?.closest('tr'), n = r?.querySelector('.c-n span')
+  if (key === 'note' && n) { n.textContent = p.note || '–'; n.title = p.note; n.className = p.note ? '' : 'dim' }
+}
+
+/* ---- Doing something to several ---- */
+function bulk(l) {
+  const n = chosen.size, b = $('bulk'), sel = [...chosen].map(id => P.get(id)); b.hidden = !n
+  if (!n) return
+  const hid = sel.every(p => p.hidden), ids = [...chosen]
+  b.replaceChildren(...[el('b', {}, `${num(n)} selected`),
+    button('Same address', () => { const nets = new Set(sel.map(p => p.net)); let k = 0; for (const p of all()) if (nets.has(p.net) && !chosen.has(p.id) && !!p.hidden === hid) { chosen.add(p.id); k++ } render(); say(`${k} more selected`) }, { f: 'b:same', title: 'Select every projector at the same address' }),
+    sel.some(p => !p.mine) && button('Mark as mine', () => act('mine', ids), { f: 'b:mine' }), sel.some(p => p.mine) && button('Not mine', () => act('notmine', ids), { f: 'b:notmine' }),
+    ...hid ? [button('Show again', () => act('show', ids), { f: 'b:show' }), button('Delete…', () => remove(ids), { f: 'b:del', className: 'link danger' })] : [button('Hide', () => act('hide', ids), { f: 'b:hide' })],
+    button('Clear', () => { chosen.clear(); render(); focusOn('sel:all') }, { f: 'b:clear' })].filter(Boolean))
+}
+const DOES = { hide: ['hide', {}, { hidden: 1 }, 'hidden'], show: ['show', {}, { hidden: 0 }, 'shown again'], mine: ['mine', { mine: 1 }, { mine: 1 }, 'marked as mine'], notmine: ['mine', { mine: 0 }, { mine: 0 }, 'no longer marked as mine'] }, UNDO = { hide: 'show', show: 'hide', mine: 'notmine', notmine: 'mine' }
+/** At once, with a way back that waits: there is no clock on Undo. */
+async function act(what, ids, undoing) {
+  const [path, body, set, done] = DOES[what], key = Object.keys(set)[0], doing = ids.filter(id => P.get(id)?.[key] !== set[key]); let n = 0, why = ''
+  try { for (; n < doing.length; n += 100) { const part = doing.slice(n, n + 100); await call(path, { ids: part, ...body }); for (const id of part) Object.assign(P.get(id) ?? {}, set) } } catch (e) { why = e.message }
+  n = Math.min(n, doing.length); chosen.clear()
+  if (what === 'hide' && doing.includes(S.id) && !why) { history.replaceState(null, '', url({ id: '' })); parse() }
+  render()
+  const t = why ? `${n ? `${num(n)} of ${num(doing.length)}` : 'None'} ${done}. The rest failed: ${why}.` : `${many(doing.length, 'projector')} ${done}${undoing ? ', as before' : ''}.`
+  message(t, why ? ['Try again', () => act(what, doing.slice(n))] : undoing || !doing.length ? null : ['Undo', () => act(UNDO[what], doing, true)])
+}
+/** Over a panel that fills the screen the message has to be inside it, or nobody could reach it. */
+const place = () => { const home = $('one').matches(':modal') ? $('one') : document.body; if (MSG.parentNode !== home) home.append(MSG) }
+function message(t, doing) {
+  const close = () => { MSG.hidden = true; if (!focusOn('sel:all')) $('main').focus({ preventScroll: true }) }, x = el('button', { type: 'button', className: 'x', onclick: close }, cross()); attr(x, { 'aria-label': 'Close this message' })
+  MSG.replaceChildren(el('b', {}, t), doing ? button(doing[0], doing[1], { f: 'undo' }) : null ?? '', x); MSG.hidden = false; place(); say(t)
+  MSG.querySelector('button').focus({ preventScroll: true })
+}
+function remove(ids) {
+  const k = $('ask'), n = ids.length, back = document.activeElement?.dataset.f
+  const names = ids.slice(0, 5).map(id => called(P.get(id))).join(', ') + (n > 5 ? ` and ${num(n - 5)} more` : ''), keepB = el('button', { type: 'button', className: 'btn', onclick: () => k.close() }, n === 1 ? 'Keep it' : 'Keep them'), del = el('button', { type: 'button', className: 'btn danger' }, `Delete ${many(n, 'projector')}`), err = el('p', { className: 'err' })
+  del.onclick = async () => {
+    del.disabled = true; let at = 0
+    try { for (; at < n; at += 100) { const part = ids.slice(at, at + 100); await call('delete', { ids: part }); for (const id of part) { P.delete(id); chosen.delete(id); total-- } } } catch (e) { err.textContent = `${at ? `${num(at)} deleted, then it stopped` : 'Not deleted'}: ${e.message}.`; del.disabled = false; ids = ids.slice(at); render(); return }
+    k.close(); if (S.id && !P.has(S.id)) { history.replaceState(null, '', url({ id: '' })); parse() } render(); message(`${many(n, 'projector')} deleted.`)
+  }
+  k.replaceChildren(el('h2', { id: 'askt' }, `Delete ${n === 1 ? 'this projector' : `these ${num(n)} projectors`} for good?`), el('p', { className: 'dim' }, names), el('p', { style: 'margin-top:10px' }, 'Everything sent so far is deleted. A real one comes back with its next report, but its past is gone.'), err, el('div', {}, keepB, del))
+  k.onclose = () => { if (MSG.hidden) focusOn(back) }
+  k.showModal(); keepB.focus()
+}
+
+/* ---- One projector ---- */
+const MSG = $('msg'), small = matchMedia('(max-width: 1079px)')
+small.onchange = () => { if ($('one').open) { $('one').close(); one(); } }
+const shut = () => go(url({ id: '' }), false)
+async function openOne() {
+  const id = S.id; if (!P?.has(id)) return
+  $('one').focus({ preventScroll: true }); $('one').scrollTop = 0
+  if (!past.get(id)?.use) { past.set(id, {}); try { past.set(id, await call(`projector?id=${id}`)) } catch (e) { past.set(id, { why: e.message }) } if (S.id === id) keep(one) }
+}
+let oneMore = {}
+function one() {
+  const box = $('one'), p = S.view === 'projectors' && S.id && P?.get(S.id)
+  $('split').classList.toggle('with', !!p)
+  if (!p) { if (box.open) box.close(); box.replaceChildren(); place(); return }
+  const typing = box.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),textarea') && document.activeElement.value !== p[document.activeElement.dataset.f?.split(':')[1]]
+  if (typing) return
+  if (oneMore.id !== p.id) oneMore = { id: p.id }
+  const h = past.get(p.id), i = rowsNow.indexOf(p), to = d => rowsNow[i + d], saved = el('span', { className: 'dim s' }, p.id, ...tags(p))
+  const stepTo = (d, t, path) => { const b = el('button', { type: 'button', className: 'x', disabled: i < 0 || !to(d), onclick: () => go(url({ id: to(d).id }), true) }, sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: path }))); attr(b, { 'aria-label': t, title: t }); b.dataset.f = `step:${d}`; return b }
+  const x = el('button', { type: 'button', className: 'x', onclick: shut }, cross()); attr(x, { 'aria-label': 'Close', title: 'Close' }); x.dataset.f = 'shut'
+  const mine = el('input', { type: 'checkbox', checked: !!p.mine, onchange: () => act(mine.checked ? 'mine' : 'notmine', [p.id]) }); mine.dataset.f = 'one:mine'
+  const near = all().filter(o => o !== p && o.net === p.net).length
+  const kv = [['Installed', date(p.installed)], ['First report', cap(clock(p.first_at))], ['Last report', cap(clock(p.last_at))], ['Home', many(p.walls, 'projector')], ['Model', `${p.model}, Android ${ANDROID[p.android] ?? `API ${p.android}`}`], ['Chip', p.soc], ['Version', `${built(p.version)} (${p.version.slice(12)}), ${{ prod: 'production', beta: 'beta', off: 'updates off' }[p.channel] ?? p.channel}`],
+    ['Country', country(p.country)], ['Address', near ? [`${p.ip} `, el('a', { href: behind({ who: 'all', near: p.id }) }, `${near} more at it`)] : p.ip], ['Connected', p.devices.map(d => d.startsWith('usb:') && VENDORS[d.slice(4, 8)] ? `${deviceName(d)} (${d.slice(4)})` : deviceName(d)).join(', ') || 'Nothing']]
+  box.replaceChildren(el('div', { className: 'top' }, saved, el('span', { className: 'steps' }, stepTo(-1, 'Previous projector', 'M3 10l5-5 5 5'), stepTo(1, 'Next projector', 'M3 6l5 5 5-5'), x)), field(p, 'label', 'one', saved), field(p, 'note', 'one', saved),
+    el('label', { className: 'check' }, mine, 'This one is mine'), p.dev && !p.mine ? el('p', { className: 's dim' }, 'It counts as yours already: it runs a development build.') : '',
+    ...h?.use ? life(p, h.use) : [el('p', { className: h?.why ? 'err' : 'dim', style: 'margin-top:22px' }, h?.why ? `Could not load its days, ${h.why}. ` : 'Reading its days…', h?.why && button('Try again', () => { past.delete(p.id); keep(one); openOne() }))],
+    el('h3', {}, 'About it'), el('dl', { className: 'kv' }, ...kv.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    el('div', { className: 'acts' }, p.hidden ? [button('Show again', () => act('show', [p.id]), { f: 'one:show' }), button('Delete…', () => remove([p.id]), { f: 'one:del', className: 'link danger' })] : button('Hide', () => act('hide', [p.id]), { f: 'one:hide' })))
+  if (!box.open) { if (small.matches) box.showModal(); else box.show() }
+  place()
+}
+/** Its days as windows, and what was on its wall. */
+function life(p, use) {
+  const days = new Set(use.filter(u => u.period.length === 10).map(u => u.period)), old = use.filter(u => u.period.length === 7), sum = use.reduce((s, u) => s + u.days, 0), items = new Map()
+  for (const u of use) for (const [i, [, m]] of Object.entries(JSON.parse(u.items))) items.set(i, (items.get(i) ?? 0) + m)
+  const today = Date.parse(new Date().toISOString().slice(0, 10)), inst = Date.parse(p.installed), dow = t => (new Date(t).getUTCDay() + 6) % 7, monday = t => t - dow(t) * DAY, weeksAll = Math.round((monday(today) - monday(inst)) / DAY / 7) + 1, weeks = Math.min(oneMore.days ? 53 : 5, weeksAll)
+  const from = monday(today) - (weeks - 1) * 7 * DAY, cells = []; let n30 = 0
+  for (let t = today - 29 * DAY; t <= today; t += DAY) if (days.has(new Date(t).toISOString().slice(0, 10))) n30++
+  for (let t = from; t <= today; t += DAY) { const d = new Date(t).toISOString().slice(0, 10); cells.push(el('i', { className: t < inst ? 'none' : days.has(d) ? '' : 'no', title: t < inst ? '' : `${fmt(t, { weekday: 'short', ...SHORT })}: ${days.has(d) ? 'used' : 'not used'}` })) }
+  const last = use.filter(u => u.period.length === 10).at(-1)?.period
+  const cal = attr(el('div', { className: 'cal' }, ...['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => el('span', {}, d)), ...cells), { role: 'img', 'aria-label': `Used on ${n30} of the last 30 days${last ? `, last on ${date(last)}` : ''}` })
+  const l = [...items].sort((a, b) => b[1] - a[1]), all = l.reduce((s, i) => s + i[1], 0), cut = oneMore.items ? l : l.slice(0, 8), young = Math.min(30, Math.round((today - inst) / DAY) + 1)
+  return [el('h3', {}, sum ? `Used on ${n30} of the last ${many(Math.max(1, young), 'day')}` : 'Never used so far'), cal, el('p', { className: 's dim', style: 'margin-top:8px' }, sum ? `${many(sum, 'day')} of use since it was installed${last ? `, the last on ${date(last)}` : ''}.` : ''),
+    weeksAll > 5 && button(oneMore.days ? 'Show 5 weeks' : `Show ${weeksAll > 53 ? 'a year' : `all ${weeksAll} weeks`}`, () => { oneMore.days = !oneMore.days; keep(one) }, { f: 'one:days' }), old.length > 0 && oneMore.days && el('p', { className: 's dim' }, `Folded months: ${old.map(u => `${fmt(Date.parse(u.period + '-01'), { month: 'short', year: 'numeric' })}, ${many(u.days, 'day')}`).join('; ')}.`),
+    ...l.length ? [el('h3', {}, `On its wall since then, ${hours(all)}`), el('ul', { className: 'share' }, ...cut.map(([i, m]) => { const e = el('li', {}, el('span', {}, itemName(i)), el('span', {}, hours(m))); e.style.setProperty('--p', 100 * m / Math.max(1, all) + '%'); return e })), l.length > 8 && button(oneMore.items ? 'Show fewer' : `Show all ${l.length}`, () => { oneMore.items = !oneMore.items; keep(one) }, { f: 'one:items' })] : []].filter(Boolean)
+}
+$('one').addEventListener('cancel', e => { e.preventDefault(); shut() })
+$('one').addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); shut() } })
+
+/* ---- Controls that are always there ---- */
+$('who').onchange = e => go(url({ who: e.target.value, id: '' }), true)
+for (const k of ['show', 'has', 'version']) $(k).onchange = e => go(url({ [k]: e.target.value, id: '' }), true)
+$('sort').onchange = e => go(url({ sort: e.target.value, up: '' }), true)
+$('q').oninput = e => go(url({ q: e.target.value.slice(0, 80) }), true)
+document.addEventListener('keydown', e => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input,textarea,select') && !document.querySelector('dialog:modal')) { e.preventDefault(); if (S.view !== 'projectors') go(url({ view: 'projectors' })); $('q').focus() } })
+
+/* ---- Day and night: follows the system until pressed ---- */
+const stored = (() => { try { return localStorage.theme } catch { return null } })(), sys = matchMedia('(prefers-color-scheme: dark)')
+if (stored === 'light' || stored === 'dark') document.documentElement.dataset.theme = stored
+const dark = () => (document.documentElement.dataset.theme ?? (sys.matches ? 'dark' : 'light')) === 'dark'
+const name = () => { $('theme').textContent = dark() ? 'Day' : 'Night'; attr($('theme'), { 'aria-label': dark() ? 'Day: switch to the light theme' : 'Night: switch to the dark theme' }) }
+name(); sys.onchange = name
+$('theme').onclick = () => { const t = document.documentElement.dataset.theme = dark() ? 'light' : 'dark'; try { localStorage.theme = t } catch {} name() }
+
+parse(); render()
+Promise.all([loadList(), loadUse(), loadFirst()]).then(() => { if (S.id && P?.has(S.id)) openOne() })
+</script>
+</html>

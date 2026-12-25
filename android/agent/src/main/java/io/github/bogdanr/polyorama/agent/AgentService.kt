@@ -188,6 +188,8 @@ class AgentService : Service() {
     /** Archaeology packs on this unit (plan archeology v1). */
     lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.AgentArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
+    lateinit var stats: io.github.bogdanr.polyorama.agent.stats.Stats
+    val statsIfStarted get() = if (::stats.isInitialized) stats else null
     val updaterIfStarted get() = if (::updater.isInitialized) updater else null
     /** The same apps on every wall (app sync plan v1). */
     lateinit var appSync: io.github.bogdanr.polyorama.agent.apps.AppSyncer
@@ -487,6 +489,7 @@ class AgentService : Service() {
         arch = io.github.bogdanr.polyorama.agent.archeology.AgentArchStore(this).also { it.start() }
         io.github.bogdanr.polyorama.agent.audio.VoiceFile.packLater(listOf(java.io.File(filesDir, "learn/voice"), java.io.File(filesDir, "timemachine-voice")))
         updater = io.github.bogdanr.polyorama.agent.update.Updater(this).also { it.start() }
+        stats = io.github.bogdanr.polyorama.agent.stats.Stats(this).also { it.start() }
         appSync = io.github.bogdanr.polyorama.agent.apps.AppSyncer(this).also { it.start() }
         flora = io.github.bogdanr.polyorama.agent.scene.flora.FloraStore(this).also { it.start() }
         snowglobe = io.github.bogdanr.polyorama.agent.scene.snowglobe.SnowGlobeStore(this).also { it.start() }
@@ -780,6 +783,7 @@ class AgentService : Service() {
         presets.stop()
         cluster.stop()
         telemetry.stop()
+        statsIfStarted?.stop()
         unregisterReceiver(screenReceiver)
         server?.close()
         super.onDestroy()

@@ -28,6 +28,26 @@ function RoomRow({ room, run, busy }) {
     ${room.projectors === 0 && html`<button type="button" class="btn small danger" disabled=${busy} onClick=${() => { if (confirm(t('web_room_delete') + ': ' + room.name)) run(async () => checked(await post('/api/rooms?' + q({ op: 'delete', id: room.id })))) }}>${t('web_room_delete')}</button>`}</form>`
 }
 
+/** Usage statistics, under their switch: the report as it goes out, and deleting what was sent (for the whole home). */
+function StatsCard({ on: enabled, unit, toast, reload }) {
+  const [s, setS] = useState(null)
+  const load = () => api(on(unit, '/api/stats')).then(setS).catch(() => setS({}))
+  useEffect(() => { load() }, [unit, enabled])
+  const del = async () => {
+    if (!confirm(t('web_stats_delete_confirm'))) return
+    try { checked(await post('/api/stats/forget')); toast(t('web_done')); reload(); load() } catch (e) { toast(e.message, true) }
+  }
+  if (!s) return null
+  const report = s.report && JSON.stringify(s.report, null, 1).replace(/\[\s+(\d+),\s+(\d+)\s+\]/g, '[$1, $2]')
+  return html`<div class="card statscard">
+    <details><summary>${t('web_stats_what')}</summary>
+      <p class="muted">${t(s.on === false ? 'web_stats_off' : report ? 'web_stats_what_hint' : 'web_stats_none')}</p>
+      ${report && html`<pre class="devcode" tabindex="0">${report}</pre>`}
+    </details>
+    ${s.deleting && html`<p class="muted" role="status">${t('web_stats_deleting')}</p>`}
+    <button type="button" class="btn small danger" onClick=${del}>${t('web_stats_delete')}</button></div>`
+}
+
 /** Temperature alarm: normal → warn → crit bands over the range, the current temperature, steppers. */
 export function AlarmBar({ warn, crit, now, lo, hi, onChange, labels = [t('web_warn'), t('web_crit')] }) {
   const pct = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100))
@@ -528,6 +548,7 @@ export function Settings({ info, cluster, unit, pick, toast, tele, logout, reloa
         continue
       }
       out.push(offWrap(card(d, d.scope === 'cluster' ? setShared : setUnit)))
+      if (d.key === 'usage_stats') out.push(html`<${StatsCard} on=${d.value} unit=${unit} toast=${toast} reload=${load} />`)
     }
     // Auto keystone is the Keystone card's own switch; the card follows its rows.
     if (s.id === 'position' && sel?.keystone) {

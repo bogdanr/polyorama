@@ -527,6 +527,9 @@ object SettingsRegistry {
         // install by themselves (beta 24 h, prod 7 days after publishing, when idle); others ask.
         SettingDef("updates", C, E, "updates", "prod", listOf("prod", "beta", "off"), note = "note_updates",
             category = S, section = Section.MAINTENANCE, order = 20),
+        // What the projectors tell android/tools/stats (scenes and apps used, connected hardware). On unless turned off here.
+        SettingDef("usage_stats", C, SettingDef.Type.BOOL, "updates", "true", note = "note_usage_stats",
+            category = S, section = Section.MAINTENANCE, order = 25),
         // SMC-PAD plan PD8: lessons are offered once and tips come now and then (this wall), never while
         // the room is an Exhibit (the whole room). A lesson asked for (Help > Lessons, the web, the phone) still runs.
         SettingDef("tips", U, SettingDef.Type.BOOL, "help", "true", note = "note_tips",
@@ -610,7 +613,7 @@ object SettingsRegistry {
         "frigate_url" to "Cameras (Frigate)", "frigate_camera" to "Frigate camera name", "fono_url" to "Voice (fono)",
         "entity_avatar" to "Avatar",
         // System
-        "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates",
+        "cluster_auto_join" to "Join automatically", "updates" to "Automatic updates", "usage_stats" to "Usage statistics",
         "tips" to "Tips", "exhibit" to "Exhibit",
     )
 

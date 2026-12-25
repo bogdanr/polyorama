@@ -3162,6 +3162,16 @@
     <string name="web_upd_install">Instalează acum</string>
     <string name="web_upd_none">La zi</string>
     <string name="web_upd_wall_confirm">Confirmați instalarea pe perete, cu telecomanda.</string>
+    <!-- Usage statistics -->
+    <string name="cs_usage_stats">Statistici de utilizare</string>
+    <string name="note_usage_stats">Le spune creatorilor Polyorama ce scene și aplicații sunt folosite, cât timp și ce este conectat (Kinect, boxe, controlere). Niciodată nume, conținut 18+, rezultate la lecții sau date de la bandă.</string>
+    <string name="web_stats_what">Ce se trimite</string>
+    <string name="web_stats_what_hint">Următorul raport al acestui proiector, exact cum pleacă. Odată cu el se păstrează și adresa de internet de la care vine.</string>
+    <string name="web_stats_none">Încă nimic.</string>
+    <string name="web_stats_delete">Ștergeți datele mele</string>
+    <string name="web_stats_delete_confirm">Opriți statisticile pe toate proiectoarele de aici și ștergeți tot ce au trimis?</string>
+    <string name="web_stats_deleting">Se șterge ce s-a trimis; este nevoie de internet.</string>
+    <string name="web_stats_off">Statisticile sunt oprite. Nu se trimite nimic.</string>
     <!-- The entity (plan entity-v1): the scripted demo of the stage -->
     <string name="entity_demo_heard">Dă lumina mai încet în sufragerie și spune-mi cum e vremea mâine</string>
     <string name="entity_demo_tool">Lumini sufragerie · 30 %</string>

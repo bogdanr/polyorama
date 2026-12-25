@@ -50,6 +50,9 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
 
     /** Our screens that are resumed now (written on the main thread). */
     @Volatile private var ours = 0
+    /** The class of our own screen in front, when one is ("" before the first). */
+    @Volatile var screen = ""
+        private set
     /** Counts every change of what is in front: a look that was overtaken says nothing. */
     @Volatile private var turn = 0
     private var prev: UiState? = null
@@ -73,6 +76,7 @@ class AppFronts(private val svc: AgentService) : Application.ActivityLifecycleCa
     override fun onActivityResumed(a: Activity) {
         ours++
         turn++
+        screen = a.javaClass.simpleName
         // After this screen's own onResume: HomeActivity says it is in front only there.
         main.post { pool.execute { named("", "") } }
     }

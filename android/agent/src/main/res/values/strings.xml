@@ -3176,6 +3176,16 @@
     <string name="web_upd_install">Install now</string>
     <string name="web_upd_none">Up to date</string>
     <string name="web_upd_wall_confirm">Confirm the installation on the wall with the remote.</string>
+    <!-- Usage statistics -->
+    <string name="cs_usage_stats">Usage statistics</string>
+    <string name="note_usage_stats">Tells the makers of Polyorama which scenes and apps are used, for how long, and what is connected (Kinect, speakers, controllers). Never names, 18+ content, lesson results or headband readings.</string>
+    <string name="web_stats_what">What is sent</string>
+    <string name="web_stats_what_hint">This projector\'s next report, exactly as it goes out. The internet address it comes from is stored with it.</string>
+    <string name="web_stats_none">Nothing yet.</string>
+    <string name="web_stats_delete">Delete my data</string>
+    <string name="web_stats_delete_confirm">Turn statistics off on every projector here and delete everything they sent?</string>
+    <string name="web_stats_deleting">Deleting what was sent; this needs the internet.</string>
+    <string name="web_stats_off">Statistics are off. Nothing is sent.</string>
     <!-- The entity (plan entity-v1): the scripted demo of the stage -->
     <string name="entity_demo_heard">Dim the living room lights and tell me tomorrow\'s weather</string>
     <string name="entity_demo_tool">Living room lights · 30 %</string>

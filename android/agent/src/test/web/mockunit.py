@@ -158,8 +158,12 @@ FIX['/api/settings'] = {'settings': [{'key': 'name', 'label': 'Name', 'scope': '
         {'id': 'drops', 'label': 'When a wall drops', 'rows': [{'id': 'net_diag', 'kind': 'setting', 'scope': 'inherit'}]},
         {'id': 'diagnostics', 'label': 'Diagnostics', 'rows': [{'id': 'net_test', 'kind': 'tool', 'action': 'screen:nettest', 'title': 'Network test'}]}]},
       {'id': 'system', 'label': 'System', 'sections': [
-        {'id': 'time', 'label': 'Time', 'rows': [{'id': 'tz', 'kind': 'setting', 'scope': 'cluster'}]}]}], 'tools': []}
+        {'id': 'time', 'label': 'Time', 'rows': [{'id': 'tz', 'kind': 'setting', 'scope': 'cluster'}]},
+        {'id': 'maintenance', 'label': 'Maintenance', 'rows': [{'id': 'usage_stats', 'kind': 'setting', 'scope': 'cluster'}]}]}], 'tools': []}
+FIX['/api/stats'] = {'on': True, 'id': '20261224-kry5', 'sent_day': '2026-12-25', 'deleting': False, 'error': None, 'showing': 'travellers',
+    'report': json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../../tools/stats/test/report.json')))}
 FIX['/api/settings']['settings'] += [
+    {'key': 'usage_stats', 'label': 'Usage statistics', 'scope': 'cluster', 'type': 'bool', 'value': 'true', 'note': 'note_usage_stats'},
     {'key': 'net_diag', 'label': 'Show drop hint', 'scope': 'inherit', 'type': 'enum', 'options': ['off', 'corner', 'full'], 'value': 'off', 'cluster_value': 'off', 'source': 'cluster'},
     {'key': 'tz', 'label': 'Time zone', 'scope': 'cluster', 'type': 'tz', 'value': 'Europe/Bucharest'},
     {'key': 'immich_url', 'label': 'Photos (Immich)', 'scope': 'cluster', 'type': 'urls', 'value': 'http://192.168.0.10:2283', 'max': 400}]
