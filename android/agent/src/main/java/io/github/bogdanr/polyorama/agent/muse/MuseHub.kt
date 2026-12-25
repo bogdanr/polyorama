@@ -44,7 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  *   POST /api/muse/baseline        starts a new 30 s calm/focus baseline
  *   POST /api/muse/open            shows Muse Live on this wall
  *   POST /api/muse/demo on=1|0     a pretend band (MuseDemo) instead of the real one
- *   POST /api/muse/lab/start [part=mind|eyes|face|breath|hold] [profile=]  opens the Muse lab here
+ *   POST /api/muse/lab/start [part=mind|eyes|face|breath|hold] [profile=]  opens that exercise on the Muse screen here
  *   GET  /api/muse/lab/files       the lab's recordings on this wall (name, part, person, bytes, done)
  *   GET  /api/muse/lab/file?name=  one of them (dev builds only; ApiServer serves the bytes)
  *   GET  /api/muse/stream          NDJSON at ~30 Hz (ApiServer; web mirror)
@@ -510,11 +510,11 @@ class MuseHub(private val svc: AgentService) : Bt.GattUser {
         // starting again closes the lab's screen, and the recording with it
         m == "POST" && p == "/api/muse/lab/start" && recording -> Reply(409, Json.of("error" to svc.getString(io.github.bogdanr.polyorama.agent.R.string.lab_busy)))
         m == "POST" && p == "/api/muse/lab/start" -> {
-            svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity::class.java)
+            svc.startActivity(android.content.Intent(svc, io.github.bogdanr.polyorama.agent.launcher.MuseActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 .also { i ->
-                    q["part"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity.EXTRA_PART, it) }
-                    q["profile"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseLabActivity.EXTRA_PROFILE, it) }
+                    q["part"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseActivity.EXTRA_PART, it) }
+                    q["profile"]?.let { i.putExtra(io.github.bogdanr.polyorama.agent.launcher.MuseActivity.EXTRA_PROFILE, it) }
                 })
             Reply(200, Json.of("ok" to true))
         }

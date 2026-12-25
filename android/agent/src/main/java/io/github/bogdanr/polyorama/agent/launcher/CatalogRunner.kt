@@ -94,9 +94,9 @@ class CatalogRunner(private val svc: AgentService) {
         }
         Catalog.MUSE_LAB -> {
             MusicActivity.current?.let { if (!it.isFinishing) it.finish() }
-            launch(Intent(svc, MuseLabActivity::class.java).also { i ->
-                settings["profile"]?.let { i.putExtra(MuseLabActivity.EXTRA_PROFILE, it) }
-                settings["part"]?.let { i.putExtra(MuseLabActivity.EXTRA_PART, it) }
+            launch(Intent(svc, MuseActivity::class.java).also { i ->
+                settings["profile"]?.let { i.putExtra(MuseActivity.EXTRA_PROFILE, it) }
+                settings["part"]?.let { i.putExtra(MuseActivity.EXTRA_PART, it) }
             })
             AgentLog.add("catalog: muse lab by $who")
             Result(true, started = id)

@@ -259,18 +259,13 @@
         <!-- Muse Live (Muse plan v1, MU2): everything the Muse S headband sends. -->
         <activity
             android:name=".launcher.MuseActivity"
+            android:launchMode="singleTop"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Unwind (Muse plan v2, MU3): a relaxation session with the headband. -->
         <activity
             android:name=".launcher.RelaxActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-
-        <!-- Muse lab (plan muse-lab v1): recordings with markers to learn the band's signals. -->
-        <activity
-            android:name=".launcher.MuseLabActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 

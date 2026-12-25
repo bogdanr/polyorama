@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -23,6 +24,7 @@ import io.github.bogdanr.polyorama.agent.muse.MuseHub
 import io.github.bogdanr.polyorama.core.muse.Band
 import io.github.bogdanr.polyorama.core.muse.EegChannel
 import io.github.bogdanr.polyorama.core.muse.Fit
+import io.github.bogdanr.polyorama.core.muse.LabPart
 import io.github.bogdanr.polyorama.core.muse.Muse
 import io.github.bogdanr.polyorama.core.muse.MuseHead
 import io.github.bogdanr.polyorama.core.muse.MusePose
@@ -45,11 +47,12 @@ private fun paint(size: Float, color: Int, face: String, align: Paint.Align = Pa
 /**
  * Muse Live (Muse plan v1, MU2): everything the Muse S headband sends, on the wall.
  *
- * It opens on the fit view (a head from above, one ring per electrode filling as its contact
- * settles, one hint naming the worst one) and eases into the pages once all four are good:
- * Overview, Waves, Bands, Heart, Motion, Mind. Two more need no good contact: Electric ([MuseFieldPage],
- * the mains field that spoils it) and Lab, where OK opens the Muse lab ([MuseLabActivity]). ◀ ▶ change page, OK starts
- * or stops a raw recording, Back leaves. The band streams only while this screen is in front ([MuseHub.listen]).
+ * It opens on the fit view (the head from above, one ring per electrode filling as its contact settles, one hint naming
+ * the worst one) and eases into the pages once all four are good: Overview (you in the middle, each sensor's wave
+ * flowing out of its side), Waves (with the mains hum the filter takes out), Bands, Heart, Face, Mind; Electric
+ * ([MuseFieldPage]) needs no good contact. ◀ ▶ change page. Each page offers what can be done there on its bottom row:
+ * ▼ or OK steps onto it, OK starts, Back steps off. The exercises (Breath, Breath hold, Eyes, Face, Mind reader) run on this same
+ * screen ([MuseLabStage]) and come back to their page. The band streams only while this screen is in front ([MuseHub.listen]).
  *
  * Colour: the waves are neutral (an oscilloscope on a black wall); colour carries meaning only:
  * the bands go violet (slow) → amber (fast), the heart is magenta. Each frame is guarded: a bad
@@ -59,11 +62,9 @@ class MuseActivity : Activity() {
     private lateinit var view: MuseView
     private val events = ConcurrentLinkedQueue<Pair<Long, String>>()
     private val listener = MuseHub.Listener { e ->
-        if (e !is Muse.Event.Control) events.add(SystemClock.elapsedRealtime() to e.name)
+        if (e !is Muse.Event.Control) { events.add(SystemClock.elapsedRealtime() to e.name); view.heard(e.name) }
     }
     private var hub: MuseHub? = null
-    /** The lab opened from here: Back in it returns to this screen. */
-    private var toLab = false
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
 
@@ -73,15 +74,20 @@ class MuseActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view = MuseView(this)
         setContentView(view)
+        asked(intent)
     }
+
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); asked(intent) }
+
+    /** The phone or the menu says who wears the band and which exercise to open. */
+    private fun asked(i: android.content.Intent) = view.asked(i.getStringExtra(EXTRA_PROFILE), LabPart.of(i.getStringExtra(EXTRA_PART)))
 
     override fun onResume() {
         super.onResume()
-        toLab = false
         KeyBus.attach(this)
         AgentService.instance?.cluster?.keysHere() // or the menu below opens this again at each OK another wall hears
         attach()
-        view.postInvalidateOnAnimation()
+        view.start()
     }
 
     /** The hub from the agent service (after a crash restart this screen can come up first). */
@@ -94,6 +100,7 @@ class MuseActivity : Activity() {
     }
 
     override fun onPause() {
+        view.stop()
         hub?.unlisten(listener)
         hub = null
         KeyBus.detach(this)
@@ -102,41 +109,103 @@ class MuseActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isFinishing && !toLab) finish()
-    }
-
-    private fun openLab() {
-        if (toLab) return
-        toLab = true
-        startActivity(android.content.Intent(this, MuseLabActivity::class.java))
+        if (!isFinishing) finish()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> view.page(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> view.page(1)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (view.onLab) openLab() else view.toggleRecording()
-            else -> return super.onKeyDown(keyCode, event)
-        }
-        return true
+        return view.key(keyCode) || super.onKeyDown(keyCode, event)
     }
 
     private enum class Page(val title: Int) {
         OVERVIEW(R.string.muse_page_overview), WAVES(R.string.muse_page_waves), BANDS(R.string.muse_page_bands),
-        HEART(R.string.muse_page_heart), MOTION(R.string.muse_page_motion), MIND(R.string.muse_page_mind),
-        ELECTRIC(R.string.muse_page_electric), LAB(R.string.muse_page_lab);
+        HEART(R.string.muse_page_heart), FACE(R.string.muse_page_face), MIND(R.string.muse_page_mind),
+        ELECTRIC(R.string.muse_page_electric);
 
-        /** Shown whatever the electrodes' contact. */
-        val free get() = this == ELECTRIC || this == LAB
+        /** What can be done on this page: its exercises; [RECORD] = the raw signal. */
+        val does: List<LabPart?> get() = when (this) {
+            WAVES -> listOf(RECORD)
+            HEART -> listOf(LabPart.BREATH, LabPart.HOLD)
+            FACE -> listOf(LabPart.EYES, LabPart.FACE)
+            MIND -> listOf(LabPart.MIND)
+            else -> emptyList()
+        }
     }
 
-    private inner class MuseView(ctx: Context) : View(ctx) {
-        private val snap = MuseSnap()
+    private inner class MuseView(ctx: Context) : View(ctx), MuseLabStage.Host, Choreographer.FrameCallback {
+        override val snap = MuseSnap()
+        override val hub get() = this@MuseActivity.hub
+        override val contactMs get() = goodMs
+        /** elapsedRealtime (ms) of the vsync the frame being drawn belongs to: the exercises' clock. */
+        override var frameMs = 0.0; private set
+        /** The frame came after a skipped vsync. */
+        override var frameLate = false; private set
+        override var periodMs = 1000.0 / 60; private set
+        private var lastFrameNs = 0L
+        private var going = false
+        private val lab = MuseLabStage(ctx, this)
+        /** The action the remote stands on, -1 = on the pages. */
+        private var action = -1
+        private var actionAt = 0L
         private var page = Page.OVERVIEW
         private var pageAt = 0L
         private val field = MuseFieldPage(ctx)
         private var relief = -1
-        val onLab get() = page == Page.LAB
+
+        fun start() {
+            periodMs = 1000.0 / (display?.refreshRate?.takeIf { it > 1f } ?: 60f)
+            going = true; lastFrameNs = 0L
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+
+        fun stop() { going = false; Choreographer.getInstance().removeFrameCallback(this); lab.leaving() }
+
+        override fun doFrame(ns: Long) {
+            if (!going) return
+            frameMs = (ns + SystemClock.elapsedRealtimeNanos() - System.nanoTime()) / 1e6
+            frameLate = lastFrameNs != 0L && (ns - lastFrameNs) / 1e6 > periodMs * 1.5
+            lastFrameNs = ns
+            invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+
+        fun heard(name: String) = lab.heard(name)
+
+        fun asked(profile: String?, part: LabPart?) {
+            if (lab.running) return
+            profile?.let { lab.wearer(it) }
+            if (part != null) { go(Page.entries.first { part in it.does }); action = page.does.indexOf(part); lab.open(part) }
+        }
+
+        override fun labClosed(part: LabPart) { pageAt = SystemClock.elapsedRealtime() }
+
+        override fun drawModel(c: Canvas, blink: Float, brows: Float, clench: Float, gaze: Float) {
+            art.head.let { it.watching = false; it.blink = blink; it.clench = clench; it.brows = brows; it.gaze = gaze }
+            art.draw(c, 340f, 308f, 158f) { Design.TEXT }
+        }
+
+        override fun drawContact(c: Canvas, title: String, hint: String, needed: IntArray) = contact(c, title, hint, needed)
+
+        fun key(k: Int): Boolean {
+            if (lab.isOpen) return lab.key(k)
+            val does = page.does
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (action > 0) step(action - 1) else if (action < 0) go(page.next(-1))
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (action < 0) go(page.next(1)) else if (action < does.size - 1) step(action + 1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (action < 0 && does.isNotEmpty()) step(0)
+                KeyEvent.KEYCODE_DPAD_UP -> step(-1)
+                KeyEvent.KEYCODE_BACK -> if (action >= 0) step(-1) else return false
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> when {
+                    does.isEmpty() -> {}
+                    action < 0 -> step(0)
+                    does[action] == RECORD -> toggleRecording()
+                    else -> lab.open(does[action]!!)
+                }
+                else -> return false
+            }
+            return true
+        }
+
+        private fun step(to: Int) { if (to != action) { action = to; actionAt = SystemClock.elapsedRealtime() } }
 
         // Fit: ms of good contact per electrode (full at FIT_MS), when the fit view started, live view fade.
         private val goodMs = FloatArray(4)
@@ -161,6 +230,7 @@ class MuseActivity : Activity() {
         private val pBody = paint(Design.BODY, Design.DIM, "sans-serif-light")
         private val pBodyR = paint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.RIGHT)
         private val pBodyC = paint(Design.BODY, Design.DIM, "sans-serif-light", Paint.Align.CENTER)
+        private val pAct = paint(Design.BODY, Design.TEXT, "sans-serif-light")
         private val pHint = paint(Design.BODY, Design.TEXT, "sans-serif-light", Paint.Align.CENTER)
         private val pBig = paint(Design.CLOCK, Design.TEXT, "sans-serif-thin")
         private val pHuge = paint(Design.CLOCK_IDLE, Design.TEXT, "sans-serif-thin")
@@ -207,8 +277,10 @@ class MuseActivity : Activity() {
 
         init { setBackgroundColor(Color.BLACK) }
 
-        fun page(d: Int) {
-            page = Page.entries[Math.floorMod(page.ordinal + d, Page.entries.size)]
+        private fun Page.next(d: Int) = Page.entries[Math.floorMod(ordinal + d, Page.entries.size)]
+
+        private fun go(to: Page) {
+            page = to; action = -1
             pageAt = SystemClock.elapsedRealtime()
             if (page == Page.ELECTRIC) field.opened(pageAt)
             invalidate()
@@ -235,7 +307,6 @@ class MuseActivity : Activity() {
                 CrashLog.caught("muse screen", e)
                 if (++failures >= 5) { (context as? Activity)?.finish(); return }
             }
-            postInvalidateOnAnimation()
         }
 
         private fun frame(c: Canvas) {
@@ -245,8 +316,12 @@ class MuseActivity : Activity() {
             c.drawColor(Color.BLACK)
             c.scale(width / Design.W, height / Design.H)
             val h = attach()
+            if (h != null) h.snapshot(snap)
+            // Fit progress: fills while ok or good, drains twice as fast otherwise.
+            for (i in 0 until 4) goodMs[i] = if (snap.eegLive && snap.fit[i] >= Fit.OK) min(FIT_MS, goodMs[i] + dt) else max(0f, goodMs[i] - 2 * dt)
+            while (events.size > 40) events.poll()
+            if (lab.isOpen) { if (h != null && !lab.running) header(c, h, now); lab.frame(c); return }
             if (h != null) header(c, h, now)
-            if (page == Page.LAB) { faded(c, now) { labPage(c) }; return }
             if (h == null) { message(c, R.string.muse_connecting, now); return }
             when (h.state) {
                 MuseHub.State.NO_HEADBAND -> { message(c, R.string.muse_no_headband, now, spin = false); return }
@@ -254,14 +329,11 @@ class MuseActivity : Activity() {
                 MuseHub.State.UNSUPPORTED -> { message(c, R.string.muse_unsupported, now, spin = false); return }
                 else -> {}
             }
-            h.snapshot(snap)
             if (!snap.eegLive) { message(c, R.string.muse_waiting, now); return }
             if (snap.upsideDown) { message(c, R.string.muse_upside_down, now, spin = false); return }
             // the laptop was put away: say how much that helped (whatever page is open)
             if (relief < 0) relief = snap.relief
             if (snap.relief != relief) { relief = snap.relief; flash(context.getString(R.string.muse_field_relief, snap.reliefFrom.roundToInt(), snap.reliefTo.roundToInt()), 6000) }
-            // Fit progress: fills while ok or good, drains twice as fast otherwise.
-            for (i in 0 until 4) goodMs[i] = if (snap.fit[i] >= Fit.OK) min(FIT_MS, goodMs[i] + dt) else max(0f, goodMs[i] - 2 * dt)
             val allFull = goodMs.all { it >= FIT_MS }
             if (fitting && allFull) { fitting = false; liveAt = now }
             // Back to the fit view when the band came off (two or more electrodes off for 10 s; a head
@@ -282,12 +354,12 @@ class MuseActivity : Activity() {
                 Page.WAVES -> wavesPage(c, now)
                 Page.BANDS -> bandsPage(c)
                 Page.HEART -> heartPage(c)
-                Page.MOTION -> motionPage(c, now)
+                Page.FACE -> facePage(c, now)
                 Page.MIND -> mindPage(c)
                 else -> {}
-            } }
+            }
+            actions(c, h, now) }
             c.restore()
-            while (events.size > 40) events.poll()
         }
 
         private inline fun faded(c: Canvas, now: Long, draw: () -> Unit) {
@@ -314,12 +386,23 @@ class MuseActivity : Activity() {
 
         // ---- Fit ------------------------------------------------------------------------------
 
-        /** Electrode positions on the head seen from above, nose up (unit circle; TP9, AF7, AF8, TP10). */
-
         private fun fitView(c: Canvas, now: Long) {
-            val cx = Design.W / 2; val cy = 422f
             val done = goodMs.count { it >= FIT_MS }
-            c.drawText(context.getString(if (done == 4) R.string.muse_fit_good else R.string.muse_fit_title), cx, 158f, pFitTitle)
+            // One hint: the worst electrode; the water tip only after 30 s of trying.
+            val w = (0 until 4).filter { goodMs[it] < FIT_MS }.minByOrNull { snap.fit[it].ordinal * 10_000 + goodMs[it] }
+            val hint = when {
+                snap.humming -> R.string.muse_humming
+                w == null -> R.string.muse_fit_hold
+                now - fitSince > 30_000 && (now / 6000) % 2 == 1L -> R.string.muse_fit_wet
+                else -> FIT_HINTS[w]
+            }
+            contact(c, context.getString(if (done == 4) R.string.muse_fit_good else R.string.muse_fit_title), context.getString(hint) + if (snap.humming) " (${humUv()} µV)" else "", ALL)
+        }
+
+        /** The head from above with a ring filling at each electrode; those not [needed] stay faint. */
+        private fun contact(c: Canvas, title: String, hint: String, needed: IntArray) {
+            val cx = Design.W / 2; val cy = 422f
+            c.drawText(title, cx, 158f, pFitTitle)
             // the head from above, wearing the band
             aboveArt.draw(c, cx, cy, FIT_PX, fromAbove = true)
             for (i in 0 until 4) {
@@ -328,6 +411,7 @@ class MuseActivity : Activity() {
                 val prog = goodMs[i] / FIT_MS
                 line.strokeWidth = Design.STROKE
                 fill.color = Color.BLACK; c.drawCircle(x, y, 38f, fill)
+                if (i !in needed) { fill.color = Design.FAINT; c.drawCircle(x, y, 8f, fill); continue }
                 line.color = Design.FAINT
                 c.drawCircle(x, y, 34f, line)
                 line.color = if (prog >= 1f) Design.accent(3) else Design.TEXT
@@ -344,15 +428,7 @@ class MuseActivity : Activity() {
                 if (i == 1 || i == 2) c.drawText(MuseProtocol.EEG_NAMES[i], x, y - 54f, pBodyC)
                 else c.drawText(MuseProtocol.EEG_NAMES[i], x + (if (i == 0) -60f else 60f), y + 10f, if (i == 0) pBodyR else pBody)
             }
-            // One hint: the worst electrode; the water tip only after 30 s of trying.
-            val w = (0 until 4).filter { goodMs[it] < FIT_MS }.minByOrNull { snap.fit[it].ordinal * 10_000 + goodMs[it] }
-            val hint = when {
-                snap.humming -> R.string.muse_humming
-                w == null -> R.string.muse_fit_hold
-                now - fitSince > 30_000 && (now / 6000) % 2 == 1L -> R.string.muse_fit_wet
-                else -> FIT_HINTS[w]
-            }
-            c.drawText(context.getString(hint) + if (snap.humming) " (${humUv()} µV)" else "", cx, 672f, pHint)
+            c.drawText(hint, cx, 672f, pHint)
         }
 
         /** The loudest hum of an electrode it spoils, µV. */
@@ -364,13 +440,33 @@ class MuseActivity : Activity() {
             else if (hint != null) c.drawText(context.getString(hint), Design.W / 2, y, pBodyC)
         }
 
-        private fun labPage(c: Canvas) {
-            line.color = Design.TEXT; line.strokeWidth = Design.STROKE
-            r.set(Design.W / 2 - 60, 200f, Design.W / 2 + 60, 320f)
-            Icon.HEADBAND.draw(c, r, line)
-            c.drawText(context.getString(R.string.item_muse_lab), Design.W / 2, 420f, pFitTitle)
-            c.drawText(context.getString(R.string.item_muse_lab_hint), Design.W / 2, 480f, pHint)
-            c.drawText(context.getString(R.string.muse_lab_open), Design.W / 2, 640f, pHint)
+        /**
+         * What can be done on this page: a row of outlined words, the one the remote stands on filled white. An exercise
+         * tells how long it takes; a tick says it was recorded for this person.
+         */
+        private fun actions(c: Canvas, h: MuseHub, now: Long) {
+            val does = page.does; if (does.isEmpty()) return
+            val words = does.map { if (it == RECORD) context.getString(if (h.recording) R.string.muse_stop else R.string.muse_record) else lab.partName(it!!) }
+            val more = does.map { if (it == RECORD) "" else context.getString(R.string.muse_minutes, it!!.minutes.let { m -> if (m % 1.0 == 0.0) m.toInt().toString() else m.toString() }) }
+            val ticks = does.map { it != RECORD && lab.times(it!!) > 0 }
+            val wide = words.indices.map { pAct.measureText(words[it]) + (if (more[it].isEmpty()) 0f else 16f + pAct.measureText(more[it])) + (if (ticks[it]) 40f else 0f) + 56f }
+            var x = Design.W / 2 - (wide.sum() + 24f * (does.size - 1)) / 2
+            val lit = ease((now - actionAt) / Design.FOCUS_MS.toFloat())
+            for (i in does.indices) {
+                r.set(x, ROW - 28f, x + wide[i], ROW + 28f)
+                val on = i == action
+                if (on) { fill.color = Design.withAlpha(Design.TEXT, lit); c.drawRoundRect(r, 28f, 28f, fill) }
+                line.color = if (on) Design.TEXT else Design.DIM; line.strokeWidth = 3f; c.drawRoundRect(r, 28f, 28f, line)
+                val ink = if (on) Design.mix(Design.TEXT, Design.BLACK, lit) else Design.TEXT
+                var tx = x + 28f
+                if (ticks[i]) {
+                    line.color = if (on) ink else Design.accent(3); line.strokeWidth = Design.STROKE
+                    c.drawLine(tx, ROW, tx + 9f, ROW + 9f, line); c.drawLine(tx + 9f, ROW + 9f, tx + 26f, ROW - 11f, line); tx += 40f
+                }
+                pAct.color = ink; c.drawText(words[i], tx, ROW + 10f, pAct); tx += pAct.measureText(words[i]) + 16f
+                pAct.color = if (on) ink else Design.DIM; c.drawText(more[i], tx, ROW + 10f, pAct)
+                x += wide[i] + 24f
+            }
         }
 
         // ---- Header: title, pages, battery, recording -------------------------------------------
@@ -381,11 +477,13 @@ class MuseActivity : Activity() {
                 c.drawText(toast, Design.SAFE + pHint.measureText(toast) / 2, 82f, pHint)
                 pHint.alpha = 255
             } else {
-                // Page names, the current one lit.
+                // Page names, the current one lit; in an exercise only the page it came from.
+                val back = lab.isOpen
+                if (back) { val s = "‹  " + context.getString(page.title); pTab.color = Design.DIM; c.drawText(s, Design.SAFE + pTab.measureText(s) / 2, 82f, pTab) }
                 val names = Page.entries.map { context.getString(it.title) }
                 val gap = 30f
                 var x = Design.SAFE
-                for ((i, n) in names.withIndex()) {
+                if (!back) for ((i, n) in names.withIndex()) {
                     val wd = pTab.measureText(n)
                     pTab.color = if (i == page.ordinal) Design.TEXT else Design.DIM
                     c.drawText(n, x + wd / 2, 82f, pTab)
@@ -406,6 +504,7 @@ class MuseActivity : Activity() {
                 c.drawText("$pct%", right, 82f, pBodyR)
                 right -= pBodyR.measureText("$pct%") + 24
             }
+            lab.name?.let { pBodyR.color = lab.colour; c.drawText(it, right, 82f, pBodyR); pBodyR.color = Design.DIM; right -= pBodyR.measureText(it) + 24 }
             if (h.recording) {
                 // a red dot and the time only: the page names need the room
                 val s = (now - h.recStartMs) / 1000
@@ -420,20 +519,62 @@ class MuseActivity : Activity() {
 
         // ---- Overview -------------------------------------------------------------------------
 
+        /** You, as the band sees you: each sensor's wave flows out of its own side of the head; heart, bands, calm and focus below. */
         private fun overview(c: Canvas, now: Long) {
-            traces(c, now, 4, Design.SAFE, 128f, 760f, 560f, labels = true)
-            flower(c, 1016f, 300f, 150f)
-            heartSmall(c)
-            mirrorHead(c, 96f, 626f, 38f, small = true)
-            gauge(c, R.string.muse_calm, snap.calm, 170f, 300f, 632f)
-            gauge(c, R.string.muse_focus, snap.focus, 470f, 300f, 632f)
-            hintLine(c, 702f, null)
+            mirrorHead(c, Design.W / 2, 282f, 122f)
+            for (i in 0 until 4) {
+                val left = i < 2; val y = if (i == 1 || i == 2) 214f else 392f
+                stream(c, i, if (left) 432f else Design.W - 432f, if (left) Design.SAFE else Design.W - Design.SAFE, y, now)
+            }
+            // below: heart, bands, calm and focus
+            ring(c, 84f, 612f, 30f, 8f)
+            val bpm = snap.bpm.roundToInt(); val txt = if (bpm > 0) "$bpm" else "–"
+            pBig.color = if (snap.heartLocked) Design.TEXT else Design.DIM
+            c.drawText(txt, 140f, 634f, pBig); c.drawText(context.getString(R.string.muse_bpm), 152f + pBig.measureText(txt), 634f, pBody)
+            for (b in Band.entries) {
+                val x = 500f + 70f * b.ordinal
+                fill.color = bandColor[b.ordinal]
+                val hgt = 6f + 74f * sqrt(snap.rel[b.ordinal].toFloat().coerceIn(0f, 1f))
+                c.drawRoundRect(x - 14f, 628f - hgt, x + 14f, 628f, 6f, 6f, fill)
+                pBodyC.color = bandColor[b.ordinal]; c.drawText(bandGlyph[b.ordinal], x, 664f, pBodyC)
+            }
+            pBodyC.color = Design.DIM
+            gauge(c, R.string.muse_calm, snap.calm, 896f, 156f, 622f)
+            gauge(c, R.string.muse_focus, snap.focus, 1076f, 156f, 622f)
+            if (snap.humming) hintLine(c, 702f, null)
         }
 
-        /** [n] traces in lanes between [top] and [bottom], with blink and clench marks. */
-        private fun traces(c: Canvas, now: Long, n: Int, left: Float, top: Float, right: Float, bottom: Float, labels: Boolean) {
+        /** Electrode [i]'s last [Muse.TRACE_S] s, born at [from] beside the head and flowing out to [to]. */
+        private fun stream(c: Canvas, i: Int, from: Float, to: Float, y: Float, now: Long) {
+            val buf = snap.eeg[i]; val pos = snap.eegPos[i]; val size = buf.size; val f = snap.fit[i]
+            scale[i] += ((3.0 * snap.spread[i]).toFloat().coerceIn(20f, 400f) - scale[i]) * 0.05f
+            val k = 62f / scale[i]; val px = abs(to - from).toInt(); val d = if (to > from) 1 else -1
+            path.reset()
+            for (x in 0..px step 2) {
+                // calm at the head, so it grows out of it
+                val grow = min(1f, x / 40f)
+                val yy = y - (buf[(pos + size - 1 - min(size - 1, x * size / px)) % size] * k * grow).toFloat().coerceIn(-66f, 66f)
+                if (x == 0) path.moveTo(from, yy) else path.lineTo(from + d * x, yy)
+            }
+            line.color = when (f) { Fit.OFF -> Design.FAINT; Fit.POOR -> Design.DIM; else -> wave }; line.strokeWidth = 3f
+            c.drawPath(path, line)
+            fill.color = if (f >= Fit.OK) Design.TEXT else Design.DIM; c.drawCircle(from, y, 6f, fill)
+            for ((t, name) in events) {
+                val age = (now - t) / (Muse.TRACE_S * 1000f); if (age > 1f || i !in lanesOf(name)) continue
+                fill.color = markColor(name); fill.alpha = (255 * (1 - age)).toInt()
+                val x = from + d * age * px; val top = y - 88f
+                path.reset(); path.moveTo(x - 9, top); path.lineTo(x + 9, top); path.lineTo(x, top + 14); path.close(); c.drawPath(path, fill)
+                fill.alpha = 255
+            }
+        }
+
+        private fun lanesOf(name: String) = when (name) { "blink", "double_blink", "brows", "look_left", "look_right" -> FOREHEAD; "clench" -> EARS; else -> NONE }
+        private fun markColor(name: String) = when (name) { "clench" -> Design.accent(1); "brows" -> Design.accent(3); "look_left", "look_right" -> Design.accent(5); else -> Design.accent(0) }
+
+        /** [n] traces in lanes between [top] and [bottom], with blink and clench marks; behind each, in amber, the mains hum it swims in. */
+        private fun traces(c: Canvas, now: Long, n: Int, left: Float, top: Float, right: Float, bottom: Float) {
             val lane = (bottom - top) / n
-            val tw = right - left - (if (labels) 70f else 0f)
+            val tw = right - left - 86f
             val x0 = right - tw
             for (i in 0 until n) {
                 val buf = snap.eeg[i]; val pos = snap.eegPos[i]; val size = buf.size
@@ -442,31 +583,35 @@ class MuseActivity : Activity() {
                 scale[i] += (target - scale[i]) * 0.05f
                 val k = lane * 0.46f / scale[i]
                 val f = snap.fit[i]
-                line.color = when (f) { Fit.OFF -> Design.FAINT; Fit.POOR -> Design.DIM; else -> wave }
+                val px = tw.toInt()
+                if (i < 4) {
+                    // the sensor really swings this far around the wave, 50 times a second: too fast to draw, so its reach is filled
+                    val hum = snap.humTrace[i]; path.reset()
+                    fun edge(x: Int, up: Int): Float { val ix = (pos + x * size / px) % size; return mid - ((buf[ix] + up * SWING * hum[ix]) * k).toFloat().coerceIn(-lane * 0.46f, lane * 0.46f) }
+                    for (x in 0 until px step 4) if (x == 0) path.moveTo(x0, edge(0, 1)) else path.lineTo(x0 + x, edge(x, 1))
+                    for (x in (px - 1) / 4 * 4 downTo 0 step 4) path.lineTo(x0 + x, edge(x, -1))
+                    path.close(); fill.color = HUM; c.drawPath(path, fill)
+                }
+                line.color = if (f == Fit.OFF) Design.FAINT else wave
                 line.strokeWidth = 3f
                 path.reset()
-                val px = tw.toInt()
                 for (x in 0 until px) {
                     val idx = (pos + (x * size / px)) % size
                     val y = mid - (buf[idx] * k).toFloat().coerceIn(-lane * 0.5f, lane * 0.5f)
                     if (x == 0) path.moveTo(x0 + x, y) else path.lineTo(x0 + x, y)
                 }
                 c.drawPath(path, line)
-                if (labels) {
-                    pBody.color = if (f == Fit.OFF) Design.FAINT else Design.DIM
-                    c.drawText(MuseProtocol.EEG_NAMES[i], left, mid + 10, pBody)
-                    pBody.color = Design.DIM
-                }
+                pBody.color = if (f == Fit.OFF) Design.FAINT else Design.DIM
+                c.drawText(MuseProtocol.EEG_NAMES[i], left, mid + 10, pBody)
+                pBody.color = Design.DIM
             }
             // Marks: blinks on the forehead lanes, clenches on the ear lanes, scrolling with the waves.
             for ((t, name) in events) {
                 val age = (now - t) / (Muse.TRACE_S * 1000f)
                 if (age > 1f) continue
                 val x = right - age * tw
-                val lanes = when (name) {
-                    "blink", "double_blink", "brows", "look_left", "look_right" -> intArrayOf(1, 2); "clench" -> intArrayOf(0, 3); else -> continue
-                }
-                fill.color = when (name) { "clench" -> Design.accent(1); "brows" -> Design.accent(3); "look_left", "look_right" -> Design.accent(5); else -> Design.accent(0) }
+                val lanes = lanesOf(name); if (lanes.isEmpty()) continue
+                fill.color = markColor(name)
                 fill.alpha = (255 * (1 - age)).toInt()
                 for (l in lanes) if (l < n) {
                     val y = top + lane * l + 8
@@ -477,39 +622,7 @@ class MuseActivity : Activity() {
             }
         }
 
-        /** Five petals, one per band, length from its share (sqrt so small bands still show). */
-        private fun flower(c: Canvas, cx: Float, cy: Float, rMax: Float) {
-            for (b in Band.entries) {
-                val ang = -PI / 2 + b.ordinal * 2 * PI / 5
-                val len = 26f + (rMax - 26f) * sqrt(snap.rel[b.ordinal].toFloat().coerceIn(0f, 1f))
-                val wdt = 0.30
-                val tipX = cx + (cos(ang) * len).toFloat(); val tipY = cy + (sin(ang) * len).toFloat()
-                val lx = cx + (cos(ang - wdt) * len * 0.55f).toFloat(); val ly = cy + (sin(ang - wdt) * len * 0.55f).toFloat()
-                val rx = cx + (cos(ang + wdt) * len * 0.55f).toFloat(); val ry = cy + (sin(ang + wdt) * len * 0.55f).toFloat()
-                path.reset(); path.moveTo(cx, cy); path.quadTo(lx, ly, tipX, tipY); path.quadTo(rx, ry, cx, cy); path.close()
-                fill.color = Design.withAlpha(bandColor[b.ordinal], 0.22f); c.drawPath(path, fill)
-                line.color = bandColor[b.ordinal]; line.strokeWidth = 3f; c.drawPath(path, line)
-                val lr = rMax + 26f
-                pBodyC.color = bandColor[b.ordinal]
-                c.drawText(bandGlyph[b.ordinal], cx + (cos(ang) * lr).toFloat(), cy + (sin(ang) * lr).toFloat() + 10, pBodyC)
-            }
-            pBodyC.color = Design.DIM
-            fill.color = Design.TEXT; c.drawCircle(cx, cy, 5f, fill)
-        }
-
         private fun beat(): Float = if (snap.heartLocked) exp(-snap.sinceBeatS.toFloat() * 6f) else 0f
-
-        private fun heartSmall(c: Canvas) {
-            val cx = 850f; val cy = 594f
-            ring(c, cx, cy, 40f, 10f)
-            val bpm = snap.bpm.roundToInt()
-            pBig.color = if (snap.heartLocked) Design.TEXT else Design.FAINT
-            val txt = if (bpm > 0) "$bpm" else "–"
-            c.drawText(txt, 910f, 618f, pBig)
-            c.drawText(context.getString(R.string.muse_bpm), 918f + pBig.measureText(txt), 618f, pBody)
-            if (snap.heartLocked && snap.rmssd > 0) c.drawText(context.getString(R.string.muse_hrv, snap.rmssd.roundToInt()), 910f, 664f, pBody)
-            pulse(c, 1080f, 560f, Design.W - Design.SAFE, 640f)
-        }
 
         private fun ring(c: Canvas, cx: Float, cy: Float, rr: Float, grow: Float) {
             val b = beat()
@@ -551,7 +664,7 @@ class MuseActivity : Activity() {
             }
             clench += ((if (snap.clenching) 1f else 0f) - clench) * (1 - exp(-dt / 90.0)).toFloat()
             brows += ((if (snap.brows) 1f else 0f) - brows) * (1 - exp(-dt / 90.0)).toFloat()
-            gaze += (snap.gaze.toFloat() - gaze) * (1 - exp(-dt / 80.0)).toFloat()
+            gaze += ((if (snap.brows || snap.clenching) 0f else snap.gaze.toFloat()) - gaze) * (1 - exp(-dt / 80.0)).toFloat()
             val ahead = min(snap.imuAgeMs, 80L) / 1000.0
             val k = 1 - exp(-dt / 30.0)
             showPitch += (snap.pitch - levelPitch + snap.pitchRate * ahead - showPitch) * k
@@ -560,9 +673,10 @@ class MuseActivity : Activity() {
         }
 
         /** The mirror head ([MuseHeadArt]): the wearer's pose, blinks, glances, brows, clenches and heartbeat; [px] a head unit. */
-        private fun mirrorHead(c: Canvas, cx: Float, cy: Float, px: Float, small: Boolean) {
-            art.head.let { it.blink = blink; it.clench = clench; it.brows = brows; it.gaze = gaze }
-            art.draw(c, cx, cy, px, showPitch, showRoll, showYaw, small, heart = if (snap.heartLocked) heart else null, beat = beat()) { e ->
+        private fun mirrorHead(c: Canvas, cx: Float, cy: Float, px: Float) {
+            // you look at the wall: its eyes stay on you while your head turns; only a real glance takes them away
+            art.head.let { it.watching = true; it.blink = blink; it.clench = clench; it.brows = brows; it.gaze = gaze }
+            art.draw(c, cx, cy, px, showPitch, showRoll, showYaw, heart = if (snap.heartLocked) heart else null, beat = beat()) { e ->
                 when (snap.fit[e]) { Fit.GOOD, Fit.OK -> Design.TEXT; Fit.POOR -> Design.DIM; Fit.OFF -> Design.FAINT }
             }
         }
@@ -584,20 +698,29 @@ class MuseActivity : Activity() {
 
         // ---- Pages ----------------------------------------------------------------------------
 
+        /** White: your signal. Amber: how far the mains swings the sensor around it; the filter takes that out. */
         private fun wavesPage(c: Canvas, now: Long) {
-            traces(c, now, 5, Design.SAFE, 128f, Design.W - Design.SAFE - 190f, 640f, labels = true)
-            for (i in 0 until 5) {
-                pBodyR.color = Design.DIM
-                val y = 128f + (640f - 128f) / 5 * i + 30
-                c.drawText("±${scale[i].roundToInt()} µV", Design.W - Design.SAFE, y, pBodyR)
-                // the mains hum the filter takes out of this wave
-                if (i < 4) {
-                    if (snap.hum[i] > EegChannel.HUM_POOR_UV) pBodyR.color = Design.accent(1)
-                    c.drawText("50 Hz  ${snap.hum[i].roundToInt()} µV", Design.W - Design.SAFE, y + 36f, pBodyR)
-                }
+            val top = 122f; val bottom = 566f; val lane = (bottom - top) / 4; val right = Design.W - Design.SAFE
+            traces(c, now, 4, Design.SAFE, top, right - 236f, bottom)
+            for (i in 0 until 4) {
+                val y = top + lane * (i + 0.5f); val hum = snap.hum[i]
+                val times = hum / max(1.0, snap.spread[i])
+                val bad = hum > EegChannel.HUM_POOR_UV
+                pBodyR.color = if (bad || times >= 1) Design.accent(1) else Design.TEXT
+                c.drawText(when {
+                    snap.fit[i] == Fit.OFF -> context.getString(R.string.muse_wave_off)
+                    bad -> context.getString(R.string.muse_wave_hidden)
+                    times >= 1 -> context.getString(R.string.muse_wave_times, if (times < 9.5) "%.1f".format(times) else "${times.roundToInt()}")
+                    else -> context.getString(R.string.muse_wave_clean)
+                }, right, y - 6f, pBodyR)
+                pBodyR.color = Design.DIM; c.drawText(context.getString(R.string.muse_wave_hum, hum.roundToInt()), right, y + 30f, pBodyR)
             }
-            pBodyR.color = Design.DIM
-            hintLine(c, 690f, R.string.muse_waves_hint)
+            // the key: the two colours in words
+            val a = context.getString(R.string.muse_wave_you); val b = context.getString(R.string.muse_wave_mains)
+            var x = Design.W / 2 - (pBody.measureText(a) + pBody.measureText(b) + 164f) / 2
+            line.color = wave; line.strokeWidth = Design.STROKE; c.drawLine(x, 594f, x + 40f, 594f, line)
+            pBody.color = Design.TEXT; c.drawText(a, x + 52f, 604f, pBody); x += 112f + pBody.measureText(a)
+            fill.color = HUM; c.drawRect(x, 582f, x + 40f, 606f, fill); c.drawText(b, x + 52f, 604f, pBody); pBody.color = Design.DIM
         }
 
         /** Shifts one column in every 250 ms; each cell = the mean of the four spectra at that Hz. */
@@ -646,7 +769,7 @@ class MuseActivity : Activity() {
         }
 
         private fun heartPage(c: Canvas) {
-            ring(c, 400f, 360f, 130f, 26f)
+            ring(c, 400f, 330f, 122f, 24f)
             val bpm = snap.bpm.roundToInt()
             pHuge.color = if (snap.heartLocked) Design.TEXT else Design.FAINT
             val txt = if (bpm > 0) "$bpm" else "–"
@@ -668,33 +791,26 @@ class MuseActivity : Activity() {
                 val pulse = if (snap.pulseRel.isNaN()) "" else context.getString(R.string.muse_pulse_rel, (snap.pulseRel * 100).roundToInt()) + "  ·  "
                 c.drawText(pulse + oxygen, 664f, 246f, pBody)
             }
-            pulse(c, Design.SAFE, 560f, Design.W - Design.SAFE, 660f)
+            pulse(c, Design.SAFE, 530f, Design.W - Design.SAFE, 606f)
         }
 
-        private fun motionPage(c: Canvas, now: Long) {
-            mirrorHead(c, 400f, 345f, 185f, small = false)
+        private fun facePage(c: Canvas, now: Long) {
+            mirrorHead(c, 400f, 308f, 158f)
             // Nod, tilt, turn: a dial each (the needle is the angle), lit while its gesture builds,
             // full when it lands (nod, a held tilt, a shake).
             val x = 800f
-            motionDial(c, x, 222f, R.string.muse_pose_nod, showPitch, abs(snap.pitchRate) / MusePose.SWING_DPS, now, "nod")
-            motionDial(c, x, 352f, R.string.muse_pose_tilt, showRoll, abs(snap.roll) / MusePose.TILT_DEG, now, "tilt_left", "tilt_right")
-            motionDial(c, x, 482f, R.string.muse_pose_turn, showYaw, abs(snap.yawRate) / MusePose.SWING_DPS, now, "shake")
-            // How much the head moves (gyro, °/s), quiet until it does.
-            val left = 760f; val right = Design.W - Design.SAFE; val top = 576f; val bottom = 636f
-            val n = snap.imu[3].size
-            path.reset()
-            var peak = 0.0
-            for (i in 0 until n) {
-                val ix = (snap.imuPos + i) % n
-                val v = sqrt(snap.imu[3][ix].let { it * it } + snap.imu[4][ix].let { it * it } + snap.imu[5][ix].let { it * it })
-                if (i > n - 26) peak = max(peak, v)
-                val px = left + (right - left) * i / (n - 1)
-                val py = bottom - (v / 200.0 * (bottom - top)).toFloat().coerceIn(0f, bottom - top)
-                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            motionDial(c, x, 190f, R.string.muse_pose_nod, showPitch, abs(snap.pitchRate) / MusePose.SWING_DPS, now, "nod")
+            motionDial(c, x, 300f, R.string.muse_pose_tilt, showRoll, abs(snap.roll) / MusePose.TILT_DEG, now, "tilt_left", "tilt_right")
+            motionDial(c, x, 410f, R.string.muse_pose_turn, showYaw, abs(snap.yawRate) / MusePose.SWING_DPS, now, "shake")
+            // what the face just did, in words: so it can be tried and checked
+            val say = when {
+                snap.clenching -> R.string.muse_face_clench
+                snap.brows -> R.string.muse_face_brows
+                else -> events.lastOrNull { it.second in FACE_WORDS && now - it.first < 1200 }?.let { FACE_WORDS[it.second] }
             }
-            line.color = if (peak > 20) Design.DIM else Design.FAINT; line.strokeWidth = 3f
-            c.drawPath(path, line)
-            c.drawText(context.getString(R.string.muse_motion_hint), (left + right) / 2, 690f, pBodyC)
+            pTitle.color = Design.TEXT
+            if (say != null) c.drawText(context.getString(say), x - 40f, 530f, pTitle)
+            else for ((i, l) in context.getString(R.string.muse_face_hint).split('\n').withIndex()) c.drawText(l, x - 40f, 516f + 38f * i, pBody)
         }
 
         private fun motionDial(c: Canvas, x: Float, y: Float, label: Int, deg: Double, build: Double, now: Long, vararg gestures: String) {
@@ -726,11 +842,11 @@ class MuseActivity : Activity() {
         }
 
         private fun mindPage(c: Canvas) {
-            dial(c, 400f, 380f, R.string.muse_calm, snap.calm, Design.accent(3))
-            dial(c, 880f, 380f, R.string.muse_focus, snap.focus, Design.accent(1))
+            dial(c, 400f, 350f, R.string.muse_calm, snap.calm, Design.accent(3))
+            dial(c, 880f, 350f, R.string.muse_focus, snap.focus, Design.accent(1))
             val hint = if (snap.baselineLeftS > 0) context.getString(R.string.muse_learning, snap.baselineLeftS.roundToInt())
                 else context.getString(R.string.muse_mind_hint)
-            c.drawText(hint, Design.W / 2, 660f, pHint)
+            c.drawText(hint, Design.W / 2, 590f, pHint)
         }
 
         private fun dial(c: Canvas, cx: Float, cy: Float, label: Int, v: Double, color: Int) {
@@ -749,14 +865,26 @@ class MuseActivity : Activity() {
         }
     }
 
-    private companion object {
-        /** How far the brows lift and the eyes move on the Motion page's head, px. */
+    companion object {
+        const val EXTRA_PROFILE = "profile"
+        const val EXTRA_PART = "part"
+        /** In [Page.does]: the raw recording. */
+        private val RECORD: LabPart? = null
+        /** The middle of the row of actions. */
+        private const val ROW = 652f
+        /** The mains, behind the waves. */
+        private val HUM = Color.rgb(0x9A, 0x62, 0x10)
+        /** A sine's reach against its RMS. */
+        private const val SWING = 1.41
+        private val ALL = intArrayOf(0, 1, 2, 3); private val FOREHEAD = intArrayOf(1, 2); private val EARS = intArrayOf(0, 3); private val NONE = IntArray(0)
+        private val FACE_WORDS = mapOf("blink" to R.string.muse_face_blink, "double_blink" to R.string.muse_face_blink, "look_left" to R.string.muse_face_left,
+            "look_right" to R.string.muse_face_right, "nod" to R.string.muse_face_nod, "shake" to R.string.muse_face_shake)
         /** The head of the fit view, px a head unit. */
-        const val FIT_PX = 172f
+        private const val FIT_PX = 172f
         /** The oxygen trend counts as rising or falling past this (its noise on a still band is about 0.05). */
-        const val OXYGEN_STEP = 0.06
-        const val FIT_MS = 2000f
-        const val LEVEL_MS = 2000L
-        val FIT_HINTS = intArrayOf(R.string.muse_fit_tp9, R.string.muse_fit_af7, R.string.muse_fit_af8, R.string.muse_fit_tp10)
+        private const val OXYGEN_STEP = 0.06
+        private const val FIT_MS = MuseLabStage.FIT_MS
+        private const val LEVEL_MS = 2000L
+        private val FIT_HINTS = intArrayOf(R.string.muse_fit_tp9, R.string.muse_fit_af7, R.string.muse_fit_af8, R.string.muse_fit_tp10)
     }
 }

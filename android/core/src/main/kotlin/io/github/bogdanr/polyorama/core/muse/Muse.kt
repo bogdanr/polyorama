@@ -31,6 +31,8 @@ class Muse {
 
     /** Display rings: [TRACE_S] seconds of the filtered EEG (5 channels), pulse wave, accel and gyro. */
     val eegTrace = Array(5) { DoubleArray(TRACE_S * MuseProtocol.EEG_HZ) }
+    /** The mains hum taken out of each of them, µV RMS at that moment (the scalp electrodes). */
+    val humTrace = Array(4) { FloatArray(TRACE_S * MuseProtocol.EEG_HZ) }
     val eegPos = IntArray(5)
     val imuTrace = Array(6) { DoubleArray(TRACE_S * MuseProtocol.IMU_HZ) }
     var imuPos = 0; private set
@@ -93,6 +95,7 @@ class Muse {
                 // the filtered value of each sample: the channel ring holds the last 12
                 val c = eeg.ch[ei]
                 tr[eegPos[ei]] = c.ring[(c.pos - MuseProtocol.EEG_PER_PACKET + k + EegChannel.WINDOW) % EegChannel.WINDOW]
+                if (ei < 4) humTrace[ei][eegPos[ei]] = c.humNow.toFloat()
                 eegPos[ei] = (eegPos[ei] + 1) % tr.size
             }
             lastEegMs = tMs
@@ -131,6 +134,7 @@ class Muse {
                     for (a in 0..2) { imuTrace[a][imuPos] = pose.accel[a]; imuTrace[3 + a][imuPos] = pose.gyro[a] }
                     val g = pose.gyro
                     if (g[0] * g[0] + g[1] * g[1] + g[2] * g[2] > MuseEeg.MOVING_DPS * MuseEeg.MOVING_DPS) eeg.headMoving()
+                    if (g[0] * g[0] + g[1] * g[1] + g[2] * g[2] > MuseGlance.TURN_DPS * MuseGlance.TURN_DPS) glance.headMoving()
                     imuPos = (imuPos + 1) % imuTrace[0].size
                 }
                 lastImuMs = tMs
@@ -145,7 +149,8 @@ class Muse {
         glance.update(history, eeg.ch[1].fit != Fit.OFF && eeg.ch[2].fit != Fit.OFF, g)
         g?.forEach { out?.add(Event.Glance(it)) }
         val c = eeg.ch
-        if (c[1].fit == Fit.OFF || c[2].fit == Fit.OFF || c[0].fit == Fit.OFF || c[3].fit == Fit.OFF) return
+        // the forehead alone tells: a raise shakes the ears' electrodes loose for a moment
+        if (c[1].fit == Fit.OFF || c[2].fit == Fit.OFF) return
         val b = if (out != null) ArrayList<MuseBrows.Event>(1) else null
         brows.add((c[1].emgRms + c[2].emgRms) / 2, (c[0].emgRms + c[3].emgRms) / 2, eeg.sinceBlinkS < BROWS_AFTER_BLINK_S,
             MuseProtocol.EEG_PER_PACKET, b, eeg.bigSwing)
@@ -163,11 +168,12 @@ class Muse {
         eeg.reset(); heart.reset(); pose.reset(); history.reset(); optics.reset(); breath.reset(); glance.reset(); brows.reset(); field.reset()
         ppgSamples = 0; ambient = 0.0
         gaps.clear(); packets = 0; repeats = 0; accFresh = false
-        eegTrace.forEach { it.fill(0.0) }; imuTrace.forEach { it.fill(0.0) }
+        eegTrace.forEach { it.fill(0.0) }; humTrace.forEach { it.fill(0f) }; imuTrace.forEach { it.fill(0.0) }
     }
 
     /** Copies the state readers need into [s] (render threads keep their own [MuseSnap]). */
     fun snap(s: MuseSnap, nowMs: Long) {
+        for (i in 0 until 4) System.arraycopy(humTrace[i], 0, s.humTrace[i], 0, humTrace[i].size)
         for (i in 0 until 5) { System.arraycopy(eegTrace[i], 0, s.eeg[i], 0, eegTrace[i].size); s.eegPos[i] = eegPos[i] }
         for (i in 0 until 6) System.arraycopy(imuTrace[i], 0, s.imu[i], 0, imuTrace[i].size)
         s.imuPos = imuPos
@@ -211,6 +217,8 @@ class Muse {
 class MuseSnap {
     val eeg = Array(5) { DoubleArray(Muse.TRACE_S * MuseProtocol.EEG_HZ) }
     val eegPos = IntArray(5)
+    /** The mains hum the filter took out of each trace, µV RMS, sample by sample. */
+    val humTrace = Array(4) { FloatArray(Muse.TRACE_S * MuseProtocol.EEG_HZ) }
     val imu = Array(6) { DoubleArray(Muse.TRACE_S * MuseProtocol.IMU_HZ) }
     var imuPos = 0
     val pulse = DoubleArray(MuseHeart.WAVE)

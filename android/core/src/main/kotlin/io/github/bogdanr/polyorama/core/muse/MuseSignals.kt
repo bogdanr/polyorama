@@ -307,8 +307,10 @@ class MuseBreath {
  * [HP_HZ]-[LP_HZ], past [GLANCE_UV] for [HOLD_S], bigger than what both move together and while the ears
  * are quiet (blinks and faces swing them). An opposite pulse within [RETURN_S] is the eyes coming back;
  * a much smaller one is the filter's rebound. Reads aligned samples from the [MuseHistory].
+ * Not while the head turns ([headMoving]): that swings the pair as much, and the drawn eyes looked away over half the
+ * time in recordings with free movement (2026-12-25). A return can be missed, so [gaze] comes back by itself after [LOOK_S].
  */
-class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
+class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ, private val minUv: Double = GLANCE_UV) {
     sealed class Event(val name: String) {
         object Left : Event("look_left")
         object Right : Event("look_right")
@@ -333,7 +335,11 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
     private var lastAt = -1_000_000L
 
     /** Where the eyes went: -1 (left), 1 (right), 0 ahead or back. */
-    val gaze: Double get() = if (seen - lastAt < RETURN_S * rate) lastSign.toDouble() else 0.0
+    val gaze: Double get() = if (seen - lastAt < LOOK_S * rate) lastSign.toDouble() else 0.0
+
+    /** The head turns or shakes: no glance for a moment, and the eyes shown go back ahead. */
+    fun headMoving() { quietUntil = seen + (QUIET_S * rate).toLong(); lastSign = 0 }
+    private var quietUntil = 0L
 
     private fun run(f: Array<Biquad>, x: Double): Double { var y = x; for (b in f) y = b.process(y); return y }
 
@@ -351,8 +357,8 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
             done++; seen++
             if (seen < SETTLE_S * rate) continue
             if (refractory > 0) { refractory--; if (d * lastDir > lastPeak) lastPeak = d * lastDir; continue }
-            if (!armed) { if (abs(d) < GLANCE_UV * 0.6) armed = true else if (d * lastDir > 0) continue }
-            if (abs(d) <= GLANCE_UV || abs(d) / 2 <= together * APART || ears.max() > EARS_UV) { held = 0; continue }
+            if (!armed) { if (abs(d) < minUv * 0.6) armed = true else if (d * lastDir > 0) continue }
+            if (seen < quietUntil || abs(d) <= minUv || abs(d) / 2 <= together * APART || ears.max() > EARS_UV) { held = 0; continue }
             if (++held < (HOLD_S * rate).toInt()) continue
             held = 0
             val dir = if (d > 0) 1.0 else -1.0
@@ -375,16 +381,21 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
 
     fun reset() {
         done = 0; seen = 0; apartF = band(); togetherF = band(); earsF = band(); ears.fill(0.0)
-        armed = true; held = 0; refractory = 0; lastSign = 0; lastDir = 0.0; lastPeak = 0.0; lastAt = -1_000_000L
+        armed = true; held = 0; refractory = 0; lastSign = 0; lastDir = 0.0; lastPeak = 0.0; lastAt = -1_000_000L; quietUntil = 0
     }
 
     companion object {
         const val HP_HZ = 0.5
         const val LP_HZ = 8.0
         const val SETTLE_S = 2.0
-        /** AF7 - AF8, uV. */
-        const val GLANCE_UV = 16.0
+        /** AF7 - AF8, uV. At 16 the owner's Eyes parts gave more hits (17-22 of 24, now 16-17) but wrong sides and twice the false ones. */
+        const val GLANCE_UV = 24.0
         const val HOLD_S = 0.03
+        /** How long a glance is shown when its return is not seen. */
+        const val LOOK_S = 1.2
+        /** The head turning faster than this hides glances for [QUIET_S]. */
+        const val TURN_DPS = 8.0
+        const val QUIET_S = 0.4
         const val REFRACTORY_S = 0.45
         /** Each forehead electrode's swing (half the difference) must be this many times what they move together. */
         const val APART = 1.0
@@ -406,7 +417,8 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
  * above the ear pair and above the person's quiet level, held [HOLD_S], is [Event.Brows]; so is one with
  * a slow swing behind the ears far bigger than a clench makes ([MuseEeg.bigSwing]): the owner's brows
  * work the ears' electrodes as hard as the forehead's (ratio 0.5-1.3, 2026-12-25). Not right
- * after a blink (a firm blink tenses the forehead too).
+ * after a blink (a firm blink tenses the forehead too), unless the forehead works harder than anything but the brows makes
+ * it ([SURE_UV]): a raise often reads as a blink itself, which hid 10 of the owner's 16.
  */
 class MuseBrows(val rate: Int = MuseProtocol.EEG_HZ) {
     sealed class Event(val name: String) {
@@ -427,10 +439,11 @@ class MuseBrows(val rate: Int = MuseProtocol.EEG_HZ) {
         if (!forehead.isFinite() || !ear.isFinite()) return
         floor = if (floor.isNaN()) forehead else if (forehead < floor) forehead else floor + (forehead - floor) * samples / (FLOOR_S * rate)
         val level = maxOf(BROWS_UV, floor * FLOOR_X)
-        val up = forehead > level && (forehead > ear * RATIO || bigSwing) && !afterBlink
+        val sure = forehead > SURE_UV && ear < forehead * SURE_EAR
+        val up = sure || forehead > level && (forehead > ear * RATIO || bigSwing) && !afterBlink
         if (!on && up) {
             hold += samples
-            if (hold >= HOLD_S * rate) { on = true; hold = 0; out?.add(Event.Brows) }
+            if (hold >= (if (sure) SURE_S else HOLD_S) * rate) { on = true; hold = 0; out?.add(Event.Brows) }
         } else if (on && forehead < level * 0.6) {
             hold += samples
             if (hold >= HOLD_S * rate) { on = false; hold = 0; out?.add(Event.BrowsEnd) }
@@ -443,6 +456,10 @@ class MuseBrows(val rate: Int = MuseProtocol.EEG_HZ) {
         var BROWS_UV = 12.0
         var FLOOR_X = 2.5
         var RATIO = 1.6
+        /** Forehead muscle only raised brows make: 54-90 in 16 of 16 raises; clenches up to 45, frowns 40, blinks 16 (owner, 2026-12-25). */
+        const val SURE_UV = 48.0
+        const val SURE_EAR = 3.0
+        const val SURE_S = 0.06
         const val HOLD_S = 0.15
         const val FLOOR_S = 60.0
     }

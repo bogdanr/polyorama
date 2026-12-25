@@ -22,7 +22,9 @@ import kotlin.math.sqrt
  *
  * A 3D mesh (`muse/head.bin`, from `tools/muse/head/export.py`; MakeHuman's CC0 base mesh, an average face) is posed
  * and put in a small depth buffer. The lines are its outline and folds, found where the surface turns away from the
- * viewer, and curves pinned to it (lids, nose, mouth, ears, the band); what the buffer hides is left out.
+ * viewer, and curves pinned to it (lids, nose, mouth, ears, the band); what the buffer hides is left out. A line does
+ * not switch on and off: it remembers how much of it showed and swells or thins to it over [EASE_MS] (the owner saw the
+ * first version flicker: a head that hardly moves keeps crossing the edge between seen and hidden).
  *
  * Head units: y = 0 at the pupils, the crown 1.05, the chin -0.9; x to the viewer's right (= the wearer's, a mirror),
  * z toward the viewer. [draw] leaves filled shapes in px; the reader only colours them. Pure maths, no Android.
@@ -39,7 +41,9 @@ class MuseHead {
             if (2 * n + 2 > xy.size) xy = xy.copyOf(xy.size * 2)
             xy[2 * n] = x; xy[2 * n + 1] = y; n++
         }
-        internal fun close() {
+        internal fun scale(k: Float) { for (i in 0 until 2 * (if (pieces == 0) 0 else ends[pieces - 1])) xy[i] *= k }
+        fun copyLast(o: Shape) { for (i in (if (o.pieces > 1) o.ends[o.pieces - 2] else 0) until o.ends[o.pieces - 1]) add(o.xy[2 * i], o.xy[2 * i + 1]); close() }
+        fun close() {
             val from = if (pieces == 0) 0 else ends[pieces - 1]
             if (n - from < 3) { n = from; return }
             var area = 0f; var j = n - 1
@@ -59,13 +63,15 @@ class MuseHead {
     val eyeOpen = BooleanArray(2)
     /** TP9, AF7, AF8, TP10: x, y in px; whether each is on the near side; the size of their dots. */
     val electrodes = FloatArray(8); val electrodeSeen = BooleanArray(4); var electrodeR = 0f; private set
-    /** The pod's middle, px, and whether it faces the viewer (never when small or from above). */
+    /** The pod's middle, px, and whether it faces the viewer (never from above). */
     var podX = 0f; private set
     var podY = 0f; private set
     var podSeen = false; private set
 
     /** What the wearer does, 0..1; [gaze] -1..1, + to the wearer's right. */
     var blink = 0f; var brows = 0f; var clench = 0f; var gaze = 0f
+    /** The eyes stay on the viewer while the head turns under them, as the wearer's stay on the wall. */
+    var watching = false
 
     private val d = Model.it
     private val p = FloatArray(3 * d.n)
@@ -77,6 +83,18 @@ class MuseHead {
     private var zoom = 1f
     private var above = false
     private var last = FloatArray(0)
+    /** ms since the last call: the reader sets it; how much of the way a line goes now, 1 = at once. */
+    var frameMs = 16f
+    private var ease = 1f
+    private var settling = false
+    private var frame = 0
+    // how much of each line shows: pinned ones at [BINS] places, the band's edges by their own points, the outline by the skin it runs on
+    private val pinnedShows = Array(d.lines.size) { FloatArray(BINS) }
+    private val bandShows = FloatArray(2 * d.lines[BAND_LOW].size)
+    private val skinShows = FloatArray(d.n); private val skinAt = IntArray(d.n) { -9 }
+    private val skinNext = FloatArray(d.n); private val skinNextAt = IntArray(d.n) { -9 }
+    private val was = FloatArray(CAP); private val target = FloatArray(CAP); private val shows = FloatArray(CAP)
+    private val chainWas = FloatArray(CAP); private val chainNow = FloatArray(CAP)
 
     // the line being worked on: x y depth facing
     private var a = FloatArray(4 * CAP); private var b = FloatArray(4 * CAP); private val g = FloatArray(4 * CAP)
@@ -89,27 +107,43 @@ class MuseHead {
 
     /**
      * Works out the picture: [px] a head unit, the middle of the eyes at ([x], [y]). Angles in degrees: + [pitch] chin up,
-     * + [roll] right ear down, + [yaw] turned left. [small]: under 100 px tall, only what survives there.
+     * + [roll] right ear down, + [yaw] turned left.
      * False = nothing changed since the last call.
      */
-    fun draw(x: Float, y: Float, px: Float, pitch: Double = 0.0, roll: Double = 0.0, yaw: Double = 0.0, small: Boolean = false, fromAbove: Boolean = false): Boolean {
+    fun draw(x: Float, y: Float, px: Float, pitch: Double = 0.0, roll: Double = 0.0, yaw: Double = 0.0, fromAbove: Boolean = false): Boolean {
         fun q(v: Number, step: Double) = (v.toDouble() / step).roundToInt().toFloat()
-        val now = floatArrayOf(x, y, px, q(pitch, 0.1), q(roll, 0.1), q(yaw, 0.1), q(blink, 0.02), q(brows, 0.02), q(clench, 0.02), q(gaze, 0.02), if (small) 1f else 0f, if (fromAbove) 1f else 0f)
-        if (now.contentEquals(last)) return false
+        val now = floatArrayOf(x, y, px, q(pitch, 0.1), q(roll, 0.1), q(yaw, 0.1), q(blink, 0.02), q(brows, 0.02), q(clench, 0.02), q(gaze, 0.02), if (watching) 1f else 0f, if (fromAbove) 1f else 0f)
+        if (now.contentEquals(last) && !settling) return false
+        // the picture before says nothing about a new place, size or view, or after a break; and a fast turn hides any flicker
+        var move = 0f
+        if (last.size != now.size || last[2] != px || last[11] != now[11] || frameMs > 400f) move = 1e3f
+        else for (k in 3..5) move += abs(now[k] - last[k]) * 0.1f * 0.0175f * 1.3f * px
+        ease = max(1 - exp(-frameMs / EASE_MS), step((move - 5f) / 12f))
+        settling = false; frame++
         last = now
-        zoom = if (small) px / 108f else 1f
+        zoom = min(1f, px / 140f)
         s = px / zoom; cx = x / zoom; cy = y / zoom; above = fromAbove
+        eyesSide = GAZE_RAD * gaze; eyesUp = 0f
+        if (watching) {
+            eyesSide += Math.toRadians(yaw).toFloat(); eyesUp = -Math.toRadians(pitch).toFloat().coerceIn(-0.6f, 0.6f) * 0.6f
+        }
+        eyesSide = eyesSide.coerceIn(-GAZE_RAD, GAZE_RAD)
         turn(pitch.coerceIn(-60.0, 60.0), roll.coerceIn(-60.0, 60.0), yaw.coerceIn(-80.0, 80.0))
         pose(); bend(); depth()
         for (q in arrayOf(ink, band, pod, muscle, body)) q.clear()
         eyeOpen.fill(false); podSeen = false
-        when { fromAbove -> top(); small -> little(); else -> full() }
+        if (fromAbove) top() else full()
+        if (zoom != 1f) {
+            for (q in arrayOf(ink, band, pod, muscle, body, opening[0], opening[1], iris[0], iris[1], pupil[0], pupil[1])) q.scale(zoom)
+            podX *= zoom; podY *= zoom
+        }
         for (e in 0..3) {
             val i = d.lines[ELECTRODES][e]
             electrodes[2 * e] = p[3 * i] * zoom; electrodes[2 * e + 1] = p[3 * i + 1] * zoom
-            electrodeSeen[e] = fromAbove || seen(p[3 * i], p[3 * i + 1], p[3 * i + 2], if (small) 0.06f else 0.05f)
+            electrodeSeen[e] = fromAbove || seen(p[3 * i], p[3 * i + 1], p[3 * i + 2], 0.05f)
         }
-        electrodeR = if (small) 3.5f else max(6f, 0.036f * px)
+        for (v in 0 until d.n) if (skinNextAt[v] == frame) { skinShows[v] = skinNext[v]; skinAt[v] = frame }
+        electrodeR = max(5f, 0.036f * px)
         return true
     }
 
@@ -127,7 +161,7 @@ class MuseHead {
 
     private fun pose() {
         System.arraycopy(d.pos, 0, p, 0, p.size)
-        morph(0, blink); morph(1, brows); morph(2, clench); morph(3, clench)
+        morph(0, blink - WIDE * brows * (1 - blink)); morph(1, BROWS_X * brows); morph(2, clench); morph(3, clench)
         val r0 = r[0]; val r1 = r[1]; val r2 = r[2]; val r3 = r[3]; val r4 = r[4]; val r5 = r[5]; val r6 = r[6]; val r7 = r[7]; val r8 = r[8]
         val nn = d.nor; val wt = d.wt
         for (i in 0 until d.n) {
@@ -167,7 +201,7 @@ class MuseHead {
     }
 
     private fun morph(i: Int, v: Float) {
-        if (v < 0.005f) return
+        if (abs(v) < 0.005f) return
         val ids = d.morphIds[i]; val m = d.morphs[i]
         for (j in ids.indices) { val k = 3 * ids[j]; p[k] += v * m[3 * j]; p[k + 1] += v * m[3 * j + 1]; p[k + 2] += v * m[3 * j + 2] }
     }
@@ -177,7 +211,7 @@ class MuseHead {
     private var gx = 0f; private var gy = 0f; private var gs = 1f
 
     private fun depth() {
-        gs = (if (zoom < 1f) CELLS * 0.6f else CELLS) / s; gx = GW / 2f - cx * gs; gy = GTOP * gs * s - cy * gs
+        gs = CELLS / s; gx = GW / 2f - cx * gs; gy = GTOP * gs * s - cy * gs
         z.fill(-1e9f)
         var t = d.hide
         var k = 0
@@ -199,10 +233,12 @@ class MuseHead {
         val y0 = max(0, (min(ay, min(by, qy)) - 0.5f).toInt()); val y1 = min(GH - 1, (max(ay, max(by, qy)) + 0.5f).toInt())
         if (x0 > x1 || y0 > y1) return
         val det = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax)
-        if (abs(det) < 1e-6f) return
+        // seen from its edge it hides nothing, and its depth would run away: one hid a whole eye for a frame
+        if (abs(det) < 0.02f) return
         val za = p[3 * i + 2]; val zb = p[3 * j + 2] - za; val zc = p[3 * l + 2] - za
         // u, v of b and c at a cell's middle, and their steps
         val ux = (qy - ay) / det; val uy = -(qx - ax) / det; val vx = -(by - ay) / det; val vy = (bx - ax) / det
+        val top = max(p[3 * i + 2], max(p[3 * j + 2], p[3 * l + 2])) + lift
         val z = z; val sx = x0 + 0.5f - ax; val wx = -(ux + vx); val dz = ux * zb + vx * zc
         for (y in y0..y1) {
             val py = y + 0.5f - ay
@@ -216,7 +252,7 @@ class MuseHead {
             var a0 = from.toInt(); if (a0 < from) a0++ // up: never outside
             var q = za + u * zb + v * zc + lift + a0 * dz
             var o = y * GW + x0 + a0; val end = y * GW + x0 + to.toInt()
-            while (o <= end) { if (q > z[o]) z[o] = q; q += dz; o++ }
+            while (o <= end) { val k = if (q < top) q else top; if (k > z[o]) z[o] = k; q += dz; o++ }
         }
     }
 
@@ -304,30 +340,60 @@ class MuseHead {
 
     private fun soft(sig: Float, closed: Boolean = false) { smooth(sig, closed, b); swap() }
 
-    /** Marks what shows: not hidden, turned to the viewer by more than [facing], and not where the picture of a head ends. */
+    /** Marks what shows: not hidden and turned to the viewer by more than [facing]; what showed before ([was]) stays a little longer. */
     private fun look(bias: Float, facing: Float = -2f) {
-        for (i in 0 until n) { val o = 4 * i; vis[i] = a[o + 3] > facing && seen(a[o], a[o + 1], a[o + 2], bias) }
+        for (i in 0 until n) { val o = 4 * i; val k = if (was[i] > 0.5f) 1f else 0f; vis[i] = a[o + 3] > facing - 0.04f * k && seen(a[o], a[o + 1], a[o + 2], bias + 0.014f * k) }
     }
 
-    /** Draws the pieces that show, at least [least] px long: [w] wide, thinner to [lo] of it over the shares [from], [to] at its ends. */
-    private fun pen(to: Shape, w: Float, least: Float, from: Float, until: Float, lo: Float) {
-        // gaps of a few px close
+    private fun wasIn(state: FloatArray) { for (i in 0 until n) was[i] = at(state, i / max(1f, n - 1f) * (state.size - 1)) }
+    private fun at(state: FloatArray, x: Float): Float { val i = min(x.toInt(), state.size - 2); return state[i] + (state[i + 1] - state[i]) * (x - i) }
+
+    /** [vis] without gaps of a few px and pieces under [least] px (half that for one that showed before), its ends softened: [target]. */
+    private fun aim(least: Float) {
         var i = 0
         while (i < n) {
             if (vis[i]) { i++; continue }
             var j = i; while (j < n && !vis[j]) j++
-            if (i > 0 && j < n && hypot(a[4 * j] - a[4 * i - 4], a[4 * j + 1] - a[4 * i - 3]) < 6f) for (k in i until j) vis[k] = true
+            if (i > 0 && j < n && (j - i) * STEP < 8f) for (k in i until j) vis[k] = true
             i = j
         }
         i = 0
         while (i < n) {
             if (!vis[i]) { i++; continue }
-            var j = i; while (j < n && vis[j]) j++
-            if (j - i > 1 && (j - i - 1) * STEP >= least) {
+            var j = i; var before = 0f; while (j < n && vis[j]) before += was[j++]
+            val len = (j - i - 1) * STEP
+            if (len < least && !(before > 0.5f * (j - i) && len >= 0.5f * least)) for (k in i until j) vis[k] = false
+            i = j
+        }
+        for (k in 0 until n) {
+            var c = 0; var m = 0
+            for (q in max(0, k - SOFT)..min(n - 1, k + SOFT)) { m++; if (vis[q]) c++ }
+            target[k] = if (vis[k]) c / m.toFloat() else 0f
+        }
+    }
+
+    private fun eased(from: Float, to: Float): Float { val v = from + (to - from) * ease; if (abs(v - to) > 0.03f) settling = true; return v }
+
+    /** A line with a place of its own on the head: [state] is eased to what shows now, then drawn. */
+    private fun pen(to: Shape, state: FloatArray, w: Float, least: Float, from: Float, until: Float, lo: Float) {
+        if (n < 2) return
+        aim(least)
+        for (k in state.indices) state[k] = eased(state[k], target[(k * (n - 1f) / (state.size - 1)).roundToInt()])
+        for (i in 0 until n) shows[i] = at(state, i / (n - 1f) * (state.size - 1))
+        stroke(to, w, from, until, lo)
+    }
+
+    /** Draws what [shows]: [w] wide, thinner to [lo] of it over the shares [from], [until] at the line's ends. */
+    private fun stroke(to: Shape, w: Float, from: Float, until: Float, lo: Float) {
+        var i = 0
+        while (i < n) {
+            if (shows[i] < FAINT) { i++; continue }
+            var j = i; while (j < n && shows[j] >= FAINT) j++
+            if (j - i > 1) {
                 for (k in i until j) {
-                    val t = (k - i) / (j - i - 1f)
+                    val t = k / (n - 1f)
                     val u = min(if (from > 0) step(t / from) else 1f, if (until > 0) step((1 - t) / until) else 1f)
-                    wide[k] = max(w * (lo + (1 - lo) * u), min(w, THIN))
+                    wide[k] = max(w * (lo + (1 - lo) * u), min(w, THIN)) * step(shows[k])
                 }
                 ribbon(to, i, j)
             }
@@ -344,7 +410,7 @@ class MuseHead {
             var dx = a[f] - a[e]; var dy = a[f + 1] - a[e + 1]
             if (back == 1) { dx = -dx; dy = -dy }
             val l = sqrt(dx * dx + dy * dy) + 1e-6f; val h = wide[k] / 2 / l
-            val x = a[4 * k] * zoom; val y = a[4 * k + 1] * zoom
+            val x = a[4 * k]; val y = a[4 * k + 1]
             to.add(x - dy * h, y + dx * h)
             // a round end
             if (k == (if (back == 0) j - 1 else i)) for (q in 1..3) {
@@ -356,7 +422,7 @@ class MuseHead {
     }
 
     private fun pinned(l: Int, w: Float, bias: Float, from: Float, until: Float, lo: Float, least: Float = 8f, sig: Float = 0f, facing: Float = -2f, to: Shape = ink) {
-        load(d.lines[l]); curve(5); even(); if (sig > 0) soft(sig * 2 / STEP); look(bias, facing); pen(to, w, least, from, until, lo)
+        load(d.lines[l]); curve(5); even(); if (sig > 0) soft(sig * 2 / STEP); wasIn(pinnedShows[l]); look(bias, facing); pen(to, pinnedShows[l], w, least, from, until, lo)
     }
 
     /** Where the surface turns away from the viewer: the outline and the folds in front of it, joined edge by edge. */
@@ -399,34 +465,54 @@ class MuseHead {
 
     private fun fold(m: Int, ring: Boolean, w: Float, sig: Float, least: Float, side: Float, low: Float) {
         n = 0
-        for (q in 0 until m) edgePoint(chain[q])
-        if (ring) edgePoint(chain[0])
+        for (q in 0 until m) edgePoint(chain[q], q)
+        val points = if (ring) { edgePoint(chain[0], m); m + 1 } else m
         even()
-        if ((n - 1) * STEP < least) return
+        if ((n - 1) * STEP < 0.5f * least) return
+        // how much showed here a moment ago: by the skin under each point, or by its neighbours along the line
+        for (q in 0 until points) {
+            val e = chain[q % m]; val i = d.edgeA[e]; val j = d.edgeB[e]
+            chainWas[q] = max(if (skinAt[i] == frame - 1) skinShows[i] else -1f, if (skinAt[j] == frame - 1) skinShows[j] else -1f)
+        }
+        var near = -1f; var far = 99
+        for (q in 0 until points) if (chainWas[q] >= 0) { near = chainWas[q]; far = 0 } else if (++far <= 3 && near >= 0) chainWas[q] = -2 - near
+        near = -1f; far = 99
+        for (q in points - 1 downTo 0) if (chainWas[q] >= 0) { near = chainWas[q]; far = 0 } else { if (++far <= 3 && near >= 0) chainWas[q] = max(near, -2 - chainWas[q]) else chainWas[q] = max(0f, -2 - chainWas[q]) }
         // long calm curves get calmer, corners stay
         smooth(sig * 2 / STEP, ring, g); smooth(0.05f * s / STEP, ring, b)
         for (i in 0 until n) {
             val o = 4 * i; val k = exp(-(hypot(g[o] - b[o], g[o + 1] - b[o + 1]) / 2.4f).pow(2))
             for (c in 0..2) b[o + c] = g[o + c] * (1 - k) + b[o + c] * k
-            b[o + 3] = 0f
+            b[o + 3] = a[o + 3]
+            was[i] = chainWas[a[o + 3].roundToInt()]
         }
         swap()
         if (ring) { // starts where it is hidden
-            var k = 0; while (k < n && seen(a[4 * k], a[4 * k + 1], a[4 * k + 2], 0.02f)) k++
-            if (k in 1 until n) { for (i in 0 until n) System.arraycopy(a, 4 * ((i + k) % (n - 1)), b, 4 * i, 4); swap() }
+            var k = 0; while (k < n && (was[k] > FAINT || seen(a[4 * k], a[4 * k + 1], a[4 * k + 2], 0.034f))) k++
+            if (k in 1 until n) {
+                for (i in 0 until n) { val o = (i + k) % (n - 1); System.arraycopy(a, 4 * o, b, 4 * i, 4); target[i] = was[o] }
+                System.arraycopy(target, 0, was, 0, n); swap()
+            }
         }
         look(0.02f)
-        for (i in 0 until n) if (vis[i]) {
+        if (!above) for (i in 0 until n) if (vis[i]) {
             val x = abs(a[4 * i] - cx); val y = a[4 * i + 1] - cy
-            vis[i] = if (above) true else (x < side * s || y < 1.1f * s) && y < low * s
+            vis[i] = (x < side * s || y < 1.1f * s) && y < low * s
         }
-        pen(ink, w, least, 0.12f, 0.12f, 0.8f)
+        aim(least)
+        for (q in 0 until points) chainNow[q] = -1f
+        for (i in 0 until n) { shows[i] = eased(was[i], target[i]); val q = a[4 * i + 3].roundToInt(); chainNow[q] = max(chainNow[q], shows[i]) }
+        for (q in 0 until points) {
+            val e = chain[q % m]; val v = if (chainNow[q] >= 0) chainNow[q] else { var k = q; while (k > 0 && chainNow[k] < 0) k--; max(0f, chainNow[k]) }
+            for (t in 0..1) { val i = if (t == 0) d.edgeA[e] else d.edgeB[e]; if (skinNextAt[i] != frame || skinNext[i] < v) { skinNext[i] = v; skinNextAt[i] = frame } }
+        }
+        stroke(ink, w, 0f, 0f, 1f)
     }
 
-    private fun edgePoint(e: Int) {
+    private fun edgePoint(e: Int, q: Int) {
         val i = d.edgeA[e]; val j = d.edgeB[e]
         val t = nz[i] / (nz[i] - nz[j])
-        put(p[3 * i] + (p[3 * j] - p[3 * i]) * t, p[3 * i + 1] + (p[3 * j + 1] - p[3 * i + 1]) * t, p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * t, 0f)
+        put(p[3 * i] + (p[3 * j] - p[3 * i]) * t, p[3 * i + 1] + (p[3 * j + 1] - p[3 * i + 1]) * t, p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * t, q.toFloat())
     }
 
     // ---- The pictures ----------------------------------------------------------------------------------
@@ -445,50 +531,50 @@ class MuseHead {
             if (blink < 0.75f) pinned(LOWER + e, 3.2f, 0.03f, 0.5f, 0.15f, 0.6f)
             pinned(FOLD + e, 3.2f, 0.012f, 0.4f, 0.4f, 0.55f, 0.08f * s, facing = 0.12f)
         }
-        pinned(MOUTH, 5.2f, 0.035f, 0.35f, 0.35f, 0.55f, sig = 1.5f)
+        mouth()
         pinned(LIP, 3.4f, 0.015f, 0.35f, 0.35f, 0.6f, sig = 1f)
         bandEdges()
         var px = 0f; var py = 0f; var pz = 0f; val pl = d.lines[POD]
         for (i in pl) { px += p[3 * i]; py += p[3 * i + 1]; pz += p[3 * i + 2] }
         podX = px / pl.size; podY = py / pl.size; podSeen = r[8] > 0.35f && seen(podX, podY, pz / pl.size, 0.12f)
-        load(d.lines[POD]); curve(3, true); even(); look(0.08f, 0.2f); pen(pod, 3.2f, 8f, 0f, 0f, 1f)
+        load(d.lines[POD]); curve(3, true); even(); wasIn(pinnedShows[POD]); look(0.08f, 0.2f); pen(pod, pinnedShows[POD], 3.2f, 8f, 0f, 0f, 1f)
         if (clench > 0.05f) for (m in 0..3) pinned(MASS + m, 5.5f, 0.02f, 0.3f, 0.3f, 0.5f, 10f, to = muscle)
     }
 
-    /** Under 100 px: outline, eyes, mouth, band; brows only when they say something. */
-    private fun little() {
-        outline(3f, 4f, 24f, 0.80f, 1.42f)
-        for (e in 0..1) {
-            if (brows > 0.2f) { load(d.lines[BROW + 3 * e + 2]); curve(3); even(); look(0.08f, 0.2f); pen(ink, 3f, 5f, 0f, 0f, 1f) }
-            val t = eyeAt(e, 0.07f * gaze, -0.01f, d.eyeR)
-            if (r[8] < 0.3f || !seen(t[0], t[1], t[2], 0.12f)) continue
-            if (blink > 0.5f) { n = 0; for (k in -1..1) put(t[0] + 4 * k / zoom, t[1] + 1 / zoom, t[2], 1f); vis.fill(true, 0, 3); pen(ink, 3f, 0f, 0f, 0f, 1f) }
-            else dot(ink, t[0] * zoom, t[1] * zoom, 3f)
-        }
-        load(d.lines[MOUTH], 2, d.lines[MOUTH].size - 2); even(); look(0.10f); pen(ink, 3f, 4f, 0f, 0f, 1f)
-        ring(BAND_MID, 0.06f); pen(band, 5f, 8f, 0f, 0f, 1f)
-        if (clench > 0.3f) for (m in 0..1) { load(d.lines[MASS + m]); even(); look(0.05f); pen(muscle, 4f, 4f, 0f, 0f, 1f) }
+    /** The mouth at rest, its corners a touch up (a flat line looks sad from the sofa); a clench presses it flat. */
+    private fun mouth() {
+        val l = d.lines[MOUTH]; load(l); val m = n
+        val up = SMILE * (1 - clench) * s
+        for (k in 0 until m) { val u = 2f * k / (m - 1) - 1; val v = up * u * u; a[4 * k] -= r[1] * -v; a[4 * k + 1] -= r[4] * v }
+        curve(5); even(); soft(3f / STEP); wasIn(pinnedShows[MOUTH]); look(0.045f); pen(ink, pinnedShows[MOUTH], 5.2f, 8f, 0.35f, 0.35f, 0.55f)
     }
 
     /** From above, nose up: the band is the head's rim, with the nose and the ears outside it. */
     private fun top() {
         outline(4.5f, 2.2f, 10f, 9f, 9f)
         ring(BAND_MID, 9f); for (i in 0 until n) body.add(a[4 * i], a[4 * i + 1]); body.close()
-        pen(band, 7f, 0f, 0f, 0f, 1f)
+        shows.fill(1f, 0, n); stroke(band, 7f, 0f, 0f, 1f)
     }
 
-    private fun ring(l: Int, bias: Float) { load(d.lines[l]); curve(2, true); even(); if (bias > 1) vis.fill(true, 0, n) else look(bias) }
+    private fun ring(l: Int, bias: Float) { load(d.lines[l]); curve(2, true); even(); wasIn(pinnedShows[l]); if (bias < 1) look(bias) }
 
     private fun brow(e: Int) {
         val lo = d.lines[BROW + 3 * e]; val up = d.lines[BROW + 3 * e + 1]; val mid = d.lines[BROW + 3 * e + 2]
-        var f = -1; var t = -1
-        for (k in mid.indices) { val i = mid[k]; if (nz[i] > 0.05f && seen(p[3 * i], p[3 * i + 1], p[3 * i + 2], 0.03f)) { if (f < 0) f = k; t = k } }
-        if (t - f < 3) return
-        load(up, f, t + 1); curve(4)
-        for (i in 0 until n) ink.add(a[4 * i], a[4 * i + 1] - 0.7f)
-        load(lo, f, t + 1); curve(4)
-        for (i in n - 1 downTo 0) ink.add(a[4 * i], a[4 * i + 1] + 0.7f)
+        val st = pinnedShows[BROW + 3 * e]
+        for (k in mid.indices) {
+            val i = mid[k]; val h = if (st[k] > 0.5f) 0.014f else 0f
+            st[k] = eased(st[k], if (nz[i] > 0.05f - h && seen(p[3 * i], p[3 * i + 1], p[3 * i + 2], 0.03f + h)) 1f else 0f)
+        }
+        // each edge drawn towards the middle where the brow turns away
+        fun side(ids: IntArray, dy: Float, back: Boolean) {
+            n = 0
+            for (k in ids.indices) { val i = 3 * ids[k]; val m = 3 * mid[k]; val v = step(st[k]); put(p[m] + (p[i] - p[m]) * v, p[m + 1] + (p[i + 1] + dy - p[m + 1]) * v, 0f, 0f) }
+            curve(4)
+            for (q in 0 until n) { val i = if (back) n - 1 - q else q; ink.add(a[4 * i], a[4 * i + 1]) }
+        }
+        side(up, -0.7f, false); side(lo, 0.7f, true)
         ink.close()
+        if (brows > 0.05f) muscle.copyLast(ink)
     }
 
     private val tmp = FloatArray(3)
@@ -502,22 +588,28 @@ class MuseHead {
         return tmp
     }
 
+    private val eyeWas = BooleanArray(2)
+    private var eyesSide = 0f; private var eyesUp = 0f
+
     private fun eye(e: Int) {
+        val before = eyeWas[e]; eyeWas[e] = false
         if (blink > 0.8f) return
-        val turn = GAZE_RAD * gaze; val cg = cos(turn); val sg = sin(turn)
-        var shows = 0
-        fun disc(to: Shape, rad: Float, ox: Float, oy: Float, count: Boolean) {
+        val cg = cos(eyesSide); val sg = sin(eyesSide); val cu = cos(eyesUp); val su = sin(eyesUp)
+        var count = 0
+        fun disc(to: Shape, rad: Float, ox: Float, oy: Float, look: Boolean) {
             for (k in 0 until DISC) {
                 val x = rad * COS[k] + ox; val y = rad * SIN[k] + oy; val zz = sqrt(max(0f, d.eyeR * d.eyeR - x * x - y * y))
-                val t = eyeAt(e, x * cg + zz * sg, y, zz * cg - x * sg)
-                if (count && seen(t[0], t[1], t[2], 0.05f)) shows++
+                val yy = y * cu + zz * su; val zu = zz * cu - y * su
+                val t = eyeAt(e, x * cg + zu * sg, yy, zu * cg - x * sg)
+                if (look && seen(t[0], t[1], t[2], 0.05f)) count++
                 to.add(t[0], t[1])
             }
             to.close()
         }
         for (q in arrayOf(opening[e], iris[e], pupil[e])) q.clear()
         disc(iris[e], 0.078f, 0f, 0f, true)
-        if (shows < DISC / 4) return
+        if (count < (if (before) DISC / 5 else DISC / 3)) return
+        eyeWas[e] = true
         disc(pupil[e], 0.036f, 0f, 0f, false); disc(pupil[e], 0.017f, -0.030f, 0.034f, false)
         for (i in d.lines[RIM + e]) opening[e].add(p[3 * i], p[3 * i + 1])
         opening[e].close()
@@ -531,16 +623,28 @@ class MuseHead {
             val i = 3 * lo[(k + 1) % m]; val j = 3 * lo[(k + m - 1) % m]; val u = 3 * hi[k % m]; val v = 3 * lo[k % m]
             return (p[i] - p[j]) * (p[u + 1] - p[v + 1]) - (p[i + 1] - p[j + 1]) * (p[u] - p[v]) < 0
         }
-        var from = -1; for (k in 0 until m) if (faces(k + 1) && !faces(k)) { from = k + 1; break }
-        if (from < 0) return
-        var len = 0; while (len < m && faces(from + len)) len++
+        // the longest stretch that faces the viewer, a place or two of doubt in it closed: where the band is seen edge-on
+        // the sign wavers, and half of it went missing for a frame
+        var from = -1; var len = 0; var k = 0
+        while (k < m && faces(k)) k++
+        val first = k; if (first == m) return
+        while (k < first + m) {
+            if (!faces(k)) { k++; continue }
+            val a0 = k; var end = k; while (k < first + m && k - end <= 3) { if (faces(k)) end = k; k++ }
+            if (end - a0 + 1 > len) { len = end - a0 + 1; from = a0 % m }
+        }
+        if (len < 3) return
         n = 0
-        for (q in 0 until 2 * len) { val i = if (q < len) lo[(from + q) % m] else hi[(from + 2 * len - 1 - q) % m]; put(p[3 * i], p[3 * i + 1], p[3 * i + 2], 1f) }
-        val i = lo[from % m]; put(p[3 * i], p[3 * i + 1], p[3 * i + 2], 1f)
-        even(); soft(5f / STEP, true); look(0.035f); pen(band, 4.2f, 8f, 0f, 0f, 1f)
+        fun own(q: Int) = if (q % (2 * len) < len) (from + q % (2 * len)) % m else m + (from + 2 * len - 1 - q) % m
+        for (q in 0..2 * len) { val o = own(q); val i = if (o < m) lo[o] else hi[o - m]; put(p[3 * i], p[3 * i + 1], p[3 * i + 2], q.toFloat()) }
+        even(); smooth(5f / STEP, true, b)
+        for (i in 0 until n) { b[4 * i + 3] = a[4 * i + 3]; was[i] = bandShows[own(a[4 * i + 3].roundToInt())] }
+        swap(); look(0.035f); aim(8f)
+        for (q in 0 until 2 * len) bandShows[own(q)] = -1 - bandShows[own(q)]
+        for (i in 0 until n) { val o = own(a[4 * i + 3].roundToInt()); val v = eased(was[i], target[i]); shows[i] = v; bandShows[o] = max(bandShows[o], v) }
+        for (o in bandShows.indices) if (bandShows[o] < 0) bandShows[o] = -1 - bandShows[o]
+        stroke(band, 4.2f, 0f, 0f, 1f)
     }
-
-    private fun dot(to: Shape, x: Float, y: Float, rad: Float) { for (k in 0 until DISC) to.add(x + rad * COS[k], y + rad * SIN[k]); to.close() }
 
     // ---- The model ---------------------------------------------------------------------------------------
 
@@ -623,6 +727,11 @@ class MuseHead {
         /** From above, the z of the picture's middle. */
         private const val ABOVE_Z = 0.45f
         private const val GAZE_RAD = 0.70f
+        /** Raised brows go higher than the model's own: seen from the sofa. */
+        private const val BROWS_X = 1.7f
+        /** and open the eyes wider, a share of a whole blink. */
+        private const val WIDE = 0.45f
+        private const val SMILE = 0.035f
         /** Cells of the depth buffer a head unit, and its size: a head turned any way fits. */
         private const val CELLS = 72f
         private const val GW = 250
@@ -633,6 +742,11 @@ class MuseHead {
         /** No stroke gets thinner than this, px. */
         private const val THIN = 2.4f
         private const val DISC = 28
+        private const val EASE_MS = 110f
+        private const val BINS = 48
+        /** Points over which a line thins at a hidden end; below [FAINT] it is not drawn. */
+        private const val SOFT = 3
+        private const val FAINT = 0.12f
         private val COS = FloatArray(DISC) { cos(2 * PI * it / DISC).toFloat() }
         private val SIN = FloatArray(DISC) { sin(2 * PI * it / DISC).toFloat() }
 

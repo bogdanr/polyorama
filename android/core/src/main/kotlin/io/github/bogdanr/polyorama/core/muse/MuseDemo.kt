@@ -85,7 +85,7 @@ class MuseDemo(seed: Int = 1) {
                 // a nod at 8 s: chin down then up
                 val l = loop(t)
                 gyr[3 * k + 1] = if (l in 8.0..8.15) -110.0 else if (l in 8.15..8.3) 110.0 else 0.0
-                gyr[3 * k + 2] = 12 * sin(2 * PI * t / 17)
+                gyr[3 * k + 2] = 5 * sin(2 * PI * t / 17) // slow enough that glances still count
             }
             out(MuseProtocol.ACCEL, imuPacket(seqImu, acc, MuseProtocol.ACCEL_G_PER_LSB))
             // the band's own gyro signs (see MusePose.AXES)
@@ -171,7 +171,7 @@ class MuseDemo(seed: Int = 1) {
 
     companion object {
         const val LOOP_S = 40.0
-        const val GAZE_UV = 40.0
+        const val GAZE_UV = 60.0
         const val PULSE_S = 0.12
         const val REACT_S = 0.25
         const val FACE_S = 1.2
