@@ -1,6 +1,7 @@
 import java.io.ByteArrayOutputStream
 import java.awt.Image
 import java.awt.image.BufferedImage
+import java.security.MessageDigest
 import javax.imageio.ImageIO
 
 plugins {
@@ -8,26 +9,58 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Third-party payload (Magisk, busybox) and our tiny C helpers are too large /
-// not source for git. Everything is staged from the DATA toolchain at build time.
-// Override with HY300_MAGISK_DIR / HY300_HELPER_DIR.
-val magiskDir = System.getenv("HY300_MAGISK_DIR")
-    ?: "/mnt/nvme0n1p6/hy300/toolchain/magisk/arm"
-val helperDir = System.getenv("HY300_HELPER_DIR")
-    ?: "/mnt/nvme0n1p6/hy300/toolchain/provisioner-helper"
+// Everything Setup carries is built or fetched here, so any host (CI too) makes the same APK:
+//  - Magisk, the official release, pinned by its SHA-256. HY300_MAGISK_APK names a local copy.
+//  - our C helpers (helpers/*.c), static armv7 programs built with the NDK.
+val magiskVersion = "30.7"
+val magiskSha256 = "e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5"
+val magiskApk = layout.buildDirectory.file("magisk/Magisk-v$magiskVersion.apk")
+val magiskOut = layout.buildDirectory.dir("magisk/arm")
+val helperOut = layout.buildDirectory.dir("helpers")
+val magiskDir get() = magiskOut.get().asFile
+val helperDir get() = helperOut.get().asFile
 
 val stagedAssets = layout.buildDirectory.dir("generated/provisionerAssets")
-val stagedAgent = layout.buildDirectory.dir("generated/provisionerAgent")
 
-// Polyorama itself rides along (owner, 2026-11-05): Prepare installs the agent from
-// assets/polyorama/agent.apk before it roots, so one sideloaded APK sets up a unit.
-val stageAgentApk by tasks.registering(Sync::class) {
-    dependsOn(":agent:assembleDebug")
-    from(project(":agent").layout.buildDirectory.dir("outputs/apk/debug")) {
-        include("*.apk")
-        rename { "agent.apk" }
+fun sha256(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+val fetchMagisk by tasks.registering {
+    inputs.property("sha256", magiskSha256)
+    outputs.file(magiskApk)
+    doLast {
+        val out = magiskApk.get().asFile.apply { parentFile.mkdirs() }
+        val local = System.getenv("HY300_MAGISK_APK")?.let(::File)?.takeIf { it.isFile }
+        if (local != null) local.copyTo(out, overwrite = true)
+        else uri("https://github.com/topjohnwu/Magisk/releases/download/v$magiskVersion/Magisk-v$magiskVersion.apk").toURL()
+            .openStream().use { i -> out.outputStream().use { i.copyTo(it) } }
+        val got = sha256(out)
+        if (got != magiskSha256) { out.delete(); throw GradleException("Magisk $magiskVersion: SHA-256 is $got, want $magiskSha256") }
     }
-    into(stagedAgent.map { it.dir("polyorama") })
+}
+
+val unpackMagisk by tasks.registering(Sync::class) {
+    dependsOn(fetchMagisk)
+    from(zipTree(magiskApk)) {
+        include("lib/armeabi-v7a/lib*.so", "assets/stub.apk", "assets/util_functions.sh", "assets/boot_patch.sh", "assets/addon.d.sh")
+        eachFile {
+            path = if (name.endsWith(".so")) name.removePrefix("lib").removeSuffix(".so") else name
+        }
+        includeEmptyDirs = false
+    }
+    into(magiskOut)
+}
+
+val buildHelpers by tasks.registering {
+    inputs.dir(file("helpers")).withPropertyName("sources")
+    outputs.dir(helperOut)
+    doLast {
+        val bin = File(android.ndkDirectory, "toolchains/llvm/prebuilt").listFiles()?.firstOrNull()?.resolve("bin")
+            ?: throw GradleException("no NDK ${android.ndkVersion}: install \"ndk;${android.ndkVersion}\" with sdkmanager")
+        for (n in listOf("bcab", "crc32", "rawio")) exec {
+            commandLine(File(bin, "armv7a-linux-androideabi30-clang").path, "-O2", "-s", "-static", "-D_FILE_OFFSET_BITS=64",
+                "-o", File(helperDir, n).path, file("helpers/$n.c").path)
+        }
+    }
 }
 
 // The first-boot bundle (owner, 2026-11-12): the app copies assets/firstboot/ to its
@@ -39,7 +72,6 @@ val stageAgentApk by tasks.registering(Sync::class) {
 //   probe.apk           installed as root on the first boot (watchdog, run log), no extra tap
 //   bootlogo*.bmp       the power-on logo u-boot shows before Android (HY450 family: /oem/bootlogo.bmp), 1080p + 720p,
 //                       made here from the splash's first frame, so logo and animation are the same picture
-val stagedFirstBoot = layout.buildDirectory.dir("generated/provisionerFirstBoot")
 val stagedBootLogo = layout.buildDirectory.dir("generated/provisionerBootLogo")
 val bootLogoFrame = rootProject.file("agent/src/bootanim/part0/0000.png")
 
@@ -88,37 +120,51 @@ val magiskBinFiles = listOf(
     "busybox", "init-ld", "magisk", "magiskboot", "magiskinit", "magiskpolicy",
     "stub.apk", "util_functions.sh", "boot_patch.sh", "addon.d.sh",
 )
-val stageFirstBoot by tasks.registering(Sync::class) {
-    dependsOn(":agent:assembleDebug", ":probe:assembleDebug", makeBootLogo)
-    doFirst {
-        // Copied from the Magisk APK's lib/armeabi-v7a (lib<name>.so) and assets/; fail loudly.
-        for (n in magiskBinFiles) if (!File(magiskDir, n).isFile) throw GradleException("missing build input: $magiskDir/$n")
+
+/**
+ * Polyorama itself rides along (owner, 2026-11-05): Setup installs the agent from assets/polyorama/agent.apk
+ * before it roots, so one sideloaded APK sets up a unit. Each build type carries the same type of agent and
+ * probe: a release Setup installs a release, which updates itself. A tagged release passes the very APKs of
+ * the prod channel instead: -PagentApk=... -PprobeApk=... (release.yml).
+ */
+fun stageApps(type: String) {
+    val cap = type.replaceFirstChar { it.uppercase() }
+    val given = listOf("agent" to "agentApk", "probe" to "probeApk").associate { (app, prop) -> app to (findProperty(prop) as String?)?.let { rootProject.file(it) } }
+    fun apk(app: String): Any = given[app] ?: project(":$app").layout.buildDirectory.dir("outputs/apk/$type").map { d ->
+        d.asFileTree.matching { include("*.apk") }
     }
-    from(magiskDir) {
-        include(magiskBinFiles)
-        into("firstboot/magiskbin")
+    val builds = given.filterValues { it == null }.keys.map { ":$it:assemble$cap" }
+    val out = layout.buildDirectory.dir("generated/provisionerApps/$type")
+    val stage = tasks.register<Sync>("stageApps$cap") {
+        dependsOn(builds, makeBootLogo, unpackMagisk)
+        from(apk("agent")) { rename { "agent.apk" }; into("polyorama") }
+        from(apk("probe")) { rename { "probe.apk" }; into("firstboot") }
+        from(magiskOut) { include(magiskBinFiles); into("firstboot/magiskbin") }
+        from(given["agent"]?.let { zipTree(it) } ?: project(":agent").layout.buildDirectory.dir("outputs/apk/$type").map { d ->
+            d.asFileTree.matching { include("*.apk") }.files.map { zipTree(it) }
+        }) {
+            include("assets/bootanimation.zip")
+            eachFile { path = "firstboot/bootanimation.zip" }
+            includeEmptyDirs = false
+        }
+        from(stagedBootLogo)
+        into(out)
+        doLast {
+            val want = listOf("polyorama/agent.apk", "firstboot/probe.apk", "firstboot/bootanimation.zip", "firstboot/bootlogo.bmp") +
+                magiskBinFiles.map { "firstboot/magiskbin/$it" }
+            want.filterNot { out.get().file(it).asFile.isFile }.let { if (it.isNotEmpty()) throw GradleException("Setup would miss $it") }
+        }
     }
-    from(project(":agent").layout.buildDirectory.dir("outputs/apk/debug").map { d ->
-        d.asFileTree.matching { include("*.apk") }.files.map { zipTree(it) }
-    }) {
-        include("assets/bootanimation.zip")
-        eachFile { path = "firstboot/bootanimation.zip" }
-        includeEmptyDirs = false
-    }
-    from(project(":probe").layout.buildDirectory.dir("outputs/apk/debug")) {
-        include("*.apk")
-        rename { "probe.apk" }
-        into("firstboot")
-    }
-    from(stagedBootLogo)
-    into(stagedFirstBoot)
+    android.sourceSets.getByName(type).assets.srcDir(out)
+    tasks.matching { it.name == "pre${cap}Build" }.configureEach { dependsOn(stage) }
 }
 
 val stageProvisionerAssets by tasks.registering {
+    dependsOn(unpackMagisk, buildHelpers)
     // Without declared inputs Gradle keeps a stale staged dir when a profile or
     // a helper binary changes, and the APK silently ships the old ones.
-    inputs.dir(helperDir).withPropertyName("helperDir")
-    inputs.dir(magiskDir).withPropertyName("magiskDir")
+    inputs.dir(helperOut).withPropertyName("helperDir")
+    inputs.dir(magiskOut).withPropertyName("magiskDir")
     inputs.dir(rootProject.file("provisioner/profiles")).withPropertyName("profiles")
     outputs.dir(stagedAssets)
     doLast {
@@ -166,18 +212,17 @@ val stageProvisionerAssets by tasks.registering {
 android {
     namespace = "io.github.bogdanr.polyorama.provisioner"
     compileSdk = 34
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "io.github.bogdanr.polyorama.provisioner"
         minSdk = 30
         targetSdk = 30
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (rootProject.extra["gitVersionCode"] as Int?) ?: 1
+        versionName = (rootProject.extra["gitDescribe"] as String?) ?: "0.1"
     }
 
     sourceSets["main"].assets.srcDir(stagedAssets)
-    sourceSets["main"].assets.srcDir(stagedAgent)
-    sourceSets["main"].assets.srcDir(stagedFirstBoot)
     // An APK is already a zip: store it as is, so it can be streamed straight into the installer.
     androidResources { noCompress += "apk" }
 
@@ -193,4 +238,5 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(stageProvisionerAssets, stageAgentApk, stageFirstBoot) }
+tasks.named("preBuild") { dependsOn(stageProvisionerAssets) }
+for (type in listOf("debug", "dev", "release")) stageApps(type)

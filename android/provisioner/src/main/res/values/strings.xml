@@ -1,28 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Polyorama Provisioner</string>
+    <string name="app_name">Polyorama Setup</string>
     <string name="subtitle">Projector setup</string>
-    <string name="idle">Ready. Press Set up this projector to install Polyorama, root the unit and make it the home screen. Survey only inspects, and changes nothing.</string>
+    <string name="idle">Installs Polyorama and makes it the home screen, roots the projector, and turns off the maker’s store, ads and tracking. It takes a few minutes. If you have a USB stick, leave it in: a rescue copy is saved on it.\n\nCheck only looks at the projector and changes nothing.</string>
     <string name="set_up">Set up this projector</string>
+    <string name="survey">Check</string>
     <string name="installing_polyorama">Installing Polyorama…</string>
-    <string name="confirm_polyorama">Confirm the Polyorama install on screen, then wait.</string>
-    <string name="polyorama_failed">Polyorama install failed. See the log below.</string>
-    <string name="done_open_polyorama">Done. Power-cycle the projector; Polyorama comes up by itself.</string>
+    <string name="confirm_polyorama">Press Install on the next screen, then wait.</string>
+    <string name="polyorama_failed">Polyorama was not installed. Nothing else was changed. Press the button to try again; the reason is in the log below.</string>
+    <string name="done_open_polyorama">Done. Unplug the projector and plug it back in; Polyorama starts by itself.</string>
+    <string name="done_power_cycle">Done. Unplug the projector and plug it back in to finish.</string>
     <string name="pc_title">Almost done!</string>
     <string name="pc_intro">Now restart the projector by hand:</string>
     <string name="pc_step1">Unplug the power cable</string>
     <string name="pc_step2">Wait 5 seconds</string>
     <string name="pc_step3">Plug it back in</string>
     <string name="pc_footer">It will turn on and finish on its own.\nThis takes about a minute.</string>
-    <string name="surveying">Surveying…</string>
-    <string name="survey_done">Survey complete. See the details below.</string>
+    <string name="surveying">Checking…</string>
+    <string name="survey_done">This projector is supported. Nothing was changed.</string>
     <string name="check_done">Check complete. Nothing was written. See the details below.</string>
-    <string name="running">Working… do not power off.</string>
-    <string name="done_power_cycle">Done. Power-cycle the projector to finish.</string>
-    <string name="failed">Failed. See the log below.</string>
-    <string name="survey">Survey</string>
-    <string name="prepare">Prepare</string>
-    <string name="confirm_running_slot_title">Patch the running boot slot?</string>
-    <string name="confirm_running_slot_body">This projector has no bootable second slot, so the boot image it is running from will be patched in place.\n\nIf the patch is bad, the unit stops at the logo and only a USB recovery stick brings it back. If a USB stick is inserted now, the recovery files are saved on it too. Keep the projector powered and do not unplug it until it has rebooted.</string>
-    <string name="confirm_running_slot_ok">Patch and reboot later</string>
+    <string name="running">Working… Do not unplug the projector.</string>
+    <string name="not_supported">Setup does not know this projector (%1$s), so it was not rooted and the maker’s apps are still on. Polyorama itself may still work: look for it among your apps.</string>
+    <string name="refused">Setup stopped before changing the system, because something is not as expected on this projector. The reason is in the last lines below.</string>
+    <string name="failed">Something went wrong (code %1$d). Leave the projector plugged in and try again. If it fails again, take a photo of the lines below and open an issue at github.com/bogdanr/polyorama.</string>
+    <string name="confirm_running_slot_title">There is no spare copy to fall back on</string>
+    <string name="confirm_running_slot_body">On this projector Setup has to change the very system it starts from.\n\nIf that goes wrong, the projector stops at the logo, and only a rescue USB stick brings it back. If a USB stick is in now, the rescue files are saved on it.\n\nDo not unplug the projector until Setup says so.</string>
+    <string name="confirm_running_slot_ok">Continue</string>
 </resources>

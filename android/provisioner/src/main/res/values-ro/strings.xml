@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Polyorama Setup</string>
+    <string name="subtitle">Pregătirea proiectorului</string>
+    <string name="idle">Instalează Polyorama și o face ecranul principal, face root și oprește magazinul, reclamele și urmărirea puse de producător. Durează câteva minute. Dacă ai un stick USB, lasă-l conectat: pe el se salvează o copie de rezervă.\n\nVerifică doar se uită la proiector și nu schimbă nimic.</string>
+    <string name="set_up">Pregătește proiectorul</string>
+    <string name="survey">Verifică</string>
+    <string name="installing_polyorama">Se instalează Polyorama…</string>
+    <string name="confirm_polyorama">Apasă Instalați pe ecranul următor, apoi așteaptă.</string>
+    <string name="polyorama_failed">Polyorama nu a fost instalată. Nu s-a schimbat nimic altceva. Apasă butonul ca să încerci din nou; motivul e în jurnalul de mai jos.</string>
+    <string name="done_open_polyorama">Gata. Scoate proiectorul din priză și pune-l la loc; Polyorama pornește singură.</string>
+    <string name="done_power_cycle">Gata. Scoate proiectorul din priză și pune-l la loc ca să se termine.</string>
+    <string name="pc_title">Aproape gata!</string>
+    <string name="pc_intro">Acum repornește proiectorul cu mâna:</string>
+    <string name="pc_step1">Scoate cablul din priză</string>
+    <string name="pc_step2">Așteaptă 5 secunde</string>
+    <string name="pc_step3">Pune-l la loc</string>
+    <string name="pc_footer">Pornește și termină singur.\nDurează cam un minut.</string>
+    <string name="surveying">Se verifică…</string>
+    <string name="survey_done">Proiectorul acesta e cunoscut și poate fi pregătit. Nu s-a schimbat nimic.</string>
+    <string name="check_done">Verificare încheiată. Nu s-a scris nimic. Detaliile sunt mai jos.</string>
+    <string name="running">Se lucrează… Nu scoate proiectorul din priză.</string>
+    <string name="not_supported">Setup nu cunoaște proiectorul acesta (%1$s), așa că nu a făcut root și aplicațiile producătorului sunt încă pornite. Polyorama poate merge și așa: caut-o printre aplicații.</string>
+    <string name="refused">Setup s-a oprit înainte să schimbe sistemul, fiindcă ceva nu e cum se aștepta pe proiectorul acesta. Motivul e în ultimele rânduri de mai jos.</string>
+    <string name="failed">Ceva nu a mers (cod %1$d). Lasă proiectorul în priză și încearcă din nou. Dacă nu merge nici așa, fotografiază rândurile de mai jos și deschide un issue la github.com/bogdanr/polyorama.</string>
+    <string name="confirm_running_slot_title">Nu există o copie de rezervă</string>
+    <string name="confirm_running_slot_body">Pe proiectorul acesta, Setup trebuie să schimbe chiar sistemul din care pornește.\n\nDacă ceva nu merge bine, proiectorul rămâne la logo și îl readuce doar un stick USB de salvare. Dacă ai acum un stick conectat, fișierele de salvare se pun pe el.\n\nNu scoate proiectorul din priză până nu îți spune Setup.</string>
+    <string name="confirm_running_slot_ok">Continuă</string>
+</resources>

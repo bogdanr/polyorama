@@ -13,3 +13,5 @@ The Sun's H-alpha surface map (`android/agent/src/main/assets/sky/sun_halpha.web
 The mask of Tutankhamun in the README and on the site is "Tutankhamon mask" by thedragon3d, https://sketchfab.com/3d-models/tutankhamon-mask-ff2de7e95c7648ca960b8902a7c7e748, licensed under CC BY 4.0; drawn by Polyorama. The scanned artefacts of Archaeology each have their own licence, listed in `android/tools/archeology/catalog.src.json`.
 
 The fonts Cormorant Garamond and Jost are under the SIL Open Font License; the texts are beside the fonts.
+
+- **Magisk** and **BusyBox** (inside Polyorama Setup): [Magisk](https://github.com/topjohnwu/Magisk/tree/v30.7) 30.7, GPL-3.0; its BusyBox, GPL-2.0, [source](https://github.com/topjohnwu/ndk-busybox). Both unchanged.

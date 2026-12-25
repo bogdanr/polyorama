@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-25
+- en: Polyorama Setup, which prepares a new projector from one USB stick, comes with every release, in English and Romanian
+  ro: Polyorama Setup, care pregătește un proiector nou de pe un singur stick USB, vine cu fiecare versiune, în engleză și română
 - en: With a USB sound card (5.1 speakers), the volume starts at 30% at most when the projector starts and when Plex, YouTube or another video app opens; holding volume up stops at 80%, press again to go higher
   ro: Cu o placă de sunet USB (boxe 5.1), volumul pornește de la cel mult 30% la pornirea proiectorului și când se deschide Plex, YouTube sau altă aplicație video; ținut apăsat, volumul se oprește la 80%, apasă din nou ca să urci mai mult
 

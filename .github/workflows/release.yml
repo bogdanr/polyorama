@@ -1,7 +1,8 @@
 # A v* tag (monthly, e.g. v2026.11) is a production release (plan updates-v1):
 #  1. promotes the beta built from the tag's commit to the prod channel of the Polyorama bucket
 #     (updates/latest.json; the very same APKs the beta walls ran; see update-beta.yml),
-#  2. builds the phone app (:remote) and attaches it with the projector APK to a GitHub release
+#  2. builds the phone app (:remote) and Polyorama Setup (:provisioner, with the prod APKs inside) and
+#     attaches them with the projector APK to a GitHub release
 #     whose notes are the changelog lines (android/CHANGELOG.md).
 #
 # Repository secrets (Settings > Secrets and variables > Actions):
@@ -44,7 +45,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Install NDK and CMake
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1" > /dev/null
 
       - name: Decode keystore
         env:
@@ -71,19 +72,32 @@ jobs:
           R2_ACCOUNT: ${{ secrets.R2_ACCOUNT }}
         run: python3 -I tools/release/publish_update.py promote --commit "$(git rev-parse HEAD)" --wait-s 3600
 
-      - name: Collect APKs
+      - name: Build Polyorama Setup
+        env:
+          POLYORAMA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          POLYORAMA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          POLYORAMA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           # Names without the version: the README and the site link to releases/latest/download/<name>.
-          mkdir -p "$RUNNER_TEMP/dist"
+          D="$RUNNER_TEMP/dist"; mkdir -p "$D" "$RUNNER_TEMP/prod"
           if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
-            # The projector APK is the prod one on the bucket (the same bytes the walls install).
+            # Setup carries, and the release offers, the prod APKs of the bucket (the same bytes the walls install).
             # curl, not urllib: Cloudflare answers Python's default User-Agent with 403 (v2026.12, 2026-12-12).
-            url=$(curl -fsSL "https://polyorama.vpn.cafe/updates/latest.json?t=$(date +%s)" | python3 -I -c 'import json,sys; m=json.load(sys.stdin); print("https://polyorama.vpn.cafe/"+m["channels"]["prod"]["apps"]["agent"]["path"])')
-            curl -fsSL "$url" -o "$RUNNER_TEMP/dist/polyorama-projector.apk"
-            python3 -I tools/release/publish_update.py notes prod > /dev/null # (sanity: the manifest reads)
+            curl -fsSL "https://polyorama.vpn.cafe/updates/latest.json?t=$(date +%s)" -o "$RUNNER_TEMP/latest.json"
+            for app in agent probe; do
+              path=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["channels"]["prod"]["apps"][sys.argv[2]]["path"])' "$RUNNER_TEMP/latest.json" $app)
+              curl -fsSL "https://polyorama.vpn.cafe/$path" -o "$RUNNER_TEMP/prod/$app.apk"
+            done
+            ./gradlew --no-daemon :provisioner:assembleRelease "-PagentApk=$RUNNER_TEMP/prod/agent.apk" "-PprobeApk=$RUNNER_TEMP/prod/probe.apk"
+            cp "$RUNNER_TEMP/prod/agent.apk" "$D/polyorama-projector.apk"
+          else
+            ./gradlew --no-daemon :provisioner:assembleRelease
+            cp agent/build/outputs/apk/release/agent-release.apk "$D/polyorama-projector.apk"
           fi
-          cp remote/build/outputs/apk/release/remote-release.apk "$RUNNER_TEMP/dist/polyorama-phone.apk"
-          (cd "$RUNNER_TEMP/dist" && sha256sum *.apk > SHA256SUMS && ls -l)
+          cp provisioner/build/outputs/apk/release/provisioner-release.apk "$D/polyorama-setup.apk"
+          cp remote/build/outputs/apk/release/remote-release.apk "$D/polyorama-phone.apk"
+          for f in "$D"/*.apk; do "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$f"; done
+          (cd "$D" && sha256sum *.apk > SHA256SUMS && ls -l)
 
       - uses: actions/upload-artifact@v4
         with:

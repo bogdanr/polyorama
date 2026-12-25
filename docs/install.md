@@ -19,7 +19,7 @@ Setup looks at the chip, the Android version and the board before it writes anyt
 
 - Installs Polyorama and makes it the home screen.
 - Installs a small helper that restarts Polyorama if it ever stops.
-- Roots the projector with [Magisk](https://github.com/topjohnwu/Magisk), by changing the boot image the projector is running from.
+- Roots the projector with [Magisk](https://github.com/topjohnwu/Magisk) 30.7, the unchanged official release, by changing the boot image the projector is running from.
 - Shows the Polyorama picture while the projector starts, on the models that allow it.
 - Removes `com.hotack.silentsdk` and `com.hotack.screensaversdk` if the projector has them: the hidden loaders described by [security researchers](../README.md#the-malware).
 - Blocks the addresses of the maker's store, advertising and telemetry, and those published for the malware.

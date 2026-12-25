@@ -4,6 +4,7 @@ The Gradle project is in `android/`.
 
 - **JDK 17** and **Android SDK 34** (`build-tools;34.0.0`). The native parts (sound, music visuals, Kinect) need NDK `26.3.11579264` and CMake `3.22.1`.
 - Build the app: `./gradlew :agent:assembleDebug`
+- Build Polyorama Setup: `./gradlew :provisioner:assembleRelease`. It downloads Magisk 30.7 from its official release, checks it against a fixed SHA-256, and builds the three small programs in `provisioner/helpers/`. It needs `xz`.
 - The probe (a developer tool that answers the privilege and rendering questions on a real unit): `./gradlew :probe:assembleDebug`
 - Unit tests for the shared logic: `./gradlew :core:test`
 - The Home Assistant integration is plain Python; test it against a Home Assistant checkout.

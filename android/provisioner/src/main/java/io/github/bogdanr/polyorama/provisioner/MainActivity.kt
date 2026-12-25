@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -34,11 +35,10 @@ import java.util.concurrent.Executors
  * needed to start: the units ship SELinux permissive and this uid can open
  * /dev/block/mmcblk0 for write.
  *
- * Binaries (magiskboot, busybox, magiskinit, bcab, crc32) and the Magisk
- * payload are staged into assets/ by build.gradle.kts from the host toolchain;
- * they are not in git.
+ * Magisk (magiskboot, busybox, magiskinit, the payload) is the official release, fetched and
+ * checked by build.gradle.kts, which also builds our helpers (bcab, crc32, rawio) from helpers/.
  *
- * Headless (bin/hy300-provision, 2026-10-28): an intent with `action=survey|check|apply`
+ * Headless, debug builds only (bin/hy300-provision, 2026-10-28): an intent with `action=survey|check|apply`
  * starts the run without a tap and finishes when it is over. `check` does everything up to the
  * flash (dump, patch, verify, recovery set) and writes nothing to the eMMC. The result is left in
  * files/provision/status.txt (`running <mode>` -> `ok <mode>` / `fail <rc>` /
@@ -190,6 +190,8 @@ class MainActivity : Activity() {
      * runs with no tap at all. Used by bin/hy300-provision.
      */
     private fun handleIntent(intent: Intent?) {
+        // Test builds only: in a published one any app on the projector could root it without asking.
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val action = intent?.getStringExtra(EXTRA_ACTION) ?: return
         if (action != "survey" && action != "check" && action != "apply") return
         headless = true
@@ -310,7 +312,7 @@ class MainActivity : Activity() {
 
                 writeStatus(if (rc != 0) "fail $rc" else "ok $mode")
                 if (rc != 0) {
-                    setStatus(getString(R.string.failed, rc), ALERT)
+                    setStatus(why(rc), ALERT)
                 } else setStatus(
                     when {
                         mode == "survey" -> getString(R.string.survey_done)
@@ -326,12 +328,19 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 append("error: ${e.javaClass.simpleName}: ${e.message}")
                 writeStatus("fail -1")
-                setStatus(getString(R.string.failed, -1))
+                setStatus(getString(R.string.failed, -1), ALERT)
                 if (headless) ui.post { finish() }
             } finally {
                 setBusy(false)
             }
         }
+    }
+
+    /** provision.sh's exit codes, for people. 2 and 3 stop before anything is written. */
+    private fun why(rc: Int) = when (rc) {
+        2 -> getString(R.string.not_supported, android.os.Build.MODEL)
+        3 -> getString(R.string.refused)
+        else -> getString(R.string.failed, rc)
     }
 
     // ------------------------------------------------------------------ Polyorama install
