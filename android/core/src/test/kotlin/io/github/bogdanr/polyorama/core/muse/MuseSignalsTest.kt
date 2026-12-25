@@ -92,8 +92,8 @@ class MuseSignalsTest {
     fun glanceIsAnOppositeSwingNotABlink() {
         val rate = MuseProtocol.EEG_HZ
         val rnd = Random(5)
-        // AF7 up and AF8 down for 1 s at 6 s (a glance right and back), both up for 0.3 s at 12 s (a
-        // blink), the other way at 15 s (a glance left and back)
+        // AF7 up and AF8 down for 1 s at 6 s (a glance left and back), both up for 0.3 s at 12 s (a
+        // blink), the other way at 15 s (a glance right and back)
         val h = history(20.0) { i, ch ->
             val s = i.toDouble() / rate
             val noise = rnd.nextDouble(-5.0, 5.0)
@@ -104,7 +104,7 @@ class MuseSignalsTest {
         val g = MuseGlance()
         val out = ArrayList<MuseGlance.Event>()
         g.update(h, true, out)
-        assertEquals(listOf(MuseGlance.Event.Right, MuseGlance.Event.Left), out, "two glances; the returns and the blink ignored")
+        assertEquals(listOf(MuseGlance.Event.Left, MuseGlance.Event.Right), out, "two glances; the returns and the blink ignored")
         val g2 = MuseGlance(); val out2 = ArrayList<MuseGlance.Event>()
         g2.update(h, false, out2)
         assertTrue(out2.isEmpty(), "no events without contact")
@@ -131,6 +131,64 @@ class MuseSignalsTest {
         assertTrue(out.isEmpty(), "no brows on a clench or a blink: $out")
     }
 
+    /** What the owner's band shows (2026-12-25): a 0.2 s pulse per eye movement, no lasting level. */
+    @Test
+    fun glanceIsAPulseOnARealBand() {
+        val rnd = Random(6)
+        fun bump(s: Double, at: Double) = exp(-((s - at) / 0.08) * ((s - at) / 0.08))
+        val h = history(20.0) { i, ch ->
+            val s = i.toDouble() / MuseProtocol.EEG_HZ
+            val v = 20 * (bump(s, 6.4) - bump(s, 7.9) - bump(s, 13.4) + bump(s, 14.9))
+            rnd.nextDouble(-4.0, 4.0) + when (ch) { 1 -> v; 2 -> -v; else -> 0.0 }
+        }
+        val out = ArrayList<MuseGlance.Event>()
+        MuseGlance().update(h, true, out)
+        assertEquals(listOf(MuseGlance.Event.Left, MuseGlance.Event.Right), out)
+    }
+
+    @Test
+    fun slowBreathingIsFound() {
+        val b = MuseBreath(); val rnd = Random(8)
+        for (t in 0 until (MuseBreath.HZ * 60).toInt()) {
+            val s = t / MuseBreath.HZ
+            b.put(MuseBreath.Source.LEVEL, 500_000 + 300 * sin(2 * PI * 5.0 / 60 * s) + 2 * s + rnd.nextDouble(-100.0, 100.0)); b.tick()
+        }
+        assertEquals(5.0, b.rate, 0.6)
+    }
+
+    /** One ear loses a packet now and then: the pair stays on the same moment, so blinks still count. */
+    @Test
+    fun blinksSurviveLostPackets() {
+        val m = Muse(); val evs = ArrayList<Muse.Event>(); val n = MuseProtocol.EEG_PER_PACKET; val uv = DoubleArray(n)
+        val at = listOf(6.0, 9.0, 12.0, 15.0, 18.0)
+        for (p in 0 until 21 * MuseProtocol.EEG_HZ / n) for (ch in 0 until 4) {
+            if (ch == 3 && p == 0 || ch == 0 && p in listOf(40, 90, 91, 180)) continue
+            for (k in 0 until n) {
+                val s = (p * n + k).toDouble() / MuseProtocol.EEG_HZ
+                val blink = at.sumOf { a -> if (s in a..a + 0.3) 250 * sin(PI * (s - a) / 0.3) else 0.0 }
+                uv[k] = 10 * sin(2 * PI * 10 * s) - if (ch == 0 || ch == 3) blink else 0.0
+            }
+            m.feed(MuseProtocol.EEG[ch], MuseDemo.eegPacket(p, uv), (p + 1) * n * 1000L / MuseProtocol.EEG_HZ, evs)
+        }
+        assertEquals(at.size, evs.count { it.name == "blink" }, "events: ${evs.map { it.name }}")
+    }
+
+    /** The band pushed into place leaves the ears at another level: blinks after it still count. */
+    @Test
+    fun blinksAreFoundAfterTheBandMoved() {
+        val e = MuseEeg(); val evs = ArrayList<MuseEeg.Event>(); val n = MuseProtocol.EEG_PER_PACKET; val buf = DoubleArray(n)
+        for (p in 0 until 20 * MuseProtocol.EEG_HZ / n) for (ch in 0 until 4) {
+            for (k in 0 until n) {
+                val i = p * n + k; val s = i.toDouble() / MuseProtocol.EEG_HZ
+                val moved = if (s in 4.0..5.0) -700 * sin(PI * (s - 4.0) / 2) else if (s > 5) -700.0 else 0.0
+                val blink = listOf(10.0, 13.0, 16.0).sumOf { a -> if (s in a..a + 0.3) 250 * sin(PI * (s - a) / 0.3) else 0.0 }
+                buf[k] = 10 * sin(2 * PI * 10 * s) + if (ch == 0 || ch == 3) moved - blink else 0.0
+            }
+            e.addPacket(ch, buf, events = evs)
+        }
+        assertTrue(evs.count { it is MuseEeg.Event.Blink } >= 3, "blinks: ${evs.map { it.name }}")
+    }
+
     /** The demo band's lab faces reach the wall's detectors: glances both ways, brows, a clench. */
     @Test
     fun demoGlancesAndFacesAreDetected() {
@@ -146,15 +204,16 @@ class MuseSignalsTest {
             }
         }
         // eyes open from 0 to 15 s of the demo's loop (blinks at 0, 4.7, 9.4, 14.1 s), closed after
-        advance(3.0)
-        demo.gaze(3.0, 1); advance(4.5); demo.gaze(4.5, 0); advance(6.0)
+        advance(2.6)
+        // (each return ends before the next blink: one that falls inside a blink is not seen)
+        demo.gaze(2.6, 1); advance(4.0); demo.gaze(4.0, 0); advance(6.0)
         demo.gaze(6.0, -1); advance(7.5); demo.gaze(7.5, 0); advance(16.0)
         demo.face(16.0, "brows"); advance(20.0)
         demo.face(20.0, "clench"); advance(24.0)
         fun firstIn(name: String, from: Double, to: Double) = seen.any { it.second == name && it.first in from..to }
-        assertTrue(firstIn("look_right", 3.0, 4.0), "glance right: $seen")
+        assertTrue(firstIn("look_right", 2.6, 3.6), "glance right: $seen")
         assertTrue(firstIn("look_left", 6.0, 7.0), "glance left: $seen")
-        assertTrue(seen.none { it.second.startsWith("look_") && (it.first in 4.5..6.0 || it.first > 7.5) }, "returns to the centre are no glances: $seen")
+        assertTrue(seen.none { it.second.startsWith("look_") && (it.first in 4.0..6.0 || it.first > 7.5) }, "returns to the centre are no glances: $seen")
         assertTrue(firstIn("brows", 16.0, 17.5), "brows: $seen")
         assertTrue(firstIn("clench", 20.0, 21.5), "clench: $seen")
         assertTrue(seen.none { it.second == "brows" && it.first in 20.0..22.0 }, "a clench is no brows: $seen")
@@ -178,7 +237,7 @@ class MuseSignalsTest {
             if (t0 < 0) t0 = t
             evs.clear()
             m.feed(u, p, t, evs)
-            for (e in evs) if (e is Muse.Event.Glance || e is Muse.Event.Brows || e is Muse.Event.Eeg) counts.merge(e.name, 1, Int::plus)
+            for (e in evs) if (e is Muse.Event.Glance || e is Muse.Event.Brows || e is Muse.Event.Eeg) { counts.merge(e.name, 1, Int::plus); println("EV $t ${e.name}") }
             if (t - t0 >= nextPrint) {
                 nextPrint += 15_000
                 m.snap(snap, t)

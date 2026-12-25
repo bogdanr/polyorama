@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-24
+- en: Muse: blinks, raised eyebrows, looks left and right and slow breathing are found much better, and mains hum no longer reads as a poor contact. In the Muse lab the mind reader now says its guess first, then asks if it was right
+  ro: Muse: clipitul, sprâncenele ridicate, privirile la stânga și la dreapta și respirația lentă sunt recunoscute mult mai bine, iar brumul de la rețea nu mai apare drept contact slab. În laboratorul Muse, cititorul de gânduri spune întâi ce crede, apoi te întreabă dacă a ghicit
 - en: HY300HIFI: the lamp really goes off, with Power and after the set time; before, the picture stayed lit
   ro: HY300HIFI: lampa se stinge cu adevărat, din Power și după timpul ales; înainte imaginea rămânea aprinsă
 - en: The lamp goes off by itself after the set time even when another home's projector nearby keeps asking to be joined

@@ -202,7 +202,7 @@ class MuseOptics(val rate: Int = MuseProtocol.PPG_HZ) {
 /**
  * MS2, breathing: rate (and how sure) from what breath moves: the optics' slow level, the pulse's
  * size, the heart rate (it speeds up breathing in, slows breathing out) and the head's small nod when
- * still. Each is sampled at [HZ], its spectrum over the last [WINDOW_S] s gives a peak between 6 and
+ * still. Each is sampled at [HZ], its spectrum over the last [WINDOW_S] s gives a peak between 4 and
  * 36 breaths a minute and a quality (the peak's share of the slow band); the agreeing sources are
  * averaged. During a breath hold the peaks fade: [confidence] drops.
  */
@@ -261,7 +261,9 @@ class MuseBreath {
             for (k in 1 until n / 2) {
                 val f = k * df; val p = re[k] * re[k] + im[k] * im[k]
                 if (f in 0.05..1.0) total += p
-                if (f in MIN_HZ..MAX_HZ && p > peakP) { peakP = p; peakK = k }
+                val below = re[k - 1] * re[k - 1] + im[k - 1] * im[k - 1]
+                // a real peak only: a slow drift falls off from the lowest bin
+                if (f in MIN_HZ..MAX_HZ && p > peakP && p > below) { peakP = p; peakK = k }
             }
             if (peakK < 1 || total <= 0) continue
             val pm = re[peakK - 1].let { it * it + im[peakK - 1] * im[peakK - 1] }
@@ -290,19 +292,21 @@ class MuseBreath {
     companion object {
         const val HZ = 4.0
         const val WINDOW_S = 32.0
-        const val MIN_HZ = 0.1
+        /** 3.8 a minute: at rest the owner breathes 5 to 6 a minute, under the 6 this used to start at. */
+        const val MIN_HZ = 0.06
         const val MAX_HZ = 0.6
         const val MIN_QUALITY = 0.3
     }
 }
 
 /**
- * MS3, glances: the eyes are a dipole (cornea +), so looking left raises the side the eyes turn to and
- * lowers the other: AF7 and AF8 swing apart, while a blink moves both alike (and shows behind the
- * ears, see [MuseEeg]). Reads aligned samples from the [MuseHistory]: the forehead pair's difference,
- * low-passed, against its own slow level; a swing past [GLANCE_UV] that rises within [RISE_S] is a
- * glance. [gaze] is that difference scaled to about -1 (left) .. 1 (right), drifting back to 0 as the
- * slow level follows. [SIGN] is a first guess, set from the owner's Eyes recording.
+ * MS3, glances: the eyes are a dipole (cornea +), so turning them raises the electrode they turn to and
+ * lowers the other: AF7 and AF8 swing apart, while a blink moves both alike. The band does not hold that
+ * level: in the owner's Eyes part (2026-12-25) each jump of the eyes showed as a pulse of about 0.2 s,
+ * 16-62 uV between AF7 and AF8, and nothing after it. So this looks for the pulse: the pair's difference,
+ * [HP_HZ]-[LP_HZ], past [GLANCE_UV] for [HOLD_S], bigger than what both move together and while the ears
+ * are quiet (blinks and faces swing them). An opposite pulse within [RETURN_S] is the eyes coming back;
+ * a much smaller one is the filter's rebound. Reads aligned samples from the [MuseHistory].
  */
 class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
     sealed class Event(val name: String) {
@@ -311,21 +315,27 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
     }
 
     private var done = 0L
-    private val lp1 = Biquad.lowpass(8.0, rate)
-    private val lp2 = Biquad.lowpass(8.0, rate)
-    private val sumLp1 = Biquad.lowpass(8.0, rate)
-    private val sumLp2 = Biquad.lowpass(8.0, rate)
-    private var slow = Double.NaN
-    private var slowSum = Double.NaN
-    private val recent = DoubleArray((RISE_S * rate).toInt() + 1)
+    private var seen = 0L
+    private fun band() = arrayOf(Biquad.highpass(HP_HZ, rate), Biquad.lowpass(LP_HZ, rate))
+    private var apartF = band()
+    private var togetherF = band()
+    private var earsF = band()
+    private var d0 = 0.0
+    private var f0 = 0.0
+    private var e0 = 0.0
+    private val ears = DoubleArray((EARS_S * rate).toInt())
     private var armed = true
     private var held = 0
-    /** Sign of the last glance and when (sample): the swing back to the centre is not a glance the other way. */
+    private var refractory = 0
+    /** Sign of the last glance (0 = the eyes came back), its size and when (sample). */
     private var lastSign = 0
+    private var lastPeak = 0.0
     private var lastAt = -1_000_000L
 
-    /** -1 (looking left) .. 1 (right), 0 ahead. */
-    var gaze = 0.0; private set
+    /** Where the eyes went: -1 (left), 1 (right), 0 ahead or back. */
+    val gaze: Double get() = if (seen - lastAt < RETURN_S * rate) lastSign.toDouble() else 0.0
+
+    private fun run(f: Array<Biquad>, x: Double): Double { var y = x; for (b in f) y = b.process(y); return y }
 
     /** Processes the history's new aligned samples; events go to [out] only while [fitted] (both forehead electrodes touch). */
     fun update(h: MuseHistory, fitted: Boolean, out: MutableList<Event>?) {
@@ -333,57 +343,69 @@ class MuseGlance(val rate: Int = MuseProtocol.EEG_HZ) {
         if (done < h.start) done = h.start
         while (done < end) {
             val j = (done % h.cap).toInt()
-            val d = (h.data[1][j] - h.data[2][j]).toDouble()
-            val x = lp2.process(lp1.process(d))
-            // what both move alike (a blink, a look up or down): a glance swings them apart, not together
-            val sm = sumLp2.process(sumLp1.process((h.data[1][j] + h.data[2][j]) / 2.0))
-            if (slow.isNaN()) { slow = x; slowSum = sm }
-            slow += (x - slow) / (SLOW_S * rate)
-            slowSum += (sm - slowSum) / (SLOW_S * rate)
-            val dev = x - slow
-            val together = abs(sm - slowSum)
-            recent[(done % recent.size).toInt()] = dev
-            gaze = (SIGN * dev / (2 * GLANCE_UV)).coerceIn(-1.0, 1.0)
-            if (armed) {
-                val old = recent[((done + 1) % recent.size).toInt()]
-                if (abs(dev) > GLANCE_UV && abs(dev - old) > GLANCE_UV * 0.7 && abs(dev) / 2 > together * APART) {
-                    if (++held >= (HOLD_S * rate).toInt()) {
-                        armed = false; held = 0
-                        val sign = if (SIGN * dev < 0) -1 else 1
-                        if (sign == -lastSign && done - lastAt < RETURN_S * rate) {
-                            // back to the centre: the slow level jumps there with the eyes
-                            slow = x; lastSign = 0
-                        } else {
-                            lastSign = sign; lastAt = done
-                            if (fitted) out?.add(if (sign < 0) Event.Left else Event.Right)
-                        }
-                    }
-                } else held = 0
-            } else if (abs(dev) < GLANCE_UV * 0.4) armed = true
-            done++
+            val af7 = h.data[1][j].toDouble(); val af8 = h.data[2][j].toDouble(); val ear = (h.data[0][j] + h.data[3][j]) / 2.0
+            if (seen == 0L) { d0 = af7 - af8; f0 = (af7 + af8) / 2; e0 = ear }
+            val d = run(apartF, af7 - af8 - d0)
+            val together = abs(run(togetherF, (af7 + af8) / 2 - f0))
+            ears[(seen % ears.size).toInt()] = abs(run(earsF, ear - e0))
+            done++; seen++
+            if (seen < SETTLE_S * rate) continue
+            if (refractory > 0) { refractory--; if (d * lastDir > lastPeak) lastPeak = d * lastDir; continue }
+            if (!armed) { if (abs(d) < GLANCE_UV * 0.6) armed = true else if (d * lastDir > 0) continue }
+            if (abs(d) <= GLANCE_UV || abs(d) / 2 <= together * APART || ears.max() > EARS_UV) { held = 0; continue }
+            if (++held < (HOLD_S * rate).toInt()) continue
+            held = 0
+            val dir = if (d > 0) 1.0 else -1.0
+            val recent = seen - lastAt < RETURN_S * rate
+            if (recent && dir == -lastDir && abs(d) < REBOUND * lastPeak) continue
+            armed = false; refractory = (REFRACTORY_S * rate).toInt()
+            val sign = if (SIGN * d < 0) -1 else 1
+            val back = recent && sign == -lastSign
+            lastDir = dir; lastPeak = abs(d)
+            if (back) lastSign = 0
+            else {
+                lastSign = sign; lastAt = seen
+                if (fitted) out?.add(if (sign < 0) Event.Left else Event.Right)
+            }
         }
     }
 
-    fun reset() { done = 0; slow = Double.NaN; slowSum = Double.NaN; recent.fill(0.0); armed = true; held = 0; gaze = 0.0; lastSign = 0; lastAt = -1_000_000L }
+    /** Direction (AF7 - AF8 up or down) of the last pulse, a return too. */
+    private var lastDir = 0.0
+
+    fun reset() {
+        done = 0; seen = 0; apartF = band(); togetherF = band(); earsF = band(); ears.fill(0.0)
+        armed = true; held = 0; refractory = 0; lastSign = 0; lastDir = 0.0; lastPeak = 0.0; lastAt = -1_000_000L
+    }
 
     companion object {
-        var GLANCE_UV = 40.0
-        const val RISE_S = 0.15
-        const val HOLD_S = 0.05
-        const val SLOW_S = 2.0
+        const val HP_HZ = 0.5
+        const val LP_HZ = 8.0
+        const val SETTLE_S = 2.0
+        /** AF7 - AF8, uV. */
+        const val GLANCE_UV = 16.0
+        const val HOLD_S = 0.03
+        const val REFRACTORY_S = 0.45
         /** Each forehead electrode's swing (half the difference) must be this many times what they move together. */
-        var APART = 1.0
-        /** An opposite swing this soon after a glance is the eyes coming back. */
+        const val APART = 1.0
+        /** No glance while the ears moved more than this within the last [EARS_S]. */
+        const val EARS_UV = 60.0
+        const val EARS_S = 0.3
+        /** An opposite pulse this soon after a glance is the eyes coming back. */
         const val RETURN_S = 4.0
-        /** AF7 - AF8 rises looking right (+1) or left (-1): to be set from the owner's Eyes part. */
-        var SIGN = 1.0
+        /** An opposite pulse smaller than this share of the last one is the filter swinging back. */
+        const val REBOUND = 0.3
+        /** AF7 - AF8 rises looking left: 47 of 48 jumps in the owner's Eyes part. */
+        const val SIGN = -1.0
     }
 }
 
 /**
  * MS4, forehead against jaw: raising the eyebrows works the forehead muscles under AF7 / AF8, a clench
  * the temple and jaw muscles at TP9 / TP10. A burst of muscle (> 30 Hz) on the forehead pair, clearly
- * above the ear pair and above the person's quiet level, held [HOLD_S], is [Event.Brows]. Not right
+ * above the ear pair and above the person's quiet level, held [HOLD_S], is [Event.Brows]; so is one with
+ * a slow swing behind the ears far bigger than a clench makes ([MuseEeg.bigSwing]): the owner's brows
+ * work the ears' electrodes as hard as the forehead's (ratio 0.5-1.3, 2026-12-25). Not right
  * after a blink (a firm blink tenses the forehead too).
  */
 class MuseBrows(val rate: Int = MuseProtocol.EEG_HZ) {
@@ -401,11 +423,11 @@ class MuseBrows(val rate: Int = MuseProtocol.EEG_HZ) {
      * [samples] more samples at these levels: forehead and ear muscle (µV RMS above 30 Hz), whether a
      * blink was just seen.
      */
-    fun add(forehead: Double, ear: Double, afterBlink: Boolean, samples: Int, out: MutableList<Event>?) {
+    fun add(forehead: Double, ear: Double, afterBlink: Boolean, samples: Int, out: MutableList<Event>?, bigSwing: Boolean = false) {
         if (!forehead.isFinite() || !ear.isFinite()) return
         floor = if (floor.isNaN()) forehead else if (forehead < floor) forehead else floor + (forehead - floor) * samples / (FLOOR_S * rate)
         val level = maxOf(BROWS_UV, floor * FLOOR_X)
-        val up = forehead > level && forehead > ear * RATIO && !afterBlink
+        val up = forehead > level && (forehead > ear * RATIO || bigSwing) && !afterBlink
         if (!on && up) {
             hold += samples
             if (hold >= HOLD_S * rate) { on = true; hold = 0; out?.add(Event.Brows) }

@@ -125,7 +125,7 @@ class MuseDemo(seed: Int = 1) {
         // a jaw clench on the ear electrodes
         if ((c == 0 || c == 3) && l in 34.0..35.2) v += rnd.nextDouble(-90.0, 90.0)
         if (c < 4) v += erpAt(t)
-        if (c == 1) v += gazeAt(t) else if (c == 2) v -= gazeAt(t)
+        if (c == 1) v -= gazeAt(t) else if (c == 2) v += gazeAt(t) // AF7 rises looking left
         if (c < 4) v += faceAt(c, t)
         if (c == 4) v *= 0.4
         return v
@@ -138,13 +138,18 @@ class MuseDemo(seed: Int = 1) {
         v
     }
 
-    /** Half the forehead pair's swing for where the eyes are now (AF7 up and AF8 down looking right). */
+    /**
+     * Half the forehead pair's swing at [t]: a pulse per eye movement ([PULSE_S]), up looking right, and
+     * no lasting level, as the owner's band shows it (2026-12-25).
+     */
     private fun gazeAt(t: Double): Double = synchronized(gazes) {
-        var prev = 0; var cur = 0; var at = -1.0
-        for ((s, side) in gazes) if (s <= t) { prev = cur; cur = side; at = s }
-        if (at < 0) return 0.0
-        val u = ((t - at) / SACCADE_S).coerceIn(0.0, 1.0)
-        (prev + (cur - prev) * u) * GAZE_UV / 2
+        var side = 0; var v = 0.0
+        for ((s, to) in gazes) {
+            val d = (t - s - PULSE_S) / (PULSE_S / 2)
+            if (d > -4 && d < 4) v += (to - side) * GAZE_UV / 2 * exp(-d * d / 2)
+            side = to
+        }
+        v
     }
 
     private fun faceAt(c: Int, t: Double): Double = synchronized(faces) {
@@ -154,7 +159,7 @@ class MuseDemo(seed: Int = 1) {
             if (d < 0 || d > FACE_S) continue
             val forehead = c == 1 || c == 2
             v += when (g) {
-                "brows" -> if (forehead) rnd.nextDouble(-45.0, 45.0) else 0.0
+                "brows" -> if (forehead) 40 * sin(2 * PI * 70 * t) + rnd.nextDouble(-10.0, 10.0) else 0.0
                 "frown" -> if (forehead) rnd.nextDouble(-25.0, 25.0) else 0.0
                 "clench" -> if (!forehead) rnd.nextDouble(-90.0, 90.0) else 0.0
                 "blink" -> if (d < 0.3) (if (forehead) -25.0 else -120.0) * sin(2 * PI * d / 0.3) else 0.0
@@ -166,8 +171,8 @@ class MuseDemo(seed: Int = 1) {
 
     companion object {
         const val LOOP_S = 40.0
-        const val GAZE_UV = 80.0
-        const val SACCADE_S = 0.05
+        const val GAZE_UV = 40.0
+        const val PULSE_S = 0.12
         const val REACT_S = 0.25
         const val FACE_S = 1.2
         const val ERP_UV = 3.0

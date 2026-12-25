@@ -78,9 +78,9 @@ class Muse {
         val ei = MuseProtocol.EEG.indexOf(u)
         if (ei >= 0) {
             if (!MuseProtocol.eeg(p, buf)) return
-            if (ei < MuseHistory.CH) history.add(ei, sq, buf, tMs)
+            val number = if (ei < MuseHistory.CH) history.add(ei, sq, buf, tMs) else null
             val evs = if (out != null) ArrayList<MuseEeg.Event>(2) else null
-            eeg.addPacket(ei, buf, events = evs)
+            eeg.addPacket(ei, buf, events = evs, number = number)
             evs?.forEach { out?.add(Event.Eeg(it)) }
             if (ei == 3) signals(out)
             val tr = eegTrace[ei]
@@ -143,7 +143,7 @@ class Muse {
         if (c[1].fit == Fit.OFF || c[2].fit == Fit.OFF || c[0].fit == Fit.OFF || c[3].fit == Fit.OFF) return
         val b = if (out != null) ArrayList<MuseBrows.Event>(1) else null
         brows.add((c[1].emgRms + c[2].emgRms) / 2, (c[0].emgRms + c[3].emgRms) / 2, eeg.sinceBlinkS < BROWS_AFTER_BLINK_S,
-            MuseProtocol.EEG_PER_PACKET, b)
+            MuseProtocol.EEG_PER_PACKET, b, eeg.bigSwing)
         b?.forEach { out?.add(Event.Brows(it)) }
     }
 

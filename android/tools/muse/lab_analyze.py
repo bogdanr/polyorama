@@ -16,7 +16,7 @@ with `GET /api/muse/lab/file`) and reports, per part, what the detectors should 
           a hold if the band's PPG order is red, infrared, ambient)
 
 Each `.bin` is first exported to flat arrays by the wall's own decoder (core test MuseLabExportTest,
-run here through hy300-build when `<file>.bin.export/` is missing). Recordings hold a person's
+run here through lab_export.py when `<file>.bin.export/` is missing). Recordings hold a person's
 signals: they, their exports and this script's output stay on DATA, never in git.
 
   . /mnt/nvme0n1p6/hy300/env.sh; . /mnt/nvme0n1p6/hy300/brain/env.sh   # numpy + scipy
@@ -49,10 +49,8 @@ def export(bin_path: Path) -> Path:
     out = Path(str(bin_path) + '.export')
     if (out / 'meta.json').is_file():
         return out
-    env = dict(os.environ, MUSE_LAB=str(bin_path), MUSE_LAB_OUT=str(out))
-    print(f'exporting {bin_path.name} (hy300-build) ...', file=sys.stderr)
-    subprocess.run(['hy300-build', '-q', ':core:test', '--tests', '*MuseLabExportTest*', '--rerun'],
-                   cwd=ANDROID, env=env, check=True, stdout=subprocess.DEVNULL)
+    # lab_export.py = the wall's decoder in Python (byte-identical to MuseLabExportTest), no Gradle
+    subprocess.run([sys.executable, '-I', str(Path(__file__).with_name('lab_export.py')), str(bin_path)], check=True, stdout=subprocess.DEVNULL)
     if not (out / 'meta.json').is_file():
         raise SystemExit(f'export of {bin_path} produced nothing')
     return out
@@ -67,24 +65,34 @@ class Rec:
         self.filled = np.fromfile(d / 'eeg_filled.u8', 'u1').astype(bool)
         self.ppg = np.fromfile(d / 'ppg.f32', '<f4').reshape(-1, 3).astype(float)
         self.imu = np.fromfile(d / 'imu.f32', '<f4').reshape(-1, 6).astype(float)
+        for x in (self.eeg, self.ppg, self.imu):  # the first packet may miss some channels
+            for c in range(x.shape[1]):
+                g = np.flatnonzero(np.isfinite(x[:, c]))
+                if len(g):
+                    x[:g[0], c] = x[g[0], c]; x[g[-1] + 1:, c] = x[g[-1], c]
+        self._local = {}
+        for name in ('eeg', 'ppg', 'imu'):
+            # the clock as the wall keeps it: the least delayed packet of the last 20 s. One straight line
+            # over the file breaks when the band drops out (11 s on 2026-12-25).
+            pk = np.fromfile(d / f'{name}_packets.f64', '<f8').reshape(-1, 2)
+            b = 1000.0 / self.meta[name]['rate']; late = pk[:, 1] - pk[:, 0] * b
+            lo = np.searchsorted(pk[:, 1], pk[:, 1] - 20_000); hi = np.searchsorted(pk[:, 1], pk[:, 1] + 1500, 'right')
+            env = np.array([late[x:y].min() for x, y in zip(lo, hi)])
+            self._local[name] = pk[:, 0], np.maximum.accumulate(pk[:, 0] * b + env)
         ev = Path(str(bin_path)[:-4] + '.events.jsonl')
         lines = [json.loads(l) for l in ev.read_text().splitlines() if l.strip()] if ev.is_file() else []
         self.header = lines[0] if lines and lines[0].get('e') == 'header' else {}
         self.events = [e for e in lines if e.get('e') != 'header']
         self.part = self.header.get('part') or bin_path.name.split('-')[1]
 
-    def clock(self, stream):
-        m = self.meta[stream]
-        return m['clock_a_ms'], m['clock_b_ms_per_sample']
-
     def idx(self, t_ms, stream='eeg'):
         """Recording-clock ms -> fractional sample index of [stream]."""
-        a, b = self.clock(stream)
-        return (np.asarray(t_ms, float) - a) / b
+        i, t = self._local[stream]
+        return np.interp(np.asarray(t_ms, float), t, i)
 
     def t(self, i, stream='eeg'):
-        a, b = self.clock(stream)
-        return a + b * np.asarray(i, float)
+        k, t = self._local[stream]
+        return np.interp(np.asarray(i, float), k, t)
 
     def ev(self, *names):
         return [e for e in self.events if e['e'] in names]
@@ -344,15 +352,16 @@ def demo_timing(rec, runs):
 # ---- Eyes ----------------------------------------------------------------------------------------
 
 def eyes(rec, rep):
-    heog = bandpass(rec.eeg[:, 1] - rec.eeg[:, 2], EEG_HZ, None, 8.0)
+    heog = bandpass(rec.eeg[:, 1] - rec.eeg[:, 2], EEG_HZ, 0.5, 8.0)
     dots = rec.ev('dot')
     steps = defaultdict(list)
     for a, b in zip(dots, dots[1:]):
         i = int(rec.idx(b['t']))
         pre = heog[max(0, i - int(0.2 * EEG_HZ)):i].mean()
-        post = heog[i + int(0.3 * EEG_HZ):i + int(0.9 * EEG_HZ)].mean()
+        w = heog[i + int(0.2 * EEG_HZ):i + int(0.7 * EEG_HZ)]
+        post = w[np.argmax(np.abs(w - pre))]  # a pulse, not a lasting step
         steps[f"{a['side']}->{b['side']}"].append(post - pre)
-    out = {'af7_minus_af8_step_uv': {k: f'{np.mean(v):+.1f} ± {np.std(v):.1f} (n={len(v)})' for k, v in sorted(steps.items())}}
+    out = {'af7_minus_af8_pulse_uv': {k: f'{np.mean(v):+.1f} ± {np.std(v):.1f} (n={len(v)})' for k, v in sorted(steps.items())}}
     right = steps.get('centre->right', []) + [-x for x in steps.get('right->centre', [])]
     left = steps.get('centre->left', []) + [-x for x in steps.get('left->centre', [])]
     gap = np.mean(right) - np.mean(left) if right and left else 0.0
@@ -363,7 +372,7 @@ def eyes(rec, rep):
         sign = 1.0 if gap > 0 else -1.0
         size = np.median(np.abs(np.concatenate([right, left])))
         out['suggest'] = dict(MuseGlance_SIGN=sign, MuseGlance_GLANCE_UV=round(float(size * 0.5), 1),
-                              note='SIGN: AF7-AF8 rises looking right (+1) or left (-1); threshold half the median step')
+                              note='SIGN: AF7-AF8 rises looking right (+1) or left (-1); threshold half the median pulse')
     # detections against the jumps away from the centre
     looks = [(x['t'], x['what']) for x in rec.ev('detected') if x['what'] in ('look_left', 'look_right')]
     away = [(b['t'], b['side']) for a, b in zip(dots, dots[1:]) if a['side'] == 'centre' and b['side'] != 'centre']

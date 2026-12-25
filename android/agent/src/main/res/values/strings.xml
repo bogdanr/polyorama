@@ -2421,7 +2421,7 @@
     <string name="lab_intro_face2">About 2 minutes. Keep your head still.</string>
     <string name="lab_intro_breath">Two minutes breathing with the ring, then one minute as you like, pressing OK at each breath in.</string>
     <string name="lab_intro_breath2">About 3 minutes. Sit still.</string>
-    <string name="lab_intro_hold">Sitting down: two breath holds, 30 and 60 seconds. Breathe whenever you need to and press OK.</string>
+    <string name="lab_intro_hold">Sitting down, head resting: two breath holds, 30 and 60 seconds. Breathe whenever you need to and press OK.</string>
     <string name="lab_intro_hold2">Skip this part if you have a heart or lung condition. About 7 minutes.</string>
     <string name="lab_ok_start">OK to start · Back to leave</string>
     <string name="lab_run">Run %1$d of %2$d</string>
@@ -2431,9 +2431,9 @@
     <string name="lab_ask_count">How many times did it appear?</string>
     <string name="lab_ask_pick">Which one did you pick?</string>
     <string name="lab_answer_hint">◀ ▶ to change · OK</string>
-    <string name="lab_guess">The wall guessed</string>
-    <string name="lab_guess_right">Right</string>
-    <string name="lab_guess_wrong">Not this time</string>
+    <string name="lab_guess">I think you picked this one</string>
+    <string name="lab_guess_hint">OK: yes · ▶ no, another one</string>
+    <string name="lab_thinking">Reading your mind</string>
     <string name="lab_guess_learning">The wall is still learning your signals</string>
     <string name="lab_eyes_follow">Follow the dot</string>
     <string name="lab_eyes_close">Close your eyes. Open them at the bell.</string>
@@ -2449,8 +2449,8 @@
     <string name="lab_hold_quiet">Sit still and breathe normally</string>
     <string name="lab_hold_ready">Breathe in normally, then hold</string>
     <string name="lab_hold_hold">Holding · OK when you breathe again</string>
-    <string name="lab_hold_breathe">Breathe</string>
-    <string name="lab_hold_recover">Breathe normally</string>
+    <string name="lab_hold_breathe">Breathe. Keep your head still.</string>
+    <string name="lab_hold_recover">Breathe normally. Keep your head still.</string>
     <string name="lab_saved">Saved. Thank you.</string>
     <string name="lab_saved_hint">OK: back to the parts</string>
     <string name="relax_pick_title">Who is unwinding?</string>

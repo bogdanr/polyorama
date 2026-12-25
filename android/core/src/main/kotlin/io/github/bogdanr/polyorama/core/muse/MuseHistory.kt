@@ -49,10 +49,11 @@ class MuseHistory(val seconds: Int = 120, val rate: Int = MuseProtocol.EEG_HZ) {
 
     /**
      * One EEG packet of electrode [ch] (0..3) with sequence [seq], its [uv] samples, arriving at
-     * [tMs] on the receiver's clock.
+     * [tMs] on the receiver's clock. Returns the packet's number since the first one, the same on every
+     * electrode for the same moment, or -1 when it was ignored.
      */
-    fun add(ch: Int, seq: Int, uv: DoubleArray, tMs: Long) {
-        if (ch !in 0 until CH || seq < 0) return
+    fun add(ch: Int, seq: Int, uv: DoubleArray, tMs: Long): Long {
+        if (ch !in 0 until CH || seq < 0) return -1
         val n = MuseProtocol.EEG_PER_PACKET
         // unwrap the 16-bit sequence per electrode
         val u = if (unwrapped[ch] < 0) {
@@ -64,11 +65,11 @@ class MuseHistory(val seconds: Int = 120, val rate: Int = MuseProtocol.EEG_HZ) {
             v
         } else {
             val d = ((seq - lastSeq[ch]) and 0xFFFF).let { if (it >= 32768) it - 65536 else it }
-            if (d <= 0) return  // repeated or old: ignore
+            if (d <= 0) return -1  // repeated or old: ignore
             unwrapped[ch] + d
         }
         val p = u - first
-        if (p < 0) return
+        if (p < 0) return -1
         val idx0 = p * n
         // a hole since this electrode's last packet: a straight line from its last sample
         if (written[ch] in 1 until idx0) {
@@ -101,6 +102,7 @@ class MuseHistory(val seconds: Int = 120, val rate: Int = MuseProtocol.EEG_HZ) {
         var m = Double.POSITIVE_INFINITY
         for (i in 0 until OFFSET_BUCKETS) if (offSec[i] >= 0 && sec - offSec[i] < OFFSET_BUCKETS) m = minOf(m, offT[i])
         offsetMs = m
+        return p
     }
 
     /** Receiver time (ms) of sample [idx]. */

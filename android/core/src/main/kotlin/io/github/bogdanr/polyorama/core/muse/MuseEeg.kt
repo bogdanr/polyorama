@@ -85,8 +85,8 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
         val humRms = sqrt(humSq)
         fit = when {
             railed || spread < FLAT_UV || spread > OFF_UV -> Fit.OFF
-            spread > POOR_UV || humRms > spread * 0.8 -> Fit.POOR
-            spread > OK_UV -> Fit.OK
+            spread > POOR_UV || humRms > HUM_POOR_UV -> Fit.POOR
+            spread > OK_UV || humRms > spread * 0.8 -> Fit.OK
             else -> Fit.GOOD
         }
         bandsFresh = true
@@ -106,6 +106,11 @@ class EegChannel(val rate: Int = MuseProtocol.EEG_HZ, mainsHz: Double = 50.0) {
         const val OK_UV = 45.0
         const val POOR_UV = 90.0
         const val OFF_UV = 500.0
+        /**
+         * Mains hum, µV RMS, that makes the contact poor. Below it the notch takes the hum out: on 2026-12-25 both ears
+         * had 57-72 µV of hum (3-8 is usual) and a clean 11-14 µV wave after it, yet read "poor" in a band that sat well.
+         */
+        const val HUM_POOR_UV = 150.0
     }
 }
 
@@ -149,8 +154,13 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
     private var blinkPeak = 0.0
     private var moveHold = 0
     private var blinkRefractory = 0
+    private var blinkWaited = 0
+    private var lastBigSwing = -1_000_000L
     private var lastBlinkSample = -1_000_000L
     private var lastBlinkAt = -1L
+    /** Raw TP9 and TP10 by the band's own sample number, and one past the newest of each. */
+    private val ears = Array(2) { DoubleArray(EegChannel.WINDOW) }
+    private val earEnd = LongArray(2)
     private var paired = 0L
     private var clenchOn = false
     private var clenchHold = 0
@@ -165,22 +175,39 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
 
     private val pending = ArrayList<Event>(4)
 
-    /** Feeds one 12-sample packet of electrode [i]; events found are appended to [events]. */
-    fun addPacket(i: Int, uv: DoubleArray, n: Int = MuseProtocol.EEG_PER_PACKET, events: MutableList<Event>? = null) {
+    /**
+     * Feeds one 12-sample packet of electrode [i]; events found are appended to [events]. [number] is the
+     * packet's number ([MuseHistory.add]; negative = ignored there), null when no packet is ever lost.
+     */
+    fun addPacket(i: Int, uv: DoubleArray, n: Int = MuseProtocol.EEG_PER_PACKET, events: MutableList<Event>? = null, number: Long? = null) {
         val c = ch[i]
         for (k in 0 until n) {
             c.add(uv[k])
             if (i == 3 && c.bandsFresh) bandsUpdated()
         }
         // TP9 and TP10 come in separate packets, not always in turn (one can run a packet, 47 ms,
-        // ahead): pair them by sample number, or they seem to disagree.
-        if (i == 0 || i == 3) {
-            val upTo = min(ch[0].count, ch[3].count)
+        // ahead), and either can be lost: pair them by the packet's number, or they seem to disagree.
+        // (Counting the samples that came put the pair 47 ms apart for good at the first loss on one
+        // side: none of the owner's 8 blinks was found, 2026-12-25.)
+        if ((i == 0 || i == 3) && (number == null || number >= 0)) {
+            earSamples(if (i == 0) 0 else 1, uv, n, number)
+            val upTo = min(earEnd[0], earEnd[1])
             if (upTo - paired > EegChannel.WINDOW) paired = upTo - EegChannel.WINDOW
             while (paired < upTo) { detect((paired % EegChannel.WINDOW).toInt()); paired++ }
         }
         events?.addAll(pending)
         pending.clear()
+    }
+
+    /** Writes a packet of ear [e] at its place; a hole before it becomes a straight line. */
+    private fun earSamples(e: Int, uv: DoubleArray, n: Int, number: Long?) {
+        val r = ears[e]; val w = EegChannel.WINDOW
+        val from = earEnd[e]; val at = if (number == null) from else number * n
+        if (at < from) return
+        val a = if (from == 0L) uv[0] else r[((from - 1) % w).toInt()]
+        for (s in maxOf(from, at - w) until at) r[(s % w).toInt()] = a + (uv[0] - a) * (s - from + 1) / (at - from + 1)
+        for (k in 0 until n) r[((at + k) % w).toInt()] = uv[k]
+        earEnd[e] = at + n
     }
 
     private fun blink(tp9: Double, tp10: Double) {
@@ -189,10 +216,14 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
         if (moveHold > 0) moveHold--
         if (blinkRefractory > 0) blinkRefractory--
         if (samples < 2 * rate) return  // the filters settle
+        if (moveHold == 0 && swing(blinkSum, min(blinkWin.toLong(), samples).toInt()) > BIG_SWING_UV) lastBigSwing = samples
         if (!blinkArmed) {
             // re-arm once the pair is back near where it was before the blink (a quick second blink
             // of a double one follows within ~0.5 s)
-            if (blinkRefractory == 0 && abs(blinkSum[i] - blinkBase) < BLINK_REARM * blinkPeak) { blinkArmed = true; blinkSince = 0 }
+            // ... or after BLINK_STUCK_S whatever the level: a "blink" set off by the band being moved starts
+            // from a level the pair may not see again
+            blinkWaited++
+            if (blinkRefractory == 0 && (abs(blinkSum[i] - blinkBase) < BLINK_REARM * blinkPeak || blinkWaited > BLINK_STUCK_S * rate)) { blinkArmed = true; blinkSince = 0 }
             return
         }
         // the swing since re-arming, over at most the window: the last blink's tail does not count
@@ -207,7 +238,7 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
         val swing = sMax - sMin
         if (swing < BLINK_UV || dMax - dMin > BLINK_APART * swing) return
         if (ch[0].fit == Fit.OFF || ch[3].fit == Fit.OFF) return
-        blinkArmed = false; blinkPeak = swing; blinkRefractory = (BLINK_REFRACTORY_S * rate).toInt()
+        blinkArmed = false; blinkWaited = 0; blinkPeak = swing; blinkRefractory = (BLINK_REFRACTORY_S * rate).toInt()
         blinkBase = blinkSum[((samples - m + 1) % blinkWin).toInt()]
         if (moveHold > 0) return
         lastBlinkAt = samples
@@ -215,6 +246,15 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
         pending += if (double) Event.DoubleBlink else Event.Blink
         lastBlinkSample = if (double) -1_000_000L else samples
     }
+
+    private fun swing(x: DoubleArray, n: Int): Double {
+        var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+        for (j in 0 until n) { val v = x[((samples - j) % blinkWin).toInt()]; lo = min(lo, v); hi = max(hi, v) }
+        return hi - lo
+    }
+
+    /** The ears swung far more than in a blink or a clench within the last [BIG_SWING_S]: the eyebrows move the reference above the nose. */
+    val bigSwing get() = samples - lastBigSwing < BIG_SWING_S * rate
 
     /** The head turns faster than [MOVING_DPS] (from the IMU): blinks are not trusted for a moment. */
     fun headMoving() { moveHold = (MOVE_HOLD_S * rate).toInt() }
@@ -233,14 +273,14 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
      */
     private fun detect(at: Int) {
         samples++
-        val tp9 = blinkLp[0].process(blinkHp[0].process(ch[0].raw[at]))
-        val tp10 = blinkLp[1].process(blinkHp[1].process(ch[3].raw[at]))
+        val tp9 = blinkLp[0].process(blinkHp[0].process(ears[0][at]))
+        val tp10 = blinkLp[1].process(blinkHp[1].process(ears[1][at]))
         blink(tp9, tp10)
         val jaw = (ch[0].emgRms + ch[3].emgRms) / 2
         val tempFit = ch[0].fit != Fit.OFF || ch[3].fit != Fit.OFF
         // a firm blink tenses the face too: no clench starts during or right after one
         val afterBlink = lastBlinkAt >= 0 && samples - lastBlinkAt < CLENCH_AFTER_BLINK_S * rate
-        if (!clenchOn && tempFit && jaw > CLENCH_UV && !afterBlink) {
+        if (!clenchOn && tempFit && jaw > CLENCH_UV && !afterBlink && !bigSwing) {
             if (++clenchHold >= CLENCH_START_S * rate) { clenchOn = true; clenchHold = 0; pending += Event.ClenchStart }
         } else if (clenchOn && jaw < CLENCH_UV * 0.6) {
             if (++clenchHold >= CLENCH_MIN_SAMPLES) { clenchOn = false; clenchHold = 0; pending += Event.ClenchEnd }
@@ -298,7 +338,8 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
 
     fun reset() {
         ch.forEach { it.reset() }; rebaseline(); alphaTp = Double.NaN; bandsN = 0; clenchOn = false; samples = 0
-        blinkSum.fill(0.0); blinkDiff.fill(0.0); blinkArmed = true; blinkSince = 0; moveHold = 0; blinkRefractory = 0; lastBlinkSample = -1_000_000L; lastBlinkAt = -1L; paired = 0
+        blinkSum.fill(0.0); blinkDiff.fill(0.0); blinkArmed = true; blinkSince = 0; moveHold = 0; blinkRefractory = 0; blinkWaited = 0; lastBigSwing = -1_000_000L; lastBlinkSample = -1_000_000L; lastBlinkAt = -1L; paired = 0
+        ears.forEach { it.fill(0.0) }; earEnd.fill(0)
     }
 
     private class Ema(val a: Double) {
@@ -328,6 +369,11 @@ class MuseEeg(val rate: Int = MuseProtocol.EEG_HZ) {
         /** No second blink sooner than this (a hard blink rings). */
         const val BLINK_REFRACTORY_S = 0.5
         const val DOUBLE_BLINK_S = 0.7
+        /** Ready again after this long even if the level never came back. */
+        const val BLINK_STUCK_S = 1.5
+        /** Slow swing behind the ears, uV over [BLINK_WINDOW_S]: raised brows 481-1399, blinks 235-336, clenches 97-262 (owner, 2026-12-25). */
+        const val BIG_SWING_UV = 400.0
+        const val BIG_SWING_S = 0.6
         /** Head turning faster than this hides blinks for [MOVE_HOLD_S] (a nod moves the electrodes). */
         const val MOVING_DPS = 40.0
         const val MOVE_HOLD_S = 0.4

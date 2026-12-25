@@ -486,7 +486,6 @@ class MuseLabActivity : Activity() {
             private var answer = 0
             private var counted = -1
             private var guess: MindReader.Guess? = null
-            private var told = -1
             @Volatile private var result: (() -> Unit)? = null
             private var busy = false
 
@@ -525,19 +524,21 @@ class MuseLabActivity : Activity() {
                     S.FLASH -> flash(c, now)
                     S.ASK -> ask(c)
                     S.WAIT -> {
-                        fixation(c)
+                        if (r0.guided) fixation(c) else c.drawText(context.getString(R.string.lab_thinking), Design.W / 2, 360f, pBody.also { it.color = Design.TEXT })
                         result?.let { result = null; it() }
                         if (!busy && step == S.WAIT) compute(now)
                     }
+                    // the wall commits first; only then is the person asked (owner, 2026-12-25)
                     S.GUESS -> {
                         val g = guess
-                        if (g == null) c.drawText(context.getString(R.string.lab_guess_learning), Design.W / 2, 360f, pBody.also { it.color = Design.TEXT })
-                        else {
+                        if (g == null) {
+                            c.drawText(context.getString(R.string.lab_guess_learning), Design.W / 2, 360f, pBody.also { it.color = Design.TEXT })
+                            if (now - at > GUESS_MS) to(S.ASK, now)
+                        } else {
                             c.drawText(context.getString(R.string.lab_guess), Design.W / 2, 200f, pBody.also { it.color = Design.TEXT })
-                            drawSymbol(c, g.symbol, Design.W / 2, 380f, 1f, colour = if (g.symbol == told) Design.accent(3) else Design.TEXT)
-                            c.drawText(context.getString(if (g.symbol == told) R.string.lab_guess_right else R.string.lab_guess_wrong), Design.W / 2, 560f, pLabelC.also { it.color = Design.TEXT })
+                            drawSymbol(c, g.symbol, Design.W / 2, 400f, 1f, colour = Design.accent(3))
+                            hint(c, context.getString(R.string.lab_guess_hint))
                         }
-                        if (now - at > GUESS_MS) next(now)
                     }
                 }
             }
@@ -570,7 +571,7 @@ class MuseLabActivity : Activity() {
                 if (t >= r0.lengthMs) {
                     log("run_end", now, "run" to i, "shown" to onsets.count { !it.isNaN() })
                     answer = if (r0.guided) 10 else 0
-                    to(S.ASK, now)
+                    to(if (r0.guided) S.ASK else S.WAIT, now)
                 }
             }
 
@@ -601,17 +602,31 @@ class MuseLabActivity : Activity() {
                         k == KeyEvent.KEYCODE_DPAD_LEFT -> answer = if (r0.guided) maxOf(0, answer - 1) else (answer + MindPlan.SYMBOLS - 1) % MindPlan.SYMBOLS
                         k == KeyEvent.KEYCODE_DPAD_RIGHT -> answer = if (r0.guided) minOf(30, answer + 1) else (answer + 1) % MindPlan.SYMBOLS
                         ok -> {
-                            told = if (r0.guided) r0.target else answer
-                            log("answer", now, "run" to i, "value" to answer, "true_count" to if (r0.guided) r0.count(r0.target) else null)
-                            to(S.WAIT, now)
+                            answered(now)
+                            if (r0.guided) to(S.WAIT, now) else next(now)
                         }
                         else -> return false
                     }
-                    S.GUESS -> if (ok) next(now) else return false
+                    S.GUESS -> {
+                        val g = guess
+                        when {
+                            g == null -> if (ok) to(S.ASK, now) else return false
+                            ok -> { answer = g.symbol; answered(now); next(now) }
+                            k == KeyEvent.KEYCODE_DPAD_RIGHT -> { answer = (g.symbol + 1) % MindPlan.SYMBOLS; to(S.ASK, now) }
+                            k == KeyEvent.KEYCODE_DPAD_LEFT -> { answer = (g.symbol + MindPlan.SYMBOLS - 1) % MindPlan.SYMBOLS; to(S.ASK, now) }
+                            else -> return false
+                        }
+                    }
                     else -> return false
                 }
                 return true
             }
+
+            private fun answered(now: Double) =
+                log("answer", now, "run" to i, "value" to answer, "true_count" to if (r0.guided) r0.count(r0.target) else null)
+
+            /** No epochs for this run: a secret one still asks, so the recording can be read later. */
+            private fun lost(now: Double) { log("epochs_lost", now, "run" to i); if (r0.guided) next(now) else to(S.ASK, now) }
 
             /** Once the history holds [MindReader.MARGIN_S] past the last flash: epochs, then learn or guess (off the UI thread). */
             private fun compute(now: Double) {
@@ -630,10 +645,10 @@ class MuseLabActivity : Activity() {
                     val filled = BooleanArray(n).also { hist.filledMask(from, n, it) }
                     Triple(Triple(raw, from, filled), idx, IntArray(shown.size) { r0.flashes[shown[it]].symbol })
                 }
-                if (got == Unit) { if (now - at > 15_000) { log("epochs_lost", now, "run" to i); next(now) }; return }
+                if (got == Unit) { if (now - at > 15_000) lost(now); return }
                 @Suppress("UNCHECKED_CAST")
                 val data = got as? Triple<Triple<Array<DoubleArray>, Long, BooleanArray>, DoubleArray, IntArray>
-                if (data == null) { log("epochs_lost", now, "run" to i); next(now); return }
+                if (data == null) { lost(now); return }
                 busy = true
                 val guided = r0.guided; val target = r0.target; val run = i
                 Thread {
@@ -645,7 +660,7 @@ class MuseLabActivity : Activity() {
                         log("epochs", t, "run" to run, "kept" to e.kept, "of" to data.third.size, "targets" to reader.targetCount, "others" to reader.otherCount)
                         if (guided) next(t) else {
                             guess = g
-                            if (g != null) log("guess", t, "run" to run, "sym" to g.symbol, "told" to told, "demo_pick" to counted.takeIf { it >= 0 },
+                            if (g != null) log("guess", t, "run" to run, "sym" to g.symbol, "demo_pick" to counted.takeIf { it >= 0 },
                                 "scores" to g.scores.map { if (it.isNaN()) null else Math.round(it * 1000) / 1000.0 }, "counts" to g.counts.toList(),
                                 "margin" to Math.round(g.margin * 100) / 100.0)
                             to(S.GUESS, t)

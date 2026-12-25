@@ -2406,7 +2406,7 @@
     <string name="lab_intro_face2">Cam 2 minute. Ține capul nemișcat.</string>
     <string name="lab_intro_breath">Două minute respiri cu cercul, apoi un minut cum vrei, apăsând OK la fiecare inspirație.</string>
     <string name="lab_intro_breath2">Cam 3 minute. Stai nemișcat.</string>
-    <string name="lab_intro_hold">Stând jos: două opriri ale respirației, 30 și 60 de secunde. Respiră oricând ai nevoie și apasă OK.</string>
+    <string name="lab_intro_hold">Stând jos, cu capul sprijinit: două opriri ale respirației, 30 și 60 de secunde. Respiră oricând ai nevoie și apasă OK.</string>
     <string name="lab_intro_hold2">Sari peste partea asta dacă ai o boală de inimă sau de plămâni. Cam 7 minute.</string>
     <string name="lab_ok_start">OK pentru start · Înapoi pentru ieșire</string>
     <string name="lab_run">Runda %1$d din %2$d</string>
@@ -2416,9 +2416,9 @@
     <string name="lab_ask_count">De câte ori a apărut?</string>
     <string name="lab_ask_pick">Pe care l-ai ales?</string>
     <string name="lab_answer_hint">◀ ▶ pentru schimbare · OK</string>
-    <string name="lab_guess">Peretele a ghicit</string>
-    <string name="lab_guess_right">Corect</string>
-    <string name="lab_guess_wrong">Nu de data asta</string>
+    <string name="lab_guess">Cred că l-ai ales pe acesta</string>
+    <string name="lab_guess_hint">OK: da · ▶ nu, altul</string>
+    <string name="lab_thinking">Îți citesc gândurile</string>
     <string name="lab_guess_learning">Peretele încă învață semnalele tale</string>
     <string name="lab_eyes_follow">Urmărește punctul</string>
     <string name="lab_eyes_close">Închide ochii. Deschide-i la clopoțel.</string>
@@ -2434,8 +2434,8 @@
     <string name="lab_hold_quiet">Stai nemișcat și respiră normal</string>
     <string name="lab_hold_ready">Inspiră normal, apoi ține respirația</string>
     <string name="lab_hold_hold">Ții respirația · OK când respiri din nou</string>
-    <string name="lab_hold_breathe">Respiră</string>
-    <string name="lab_hold_recover">Respiră normal</string>
+    <string name="lab_hold_breathe">Respiră. Ține capul nemișcat.</string>
+    <string name="lab_hold_recover">Respiră normal. Ține capul nemișcat.</string>
     <string name="lab_saved">Salvat. Mulțumesc.</string>
     <string name="lab_saved_hint">OK: înapoi la părți</string>
     <string name="relax_pick_title">Cine se relaxează?</string>
