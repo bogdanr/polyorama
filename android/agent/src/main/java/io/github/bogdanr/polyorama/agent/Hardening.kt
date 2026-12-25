@@ -228,9 +228,12 @@ object Hardening {
 
     /** Rules live until a reboot, so they are checked at every start. */
     private fun firewall(su: String): String {
-        val rule = "INPUT ! -i lo -p tcp -m multiport --dports 1234,14035 -j DROP"
-        val bad = listOf("iptables", "ip6tables").filterNot { sh(su, "$it -w 5 -C $rule 2>/dev/null || $it -w 5 -I $rule").first }
-        return if (bad.isEmpty()) "ports 1234 14035 closed" else "ports 1234 14035 NOT closed (${bad.joinToString(" ")})"
+        // One rule a port: the H713's iptables has no multiport match (p5, p8, 2026-12-25).
+        val bad = listOf("iptables", "ip6tables").flatMap { t -> listOf(1234, 14035).map { t to it } }.filterNot { (t, port) ->
+            val rule = "INPUT ! -i lo -p tcp --dport $port -j DROP"
+            sh(su, "$t -w 5 -C $rule 2>/dev/null || $t -w 5 -I $rule").first
+        }
+        return if (bad.isEmpty()) "ports 1234 14035 closed" else "NOT closed: ${bad.joinToString(" ") { "${it.first}:${it.second}" }}"
     }
 
     // ---- helpers
