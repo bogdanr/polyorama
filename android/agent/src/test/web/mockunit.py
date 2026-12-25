@@ -455,7 +455,7 @@ class Unit(http.server.BaseHTTPRequestHandler):
             storage = {'total_mb': 8192, 'free_mb': free}
             if Unit.breakdowns_enabled:
                 storage['breakdown'] = {'status': 'ok', 'sampled_ms': int(time.time()*1000), 'total_bytes': 8192*1048576, 'free_bytes': free*1048576, 'polyorama_bytes': 384*1048576, 'other_apps_bytes': 2048*1048576, 'os_other_bytes': (8192-free-384-2048)*1048576}
-            return self._json({'storage': storage})
+            return self._json({'storage': storage, **FIX['/api/telemetry']})
         if p == '/api/games/paint/paintings':
             # u2 keeps the paintings, and what was deleted there.
             d = dict(FIX[p], unit=unit); trash = Unit.paint_trash

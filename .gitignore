@@ -1,6 +1,6 @@
 # Whitelist: only what is published (GitHub, HACS, Play Store) is versioned:
 # the app (android/), the Home Assistant integration (custom_components/, hacs.json),
-# HA blueprints (blueprints/), CI (.github/), the public README.md and the LICENSE.
+# HA blueprints (blueprints/), CI (.github/), the public README.md, docs/, the web site (site/) and the LICENSE.
 # Everything else in this directory stays local and is never published:
 # OEM firmware (fw/, ota/), plans/, AGENTS.md, NOTES-hardware.md, host tools.
 # Keep in sync with the pre-commit hook (it is the real guard).
@@ -12,9 +12,12 @@
 !/custom_components/
 !/hacs.json
 !/blueprints/
+!/docs/
+!/site/
 !/.github/
 
 # Build state and outputs
+/site/dist/
 .gradle/
 build/
 .cxx/
@@ -39,6 +42,7 @@ __pycache__/
 adbkey
 adbkey.pub
 *.mp4
+!/site/film/*.mp4
 *.mkv
 *.zip
 *.img

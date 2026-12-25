@@ -1,0 +1,218 @@
+/* Polyorama's page: a dark room. Only light is drawn: black is the wall with the lamp off, white is text and buttons, and the
+   projector colours appear only where the app itself uses them, on the numbers and on the plans. */
+@font-face { font-family: Cormorant; src: url(fonts/cormorant.woff2) format('woff2'); font-style: italic; font-weight: 500; font-display: swap }
+@font-face { font-family: Jost; src: url(fonts/jost-light.woff2) format('woff2'); font-weight: 300; font-display: swap }
+@font-face { font-family: Jost; src: url(fonts/jost-regular.woff2) format('woff2'); font-weight: 400 700; font-display: swap }
+
+:root { --pad: clamp(20px, 5vw, 80px); --dim: #b9b9b9; --rule: #3a3a3a; --slow: cubic-bezier(.2, .7, .2, 1) }
+* { box-sizing: border-box; margin: 0 }
+html { background: #000; color: #fff; color-scheme: dark; scrollbar-color: #555 #000; scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
+body { font: 300 clamp(17px, 1.05vw + 12px, 20px)/1.5 Jost, 'Century Gothic', sans-serif; overflow-x: hidden }
+img, video, canvas, svg { display: block; max-width: 100%; height: auto }
+h1, h2, h3, .name { font-family: Cormorant, Georgia, serif; font-style: italic; font-weight: 500; line-height: 1.08; text-wrap: balance }
+h1 { font-size: clamp(34px, 4.3vw, 64px); letter-spacing: -.01em }
+h2 { font-size: clamp(34px, 3.8vw, 56px) }
+h3 { font-size: clamp(26px, 2.1vw, 32px); line-height: 1.15 }
+p, li, dd { text-wrap: pretty }
+b, th { font-weight: 400 }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .22em }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 3px solid #fff; outline-offset: 4px }
+section, footer, .top { padding-inline: var(--pad) }
+.skip { position: absolute; left: -999px }
+.skip:focus { left: 12px; top: 12px; z-index: 9; background: #fff; color: #000; padding: 8px 14px }
+
+.top { display: flex; justify-content: space-between; align-items: baseline; padding-block: 22px; gap: 24px }
+.name { font-size: 30px; text-decoration: none }
+.top nav { display: flex; gap: clamp(16px, 2.4vw, 36px) }
+.top nav a { text-decoration: none; padding-block: 6px }
+.top nav a:hover { text-decoration: underline }
+
+/* A button is a lit rectangle, the shape of a projector's picture. */
+.get { display: inline-block; background: #fff; color: #000; padding: 13px 26px 14px; text-decoration: none; font-weight: 400; line-height: 1.25; border: 1px solid #fff; transition: background .2s, color .2s }
+.get small { display: block; font-size: .78em; font-weight: 300 }
+.get:hover { background: #000; color: #fff }
+.get.plain { background: #000; color: #fff }
+.get.plain:hover { background: #fff; color: #000 }
+
+.count { display: flex; align-items: center; gap: 14px }
+.count output { min-width: 7.6em; text-align: center; font-variant-numeric: tabular-nums }
+.count button { width: 48px; height: 48px; background: #000; color: #fff; border: 1px solid #fff; cursor: pointer; padding: 0; transition: background .2s, color .2s }
+.count button:hover:not(:disabled) { background: #fff; color: #000 }
+.count [data-pause] { border-color: transparent }
+.count button:disabled { border-color: var(--rule); color: #6b6b6b; cursor: default }
+.count svg { width: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6 }
+
+/* The first screen: standing in the room */
+.room-hero { position: relative; padding: 0; height: min(calc(100svh - 84px), 980px); min-height: 560px; overflow: hidden }
+.room { position: absolute; inset: 0; perspective: 74vw; perspective-origin: 50% 46%; overflow: hidden }
+.room noscript img { width: 100%; height: 100%; object-fit: cover }
+.room video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none }
+.box { --bw: 62vw; --bh: 34.875vw; position: absolute; left: 50%; top: 40%; transform-style: preserve-3d; transform: translateZ(0) rotateY(var(--yaw, 0deg)); transition: transform .5s ease-out }
+.box canvas { position: absolute; width: var(--bw); height: var(--bh); max-width: none; left: calc(var(--bw) / -2); top: calc(var(--bh) / -2); opacity: 0; transition: opacity 1.4s ease-out; backface-visibility: hidden }
+.box .on { opacity: 1 }
+.box .left { transform: translateX(calc(var(--bw) / -2 - 1vw)) rotateY(90deg) translateX(calc(var(--bw) / -2 - 1vw)) scaleX(1) }
+.box .right { transform: translateX(calc(var(--bw) / 2 + 1vw)) rotateY(-90deg) translateX(calc(var(--bw) / 2 + 1vw)) }
+.box .floor { height: calc(var(--bw) * .5); top: calc(var(--bh) / 2 + 3vw); transform-origin: top; transform: rotateX(-90deg); filter: blur(14px) }
+.box .floor.on { opacity: .2 }
+.over { position: absolute; left: var(--pad); right: var(--pad); bottom: clamp(28px, 6vh, 64px); display: grid; grid-template-columns: auto minmax(0, 34em) 1fr; gap: 24px clamp(28px, 5vw, 80px); align-items: center }
+.over h1 { grid-column: 1 / -1; font-size: clamp(32px, 3.7vw, 58px); max-width: 24em }
+.over .count { grid-column: 1; grid-row: 2 }
+.over .go { justify-self: end }
+.over::before { content: ''; position: absolute; inset: -9vh calc(var(--pad) * -1) -80px; background: linear-gradient(#0000, #000 45%); z-index: -1 }
+
+.lead { max-width: 36em; margin-top: 18px }
+
+/* The wall of works: hung round one eye line, each with its label beside or under it, as in a museum. */
+.one { padding-block: clamp(30px, 5vw, 70px) clamp(70px, 11vw, 170px) }
+.hang { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(48px, 7vw, 116px) clamp(20px, 2.6vw, 44px); align-items: center; margin-top: clamp(36px, 5vw, 72px) }
+.w img { width: 100% }
+.w figcaption { max-width: 23em; margin-top: 16px }
+figcaption b { display: block; font: italic 500 1.5em/1.2 Cormorant, Georgia, serif; margin-bottom: 4px }
+.w-globe { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: clamp(20px, 2.6vw, 44px); align-items: end; margin-left: calc(var(--pad) * -1) }
+.w-hall { grid-column: 1 / 8 }
+.w-gal { grid-column: 8 / -1 }
+.w-arch { grid-column: 1 / 7 }
+.w-kin { grid-column: 7 / -1 }
+.w-les { grid-column: 1 / 7 }
+.w-vms { grid-column: 7 / -1 }
+.w-mus { grid-column: 1 / 8 }
+.w-sun { grid-column: 9 / -1 }
+.w-jungle { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: clamp(20px, 2.6vw, 44px); align-items: end }
+.w-jungle img { order: 2 }
+.menu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(28px, 5vw, 90px); align-items: center; margin-top: clamp(64px, 9vw, 150px) }
+.menu img { order: 2; border: 1px solid var(--rule) }
+.menu p { margin-top: 16px; max-width: 30em }
+
+.homes { padding-block: 0 clamp(70px, 11vw, 170px) }
+.pick { display: flex; flex-wrap: wrap; gap: 0 clamp(20px, 3vw, 48px); margin-top: 34px; border-bottom: 1px solid var(--rule) }
+.pick button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--dim); padding: 12px 0; margin-bottom: -1px; cursor: pointer; text-align: left }
+.pick button:hover { color: #fff }
+.pick [aria-selected=true] { color: #fff; border-color: #fff }
+.homes article { padding-top: clamp(28px, 4vw, 56px) }
+.walls { margin-inline: calc(var(--pad) * -1); overflow-x: auto; scrollbar-width: none }
+.walls::-webkit-scrollbar { display: none }
+.walls img { max-width: none; margin-inline: auto; width: min(100%, 96vh) }
+.walls.n3 img { width: max(100%, 780px) }
+.walls.n5 img { width: max(100%, 1250px) }
+.cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(0, .8fr); gap: clamp(28px, 4.5vw, 84px); align-items: start; margin-top: clamp(28px, 4vw, 60px) }
+.say p + p { margin-top: 16px }
+.phone { width: min(100%, 290px); justify-self: end; border: 1px solid #4a4a4a; border-radius: 26px }
+dl { margin-top: 24px; border-top: 1px solid var(--rule) }
+dt { font-weight: 400; padding-top: 12px }
+dd { padding-bottom: 12px; border-bottom: 1px solid var(--rule) }
+#h3 .cols { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) }
+.shots { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 2.6vw, 44px); align-items: start }
+.shots img { border: 1px solid var(--rule) }
+.nb { white-space: nowrap }
+kbd { font: inherit; font-weight: 400; border-bottom: 1px solid #fff }
+
+.plan { width: 100%; font: 300 13px Jost, sans-serif; fill: #fff }
+.plan .r { fill: none; stroke: #6d6d6d }
+.plan .beam { opacity: .2 }
+.plan .lit { stroke-width: 5; fill: none }
+.plan .up { fill: #fff; fill-opacity: .13; stroke: #fff; stroke-dasharray: 3 3 }
+.plan .t { fill: none; stroke: #6d6d6d }
+.plan .k { fill: #000; stroke: #fff }
+.plan .n { text-anchor: middle; fill: #000; font-weight: 400; font-size: 11.5px }
+.plan .rn { font-size: 15px }
+
+.hand, .plug, .clean { padding-block: 0 clamp(70px, 11vw, 170px) }
+.hand-in { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1.5fr) minmax(0, .8fr); gap: clamp(28px, 4vw, 72px); align-items: start; margin-top: clamp(28px, 4vw, 56px) }
+.hand figure img { border: 1px solid #4a4a4a; border-radius: 22px }
+.hand figcaption { margin-top: 14px }
+.plain-list { list-style: none; padding: 0; margin-top: 18px; border-top: 1px solid var(--rule) }
+.plain-list li { padding: 12px 0; border-bottom: 1px solid var(--rule) }
+.hand .get { margin-top: 26px }
+.gear { display: grid; grid-template-columns: 1fr 1fr; gap: 0 clamp(36px, 7vw, 130px); margin-top: clamp(28px, 4vw, 56px); border: 0 }
+.gear div { padding: 16px 0; border-top: 1px solid var(--rule) }
+.gear dt { padding: 0; font: italic 500 1.4em/1.2 Cormorant, Georgia, serif }
+.gear dd { padding: 4px 0 0; border: 0 }
+.gear.one-col { grid-template-columns: 1fr; margin-top: 0 }
+.clean-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 36px clamp(36px, 7vw, 130px); margin-top: clamp(28px, 4vw, 56px) }
+.clean p + p { margin-top: 18px }
+.clean .src { font-size: .86em; color: var(--dim) }
+
+.models { padding-block: 0 clamp(70px, 11vw, 170px) }
+.models table { border-collapse: collapse; width: 100%; margin-top: 34px }
+.models th, .models td { text-align: left; padding: 14px 24px 14px 0; border-bottom: 1px solid var(--rule); vertical-align: top }
+.models thead th { font-weight: 300; color: var(--dim); padding-block: 8px }
+.models td:nth-child(3) { white-space: nowrap; font-variant-numeric: tabular-nums }
+.models p { max-width: 44em; margin-top: 26px }
+
+/* The way in is the one bright place on the page: the lamp is on. */
+.install { background: #fff; color: #000; padding-block: clamp(56px, 8vw, 120px) }
+.install :focus-visible { outline-color: #000 }
+.install .get { background: #000; color: #fff; border-color: #000; margin-top: 22px }
+.install .get:hover { background: #fff; color: #000 }
+.install .plain { background: #fff; color: #000 }
+.install .plain:hover { background: #000; color: #fff }
+.install p { margin-top: 12px; max-width: 34em }
+.main-way { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px clamp(36px, 7vw, 130px); margin-top: clamp(30px, 4vw, 56px) }
+.main-way h3 { font-size: clamp(30px, 2.8vw, 42px) }
+.main-way ol { padding: 0; list-style: none; counter-reset: s; border-top: 1px solid #000 }
+.main-way li { counter-increment: s; display: grid; grid-template-columns: 2.6em 1fr; padding: 14px 0; border-bottom: 1px solid #bdbdbd }
+.main-way li::before { content: counter(s); font: italic 500 1.5em/1 Cormorant, serif }
+.main-way li { display: block; position: relative; padding-left: 2.6em }
+.main-way li::before { position: absolute; left: 0; top: 15px }
+.install .risk { max-width: 52em; margin-top: 34px; padding: 18px 22px; border: 2px solid #000 }
+.other-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 44px clamp(36px, 7vw, 130px); margin-top: clamp(48px, 6vw, 88px) }
+
+.ask { padding-block: clamp(70px, 10vw, 150px) }
+.ask h2 { margin-bottom: 28px }
+details { border-bottom: 1px solid var(--rule); max-width: 50em }
+summary { cursor: pointer; padding: 16px 40px 16px 0; font-weight: 400; list-style: none; position: relative }
+summary::-webkit-details-marker { display: none }
+summary::after { content: ''; position: absolute; right: 8px; top: 50%; width: 9px; height: 9px; margin-top: -7px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .2s }
+[open] summary::after { transform: translateY(4px) rotate(225deg) }
+details p { padding: 0 40px 22px 0 }
+
+footer { border-top: 1px solid var(--rule); padding-block: 40px 60px; display: grid; gap: 18px }
+footer p { max-width: 46em }
+footer p:not(.fine) a { margin-right: 24px }
+.fine { font-size: .82em; color: var(--dim) }
+
+@media (max-width: 1000px) {
+  .cols { grid-template-columns: 1fr 1fr }
+  .cols .plan { grid-column: 1 / -1; max-width: 520px }
+  #h3 .cols { grid-template-columns: 1fr }
+  .hand-in { grid-template-columns: minmax(0, 1fr) minmax(0, .5fr) }
+  .hand-in figure { grid-column: 1 / -1 }
+  .room-hero { height: auto; min-height: 0; padding-top: 50vw }
+  .room { height: 60vw }
+  .over { position: relative; inset: auto; padding: 0 var(--pad) 60px; grid-template-columns: 1fr auto }
+  .over::before { display: none }
+  .over p:not(.go) { grid-column: 1 / -1; grid-row: 2 }
+  .over .count { grid-row: 3 }
+}
+@media (max-width: 720px) {
+  .top nav { gap: 18px }
+  .w-globe, .w-jungle, .menu, .main-way, .other-ways, .shots, .gear, .clean-in, .hand-in { grid-template-columns: 1fr }
+  .w-globe { margin-right: calc(var(--pad) * -1) }
+  .w-globe figcaption { padding-inline: var(--pad) }
+  .w.w { grid-column: 1 / -1 }
+  .w-jungle img { order: 0 }
+  .menu img { order: 0 }
+  .count output { min-width: 6.6em }
+  .room-hero { padding-top: 74vw }
+  .room { height: 90vw }
+  .box { --bw: 76vw; --bh: 42.75vw; top: 38% }
+  .room { perspective: 90vw }
+  .cols { grid-template-columns: 1fr }
+  .phone { justify-self: start }
+  .pick { display: grid; border: 0 }
+  .pick button { border-bottom: 1px solid var(--rule) }
+  .models thead { position: absolute; left: -999px }
+  .models tr { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; padding: 14px 0; border-bottom: 1px solid var(--rule) }
+  .models th, .models td { border: 0; padding: 2px 0 }
+  .models th, .models td:nth-child(4) { grid-column: 1 / -1 }
+  .models td:nth-child(2)::before { content: 'Android ' }
+}
+@media (max-width: 480px) {
+  .over { grid-template-columns: 1fr }
+  .count { justify-content: space-between; max-width: 340px }
+  .over .go { justify-self: stretch; text-align: center }
+  .go .get { display: block }
+  .over p:not(.go), .over .count { grid-row: auto; grid-column: 1 }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; scroll-behavior: auto !important } }

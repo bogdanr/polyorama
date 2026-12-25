@@ -1,0 +1,23 @@
+<section class="hero room-hero" aria-label="{{Inside the room||În cameră}}">
+  <div class="room" data-room aria-hidden="true">
+    <video muted loop playsinline preload="none" data-src="@/film/room"></video>
+    <div class="box">
+      <canvas class="wall left" width="1280" height="720"></canvas>
+      <canvas class="wall front" width="1280" height="720"></canvas>
+      <canvas class="wall right" width="1280" height="720"></canvas>
+      <canvas class="floor" width="400" height="200"></canvas>
+    </div>
+    <noscript><img src="@/film/room.webp" alt=""></noscript>
+  </div>
+  <div class="over">
+    <h1>{{Polyorama changes the atmosphere of a room, with one cheap projector or several||Polyorama schimbă atmosfera unei camere, cu unul sau mai multe proiectoare ieftine}}</h1>
+    <p>{{Christmas in a snowy town, a graveyard for Halloween, an art gallery, games you play with your whole body. A free app for the Magcubic HY300, HY350 and HY450. Put up a second one and the same world carries on across the corner.||Crăciun într-un oraș înzăpezit, un cimitir de Halloween, o galerie de artă, jocuri pe care le joci cu tot corpul. O aplicație gratuită pentru Magcubic HY300, HY350 și HY450. Mai pui un proiector și aceeași lume continuă după colț.}}</p>
+    <div class="count" role="group" aria-label="{{Projectors in the room||Proiectoare în cameră}}">
+      <button type="button" data-less aria-label="{{Take one away||Ia unul}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+      <output data-count data-one="{{projector||proiector}}" data-many="{{projectors||proiectoare}}"><b>3</b> {{projectors||proiectoare}}</output>
+      <button type="button" data-more aria-label="{{Add one||Adaugă unul}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg></button>
+      <button type="button" data-pause data-play="{{Play||Pornește}}" aria-label="{{Pause||Pauză}}" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4v12M13 4v12"/></svg></button>
+    </div>
+    <p class="go"><a class="get" href="#install">{{Download||Descarcă}}</a></p>
+  </div>
+</section>

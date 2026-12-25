@@ -73,16 +73,16 @@ jobs:
 
       - name: Collect APKs
         run: |
-          name="${GITHUB_REF_NAME//\//-}"
+          # Names without the version: the README and the site link to releases/latest/download/<name>.
           mkdir -p "$RUNNER_TEMP/dist"
           if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
             # The projector APK is the prod one on the bucket (the same bytes the walls install).
             # curl, not urllib: Cloudflare answers Python's default User-Agent with 403 (v2026.12, 2026-12-12).
             url=$(curl -fsSL "https://polyorama.vpn.cafe/updates/latest.json?t=$(date +%s)" | python3 -I -c 'import json,sys; m=json.load(sys.stdin); print("https://polyorama.vpn.cafe/"+m["channels"]["prod"]["apps"]["agent"]["path"])')
-            curl -fsSL "$url" -o "$RUNNER_TEMP/dist/polyorama-projector-$name.apk"
+            curl -fsSL "$url" -o "$RUNNER_TEMP/dist/polyorama-projector.apk"
             python3 -I tools/release/publish_update.py notes prod > /dev/null # (sanity: the manifest reads)
           fi
-          cp remote/build/outputs/apk/release/remote-release.apk "$RUNNER_TEMP/dist/polyorama-phone-$name.apk"
+          cp remote/build/outputs/apk/release/remote-release.apk "$RUNNER_TEMP/dist/polyorama-phone.apk"
           (cd "$RUNNER_TEMP/dist" && sha256sum *.apk > SHA256SUMS && ls -l)
 
       - uses: actions/upload-artifact@v4
