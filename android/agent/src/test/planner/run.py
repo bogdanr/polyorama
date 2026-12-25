@@ -24,6 +24,11 @@ def free_port():
         return s.getsockname()[1]
 
 
+def slow():
+    """How much longer the page needs on a busy host: 1 when a core is free, at most 4."""
+    return min(4.0, max(1.0, os.getloadavg()[0] / (os.cpu_count() or 1)))
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.json': 'application/json'}
 
@@ -112,7 +117,7 @@ class Cdp:
             self._event(m)
 
     def pump(self, secs):
-        end = time.time() + secs
+        end = time.time() + secs * slow()
         self.s.settimeout(0.2)
         while time.time() < end:
             try:
@@ -127,7 +132,7 @@ class Cdp:
         return r.get('result', {}).get('value')
 
     def wait_for(self, expr, timeout):
-        end = time.time() + timeout
+        end = time.time() + timeout * slow()
         while time.time() < end:
             v = self.eval(expr)
             if v:

@@ -91,6 +91,8 @@
     "io.github.bogdanr.polyorama.probe"
   ],
   "disable": [
+    {"package": "com.hotack.silentsdk", "reason": "malware: hidden system app that downloads and runs code, published as the loader of a residential proxy on H713 projectors"},
+    {"package": "com.hotack.screensaversdk", "reason": "malware: the same loader on Android 14 (H726) firmware, in /data"},
     {"package": "com.mobisystems.office", "reason": "OfficeSuite trial"},
     {"package": "com.ashd.autotrapezoid", "reason": "vendor auto-keystone: reads the accelerometer and shrinks the image; keystone is manual only (softwinner h713m firmware, p10)"},
     {"package": "ashd.rockchip.keystone", "reason": "vendor keystone app (softwinner h713m firmware)"},
@@ -143,6 +145,8 @@
     ]
   },
   "uninstall": [
+    {"package": "com.hotack.silentsdk", "reason": "malware: hidden system app that downloads and runs code, published as the loader of a residential proxy on H713 projectors"},
+    {"package": "com.hotack.screensaversdk", "reason": "malware: the same loader on Android 14 (H726) firmware, in /data"},
     {"package": "com.google.android.apps.mediashell", "reason": "Google Cast receiver from the Play Store: no Cast device key on these projectors, crashes at start; casting is the agent's DIAL server (plan cast-v1)"},
     {"package": "com.mobisystems.office", "reason": "OfficeSuite trial, large"},
     {"package": "com.softwinner.agingdragonbox", "reason": "factory burn-in test"},

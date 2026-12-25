@@ -23,11 +23,14 @@ import kotlin.concurrent.thread
  *     The profile's uninstall list also leaves the data partition ([uninstall]).
  *  3. Backdoors (spike survey-2026-11-15-p8-hy350): a Magisk module `polyorama-hardening` puts idle
  *     stand-ins over the factory `dbgserver` (a root TV-DSP debug server listening on the LAN, with
- *     system()) and, on the H713, `qw` (a su daemon that gives root to every system-uid vendor app),
+ *     system()) and `qw` (a su daemon, local only, that gives root to every system-uid vendor app),
  *     and blocks the vendor telemetry, remote-management and app-install hosts in /etc/hosts. Both
  *     services are stopped at once (`ctl.stop`), the module keeps them off from the next boot on.
- *     `qw` stays on the H726 until it is tested there (its vendor apps may need it); p8 (H713)
- *     runs without it since 2026-11-15.
+ *     The H713 runs without `qw` since 2026-11-15. On the H726 nothing in the firmware calls it
+ *     (every app, library and program searched, stopped on p2, 2026-12-25).
+ *  4. Firewall ([firewall]): on the H726 the same TV-DSP console is inside `tvserver`, a telnet on
+ *     TCP 1234 without a login. tvserver drives the picture and cannot go, so the port is closed to
+ *     everything but the projector itself; so is the audio HAL's tuning port 14035.
  *
  * Root only: without root the agent cannot disable packages; `hy300-install` does it over adb.
  */
@@ -41,7 +44,13 @@ object Hardening {
         "hmma.baidu.com", "dxp.baidu.com", "mtjsocket.baidu.com", "store-api.aodintech.com",
         "event-api.aodintech.com", "pb-api.aodintech.com", "api.ipdatacloud.com",
         "ota.triplesai.com", "otaapi.triplesai.com", "api.bigbigcloud.cn", "ws.bigbigcloud.cn",
-        "server.mphotool.com", "develop.waxrain.com",
+        "server.mphotool.com", "server2.mphotool.com", "develop.waxrain.com", "stat.visionular.com", "stat.visionular.cn",
+        "cdn-store.aodintech.com", "ota-api.aodintech.com", "euads-o.api.leiniao.com", "log.saas.zeasn.tv",
+        // The malware some of these projectors ship with (com.hotack.silentsdk and what it downloads: proxy, ad fraud).
+        // Public analyses: github.com/Kavan00/Android-Projector-C2-Malware, github.com/battleof3/magcubic-h726-cleanup.
+        "api.pixelpioneerss.com", "sta.smartinnovate.net", "bur.thedynamicleap.com", "balancer.api.net2fast.com",
+        "syslogcollector.com", "sd002.jaguar-distributor.syslogcollector.com", "o.fecebbbk.xyz", "www.sda-1.xyz",
+        "shortx.srafx.com", "int.vaicore.site", "int.dewrain.life", "int.akisinn.info", "kkoip.com", "usmyip.kkoip.com",
     )
     private const val STANDIN = "#!/system/bin/sh\n# Polyorama hardening: factory %s disarmed (see module.prop)\nexec sleep 2147483647\n"
 
@@ -178,17 +187,16 @@ object Hardening {
 
     private fun backdoors(ctx: Context, su: String): String {
         if (!sh(su, "[ -d /data/adb/modules ]").first) return "no magisk modules dir"
-        val h713 = prop("ro.hardware") == "sun50iw12p1"
         val files = linkedMapOf<String, String>()
         val stop = mutableListOf<String>()
         if (sh(su, "[ -f /vendor/bin/dbgserver ]").first) { files["system/vendor/bin/dbgserver"] = STANDIN.format("dbgserver"); stop += "dbgserver" }
-        if (h713 && sh(su, "[ -f /system/bin/qw ]").first) { files["system/bin/qw"] = STANDIN.format("qw"); stop += "qw" }
+        if (sh(su, "[ -f /system/bin/qw ]").first) { files["system/bin/qw"] = STANDIN.format("qw"); stop += "qw" }
         // The firmware's hosts (ours stripped if the module is already mounted over it) + the block list.
         val base = sh(su, "cat /system/etc/hosts").second.lines()
         val stock = base.takeWhile { it.trim() != BEGIN } + base.dropWhile { it.trim() != END }.drop(1)
         files["system/etc/hosts"] = (stock.filter { it.isNotBlank() } + listOf(BEGIN) + HOSTS.map { "0.0.0.0 $it" } + listOf(END)).joinToString("\n") + "\n"
-        val prop = "id=polyorama-hardening\nname=Polyorama hardening\nversion=2\nversionCode=2\nauthor=Polyorama\n" +
-            "description=Disarms the factory LAN debug server (dbgserver)${if (h713) " and su daemon (qw)" else ""}, blocks vendor telemetry and remote-install hosts (written by Polyorama).\n"
+        val prop = "id=polyorama-hardening\nname=Polyorama hardening\nversion=3\nversionCode=3\nauthor=Polyorama\n" +
+            "description=Disarms the factory LAN debug server (dbgserver) and su daemon (qw), blocks vendor telemetry and remote-install hosts (written by Polyorama).\n"
         files["module.prop"] = prop
         val sig = md5(files.entries.joinToString("\u0000") { it.key + "\u0000" + it.value })
         val have = sh(su, "cat $MODULE/polyorama.sig 2>/dev/null").second.trim()
@@ -214,8 +222,15 @@ object Hardening {
         return buildString {
             append(if (mounted) "active" else if (wrote) "module written, active from the next boot" else "module in place, active from the next boot")
             if (stopped.isNotEmpty()) append("; stopped now: ${stopped.joinToString(" ")}")
-            if (!h713) append("; qw left on (H726, untested)")
+            append("; ").append(firewall(su))
         }
+    }
+
+    /** Rules live until a reboot, so they are checked at every start. */
+    private fun firewall(su: String): String {
+        val rule = "INPUT ! -i lo -p tcp -m multiport --dports 1234,14035 -j DROP"
+        val bad = listOf("iptables", "ip6tables").filterNot { sh(su, "$it -w 5 -C $rule 2>/dev/null || $it -w 5 -I $rule").first }
+        return if (bad.isEmpty()) "ports 1234 14035 closed" else "ports 1234 14035 NOT closed (${bad.joinToString(" ")})"
     }
 
     // ---- helpers

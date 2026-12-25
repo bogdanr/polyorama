@@ -261,6 +261,8 @@ def flow_tests(c, unit_port):
         if ch: c.eval("document.querySelector('.sndroom .sndsp[data-ch=%s]').click()" % ch)
         else: click_text('I hear nothing')
         c.pump(0.4)
+    # A speaker is lit only while it sounds: note it when it happens, a busy host looks too late.
+    c.eval("window.__lit = !!document.querySelector('.sndsp.live'); new MutationObserver(() => { if (document.querySelector('.sndsp.live')) window.__lit = true }).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']}); true")
     c.pump(1.2)
     probes = [b for b in sound_posts('/api/audio/probe') if 'index' in b]
     check('sound: every output was played, straight on the card', [str(b['index']) for b in probes] == [str(i) for i in range(8)] and all(b['out'] == 'usb' for b in probes), str(probes))
@@ -269,7 +271,7 @@ def flow_tests(c, unit_port):
     check('sound: the picture shows the outputs', c.eval("document.querySelector('.sndsp[data-ch=RL] .dot').innerText.trim()") == '7')
     tests = sound_posts('/api/audio/test')
     check('sound: after Match every speaker says its name', bool(tests) and tests[-1].get('ch') == 'all' and tests[-1].get('signal') == 'voice', str(tests))
-    lit = c.wait_for("document.querySelector('.sndsp.live')", 5)
+    lit = c.wait_for("window.__lit === true", 5)
     check('sound: the speaker that sounds is lit', bool(lit))
     c.wait_for("!document.querySelector('.sndsp.live')", 8)
     # A tap on a speaker: its own name.

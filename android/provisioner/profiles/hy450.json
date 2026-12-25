@@ -75,6 +75,9 @@
     "io.github.bogdanr.polyorama.probe"
   ],
   "disable": [
+    {"package": "com.hotack.silentsdk", "reason": "malware: hidden system app that downloads and runs code, published as the loader of a residential proxy on H713 projectors"},
+    {"package": "com.hotack.screensaversdk", "reason": "malware: the same loader on Android 14 (H726) firmware, in /data"},
+    {"package": "com.htc.expandsdk", "reason": "vendor ad dialog / remote install service (pb-api.aodintech.com, INSTALL_PACKAGES, overlay), system uid"},
     {"package": "com.hy.storeos", "reason": "vendor app store"},
     {"package": "com.hy.hyotaupdate", "reason": "vendor OTA (we update through the agent)"},
     {"package": "com.htc.storeos", "reason": "vendor app store (HY350 Max spelling)"},
@@ -97,6 +100,8 @@
     ]
   },
   "uninstall": [
+    {"package": "com.hotack.silentsdk", "reason": "malware: hidden system app that downloads and runs code, published as the loader of a residential proxy on H713 projectors"},
+    {"package": "com.hotack.screensaversdk", "reason": "malware: the same loader on Android 14 (H726) firmware, in /data"},
     {"package": "com.htc.screensaver", "reason": "vendor screensaver; its update in /data is 33 MB (p3, 2026-12-09)"},
     {"package": "com.google.android.apps.mediashell", "reason": "Google Cast receiver from the Play Store: no Cast device key on these projectors, crashes at start; casting is the agent's DIAL server (plan cast-v1)"}
   ]
