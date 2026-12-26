@@ -75,3 +75,13 @@ adb uninstall io.github.bogdanr.polyorama.agent
 ```
 
 On a projector that was set up with Setup, turn the maker's home screen back on before you uninstall, or there is no home screen left. To undo the root, put the original boot image back [from the stick](recovery.md).
+
+## Usage statistics
+
+Polyorama tells its makers which scenes and apps are used and for how long, the projector's model, the app version, how many projectors the home has, and what is connected to them (Kinect, speakers, controllers). It is **on from the start**. Turn it off in Settings > System > Maintenance, on the web page: the switch is for the whole home.
+
+- The same place shows the next report exactly as it goes out, and **Delete my data** turns statistics off and deletes everything your projectors sent.
+- Each projector is known by the day it was installed and four random characters. The server also keeps the internet address and the country the report came from.
+- Never sent: names, serial numbers, anything labelled 18+, lesson results, headband readings.
+
+The code of both sides is here: [what is counted](../android/core/src/main/kotlin/io/github/bogdanr/polyorama/core/stats/UsageStats.kt) and [the server](../android/tools/stats).

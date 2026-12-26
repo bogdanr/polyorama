@@ -63,7 +63,7 @@ There is also the Sun as the GONG observatories see it, a jungle, the Moon and p
 
 [The Android app](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-phone.apk) is a remote for every projector, with the volume keys for the room. It moves YouTube from one wall to another, squares and focuses the picture, and plays scenes and music visuals on its own screen. VMS-1 is a whole instrument on it, on the walls or by itself.
 
-Any phone on the same Wi-Fi opens the web page at `http://polyorama.local`. There is no account and no cloud service.
+Any phone on the same Wi-Fi opens the web page at `http://polyorama.local`. There is no account, and the projectors work without any cloud service. They do send [usage statistics](docs/install.md#usage-statistics), which you can turn off.
 
 ## What you can connect
 
