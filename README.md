@@ -12,11 +12,13 @@ Polyorama is a free Android app for the Magcubic HY300, HY350 and HY450. It turn
 
 It also **clears out the malware these projectors ship with**: [what is on them, and what happens to it](#the-malware).
 
+**[See it on the web site](https://bogdan.nimblex.net/polyorama/)** ([în română](https://bogdan.nimblex.net/polyorama/ro/))
+
 ### [Download Polyorama Setup](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-setup.apk)
 
 Copy it to a USB stick, open it on the projector and press one button. Read [what it changes](docs/install.md#what-setup-changes) first: it roots the projector.
 
-Other files: [the app alone, without root](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-projector.apk), [the phone app](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-phone.apk). There is also a [page with more pictures](https://bogdanr.github.io/polyorama/) ([în română](https://bogdanr.github.io/polyorama/ro/)).
+Other files: [the app alone, without root](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-projector.apk), [the phone app](https://github.com/bogdanr/polyorama/releases/latest/download/polyorama-phone.apk).
 
 ## What the room can be
 
