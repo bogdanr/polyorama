@@ -78,7 +78,9 @@ class AudioCareTest {
     fun theScriptNamesTheThreadsAndNeverTakesAStrangeName() {
         val s = AudioCare.script(Due(true, plex))
         assertTrue("pidof audioserver" in s && "pidof android.hardware.audio.service" in s)
-        assertTrue("in AudioOut_*|writer) chrt -f -p \${t##*/} 3 " in s)
+        assertTrue("in AudioOut_*|writer) chrt -R -f -p \${t##*/} 3 " in s)
+        // What a raised thread starts (the downloader, the demuxer) must not be real-time: it starves the video decoder.
+        assertFalse("chrt -f" in s); assertEquals(4, Regex("chrt -R -f").findAll(s).count())
         assertTrue("pidof $plex" in s && "ExoPlayer:Playb*|MediaCodec_loop*" in s)
         assertTrue("pidof media.swcodec" in s && "*aac.decoder*" in s)
         assertFalse("avc" in s)

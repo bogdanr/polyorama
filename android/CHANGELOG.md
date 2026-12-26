@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-26
+- en: Heavy films in Plex and other video apps drop far fewer frames on a rooted projector: downloading no longer pushes the picture aside
+  ro: Filmele grele din Plex și alte aplicații video pierd mult mai puține cadre pe un proiector cu root: descărcarea nu mai dă imaginea la o parte
+
 ## 2026-12-25
 - en: Usage statistics: Polyorama tells its makers which scenes and apps are used, for how long, and what is connected, never names, 18+ content, lesson results or headband readings. Settings > System > Maintenance shows exactly what is sent, turns it off for the whole home and deletes it
   ro: Statistici de utilizare: Polyorama le spune creatorilor ce scene și aplicații sunt folosite, cât timp și ce este conectat, niciodată nume, conținut 18+, rezultate la lecții sau date de la bandă. Setări > Sistem > Întreținere arată exact ce se trimite, le oprește pentru toată casa și le șterge

@@ -12,6 +12,10 @@ package io.github.bogdanr.polyorama.core.audio
  * [FEED_PRIO] for the feed of the video app that plays. The kernel keeps 5 % for everything else
  * (RT throttling), so a thread that spins can't take the wall.
  *
+ * Only the named threads: `chrt -R` (reset on fork), else every thread they start is real-time too. ExoPlayer's
+ * loop starts its loaders and Plex's demuxer, and at FIFO 2 those starved the video decoder on each download
+ * (p3, 2026-12-26, a heavy film: 200 late frames a minute and 16 shown of 24 a second; without it 60 and 24).
+ *
  * Pure: the agent's `AudioPriority` runs [script] with root and reads its lines.
  */
 object AudioCare {
@@ -95,7 +99,7 @@ object AudioCare {
         // The patterns are written into each `case`: a `|` that comes from a variable is not an alternative.
         fun rt(process: String, prio: Int, names: List<String>) {
             sb.append("for p in \$(pidof $process); do for t in /proc/\$p/task/*; do read n < \$t/comm 2>/dev/null || continue; ")
-                .append("case \"\$n\" in ${names.joinToString("|")}) chrt -f -p \${t##*/} $prio >/dev/null 2>&1 && echo \"\$n:\${t##*/}\";; esac; done; done\n")
+                .append("case \"\$n\" in ${names.joinToString("|")}) chrt -R -f -p \${t##*/} $prio >/dev/null 2>&1 && echo \"\$n:\${t##*/}\";; esac; done; done\n")
         }
         if (d.system) {
             rt("audioserver", SYSTEM_PRIO, SYSTEM_THREADS)
