@@ -7,12 +7,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UsageStatsTest {
-    private val about = UsageStats.About("2026.12.25-gabcdef12", 516_000, "prod", false, "HY300 \"Pro\"", "sun50iw12p1", 30, 2)
+    private val about = UsageStats.About("2026.12.25-gabcdef12", 516_000, "prod", false, "HY300 \"Pro\"", "sun50iw12p1", 30, 2,
+        UsageStats.Hw("1280x720", false, false, 998, "UI_Veng.projector.20260417.190407"))
+    private val now = UsageStats.Now(127, 1, 9137, -61)
     private var mono = 0L
 
     private fun UsageStats.watch(day: String?, item: String?, minutes: Int) = repeat(minutes * 4) { look(mono, day, item); mono += 15_000 }
     private fun fresh(day: String = "2026-12-25") = UsageStats().apply { var n = 3; install(day, null) { n += 7; n } }
-    private fun UsageStats.days() = report(about).body.substringAfter("\"days\":").dropLast(1)
+    private fun UsageStats.days() = report(about, now).body.substringAfter("\"days\":").dropLast(1)
 
     @Test
     fun countsStartsAndMinutesOfWhatWasOnTheWall() {
@@ -55,12 +57,12 @@ class UsageStatsTest {
         val s = fresh()
         s.watch("2026-12-25", "sun", 3)
         s.saw("2026-12-25", listOf("kinect", "bt:speaker", "My speaker"))
-        s.taken(s.report(about), "2026-12-25")
+        s.taken(s.report(about, now), "2026-12-25")
         s.forgetSeen = "x1"
         val t = UsageStats.fromText(s.toText() + "garbage\nuse 2026-12-25 BAD 1 1\nuse\n")
         assertEquals(s.toText(), t.toText())
-        assertFalse(t.news(t.report(about)))
-        assertTrue(""""devices":["bt:speaker","kinect"]""" in t.report(about).body)
+        assertFalse(t.news(t.report(about, now)))
+        assertTrue(""""devices":["bt:speaker","kinect"]""" in t.report(about, now).body)
     }
 
     @Test
@@ -68,15 +70,15 @@ class UsageStatsTest {
         val s = fresh("2026-12-20")
         s.watch("2026-12-20", "sun", 3)
         s.watch("2026-12-21", "moon", 3)
-        val r = s.report(about)
+        val r = s.report(about, now)
         s.watch("2026-12-21", "moon", 2) // while the report is on its way
         assertTrue(s.news(r))
         s.taken(r, "2026-12-22")
         assertEquals("""{"2026-12-21":{"moon":[1,5]}}""", s.days())
-        assertTrue(s.news(s.report(about)))
-        s.taken(s.report(about), "2026-12-22")
+        assertTrue(s.news(s.report(about, now)))
+        s.taken(s.report(about, now), "2026-12-22")
         assertEquals("{}", s.days())
-        assertFalse(s.news(s.report(about)))
+        assertFalse(s.news(s.report(about, now)))
     }
 
     @Test
@@ -115,9 +117,12 @@ class UsageStatsTest {
         val s = fresh("2026-12-24")
         s.watch("2026-12-24", "travellers", 20)
         s.watch("2026-12-25", "app:youtube", 45)
-        s.saw("2026-12-25", listOf("kinect", "usb:0d8c:0014", "bt:headband"))
+        mono = 0
+        repeat(90) { s.powered(mono, "2026-12-23", 61); mono += 60_000 }
+        repeat(600) { s.powered(mono, "2026-12-25", if (it < 300) 71 else 55); mono += 60_000 }
+        s.saw("2026-12-25", listOf("kinect", "usb:0d8c:0014:audio", "bt:headband"))
         val f = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "tools/stats/test/report.json") }.first { it.exists() }
-        assertEquals(f.readText().trim(), s.report(about).body)
+        assertEquals(f.readText().trim(), s.report(about, now).body)
     }
 
     @Test
@@ -126,7 +131,52 @@ class UsageStatsTest {
         s.watch("2026-12-25", "sun", 3)
         s.pause()
         assertEquals("{}", s.days())
-        assertFalse(s.news(s.report(about)))
+        assertFalse(s.news(s.report(about, now)))
+    }
+
+    @Test
+    fun hoursWithPowerAndTheHottestOfEachDay() {
+        val s = fresh("2026-11-01")
+        fun on(day: String?, minutes: Int, c: Int) = repeat(minutes) { s.powered(mono, day, c); mono += 60_000 }
+        fun health() = s.report(about, now).body.substringAfter("\"health\":").substringBefore(",\"lamp_h")
+        assertFalse("health" in s.report(about, now).body)
+        on("2026-12-20", 61, 60)
+        on(null, 10, 80) // a new day, the clock not known yet
+        on("2026-12-22", 1, 50)
+        assertEquals("{\"day\":\"2026-12-22\",\"on\":[11,0,60],\"max_c\":[80,0,60]", health())
+        assertEquals(s.toText(), UsageStats.fromText(s.toText()).toText())
+        on("2027-01-25", 2, 50) // off for a month: known to have been off
+        assertEquals("{\"day\":\"2027-01-25\",\"on\":[2${",0".repeat(29)}],\"max_c\":[50${",0".repeat(29)}]", health())
+    }
+
+    @Test
+    fun beingOnIsNoNews() {
+        val s = fresh()
+        s.watch("2026-12-25", "sun", 3)
+        s.taken(s.report(about, now), "2026-12-25")
+        repeat(100) { s.powered(mono, "2026-12-25", 60); mono += 60_000 }
+        assertFalse(s.news(s.report(about, now.copy(lampHours = 128))))
+        s.pause()
+        assertFalse("power" in s.toText())
+    }
+
+    @Test
+    fun theNameItIsSoldUnder() {
+        fun name(vararg p: Pair<String, String>) = ShopName.of { p.toMap()[it].orEmpty() }
+        assertEquals("HY450MAX", name("ro.miracast.name" to "HY450MAX", "persist.sys.modelName" to "HY450MAX", "ro.product.model" to "rk3566_rgo"))
+        assertEquals("HY300Pro", name("persist.sys.modelName" to "HY300Pro", "ro.product.model" to "adt3"))
+        assertEquals("HY300 Pro+", name("ro.miracast.name" to "HY300 Pro+", "ro.product.model" to "ADT-3"))
+        assertEquals("HY300HIFI", name("ro.product.ashd.custom" to "HY300HIFI", "ro.product.system.model" to "ADT-3", "ro.product.model" to "ADT-3"))
+        assertEquals("ADT-3", name("ro.product.model" to "ADT-3"))
+    }
+
+    @Test
+    fun whatAUsbDeviceIs() {
+        assertEquals("audio", UsbKind.of(listOf(Triple(1, 1, 0), Triple(1, 2, 0), Triple(3, 0, 0))))
+        assertEquals("midi", UsbKind.of(listOf(Triple(1, 1, 0), Triple(1, 3, 0))))
+        assertEquals("camera", UsbKind.of(listOf(Triple(14, 1, 0), Triple(1, 1, 0))))
+        assertEquals("gamepad", UsbKind.of(listOf(Triple(255, 93, 1))))
+        assertEquals("other", UsbKind.of(emptyList()))
     }
 
     // ---- When it is sent -----------------------------------------------------------------------

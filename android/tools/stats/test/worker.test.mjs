@@ -10,10 +10,13 @@ const T0 = '2026-12-25T20:00:00Z'
 const rows = (s, sql) => s.db.prepare(sql).all().map(r => ({ ...r }))
 const page = readFileSync(new URL('../src/admin.html', import.meta.url), 'utf8')
 const between = (a, b) => page.slice(page.indexOf(a), page.indexOf(b))
-/** The page's own counting (src/admin.html) on what the server answers. */
+/** The page's own names and counting (src/admin.html); what it needs from around it comes first. */
+const counting = (...args) => new Function(...args.slice(0, -1), between('const DEVICES', '/* ---- The address') + between('/* ---- Counting:', '/* ---- Counting ends') + args.at(-1))
+const own = counting('P', 'G', 'F', 'S', 'return { modelOf, take, powerOf, hottest, troubleOf, deviceName, deviceKind, kindName, deviceFull }')()
+/** The page's own counting on what the server answers. */
 async function dashboard(s, range = '30', who = '') {
-  const get = async p => (await s.admin(`/api/${p}`)).body, P = new Map((await get('projectors')).projectors.map(p => [p.id, { ...p, devices: JSON.parse(p.devices) }]))
-  return new Function('P', 'G', 'F', 'S', between('/* ---- Counting:', '/* ---- Counting ends') + `
+  const get = async p => (await s.admin(`/api/${p}`)).body, P = new Map((await get('projectors')).projectors.map(p => [p.id, own.take(p)]))
+  return counting('P', 'G', 'F', 'S', `
     join(); const l = people(), n = k => l.filter(p => p.group === k).length
     return { P, cmp, who: who(), ids: l.map(p => p.id).sort(), used: l.filter(p => p.lit).length, before: l.filter(p => p.before).length, again: l.filter(p => p.again).length,
       stopped: n('stopped'), fresh: n('new'), back: n('back'), weeks: WEEKS.map(w => l.filter(p => inWeeks(p, w[0])).length) }`)(P, await get(`usage?range=${range}&fresh`), await get('firsts?fresh'), { who })
@@ -229,6 +232,79 @@ test('the page knows every name the app sends, and says nothing about the rest',
   const screens = stats.match(/SCREENS = mapOf\(([\s\S]+?)\n {8}\)/)[1], sent = [...builtIn, 'vms', 'sampler', 'menu', 'light', 'ambient', 'mood', 'app:other',
     ...[...screens.matchAll(/to (?:Catalog\.([A-Z]+)|"([a-z]+)")/g)].map(m => (m[1] ?? m[2]).toLowerCase()), ...[...stats.match(/APPS = [\s\S]+?\n {8}\}/)[0].matchAll(/-> "([a-z]+)"/g)].map(m => 'app:' + m[1])]
   assert.deepEqual(Object.keys(items).sort(), [...new Set(sent)].sort())
+})
+
+test('what the projector is and how it does: the latest only, and an older app may leave it out', async () => {
+  setNow(T0); const s = server()
+  const hw = { panel: '1920x1080', focus: true, root: true, ram_mb: 1961, fw: 'Projector_20260824.180914' }
+  const health = { day: '2026-12-25', on: [600, 1440], max_c: [71, 0], lamp_h: 127, crashes: 0, free_mb: 9137, wifi_dbm: -61 }
+  const get = async () => { const [i] = (await s.admin('/api/projectors')).body.projectors; return [JSON.parse(i.hw), JSON.parse(i.health)] }
+  assert.equal((await s.report({ ...sample(), devices: ['usb:0d8c:0102:audio', 'usb:0d8c:0102'] })).status, 200)
+  assert.deepEqual(await get(), [{}, {}])
+  assert.equal((await s.report({ ...sample(), hw, health: { ...health, extra: 'x' } })).status, 200)
+  assert.deepEqual(await get(), [hw, health])
+  for (const bad of [{ hw: null }, { hw: { ...hw, panel: '<b>' } }, { hw: { ...hw, focus: 1 } }, { health: null }, { health: [] }, { health: { ...health, on: [1501, 0] } },
+    { health: { ...health, on: [1] } }, { health: { ...health, on: Array(31).fill(1), max_c: Array(31).fill(1) } }, { health: { ...health, day: '2027-02-01' } }, { health: { ...health, wifi_dbm: 5 } }])
+    assert.equal((await s.report({ ...sample(), ...bad })).status, 400, JSON.stringify(bad))
+  assert.deepEqual(await get(), [hw, health])
+})
+
+test('the name in the shop, or honestly what the chip tells', () => {
+  const name = (raw, soc = 'sun50iw12p1', old = false) => own.modelOf(raw, soc, old).name, H726 = 'sun50iw15p1'
+  for (const [raw, shop] of Object.entries({ HY450MAX: 'HY450 Max', HY350MAX: 'HY350 Max', HY350: 'HY350', HY300Pro: 'HY300 Pro', 'HY300 Pro+': 'HY300 Pro+', HY300HIFI: 'HY300 Pro', HY450C: 'HY450C', hy300_pro_plus: 'HY300 Pro+', HY300: 'HY300',
+    'HY320 Mini': 'HY320 Mini', 'Smart Beam X1': 'Smart Beam X1', constructor: 'constructor', HY300constructor: 'HY300 constructor' })) assert.equal(name(raw), shop, raw)
+  for (const raw of ['ADT-3', 'adt3', 'rk3566_rgo', 'HY350']) assert.deepEqual([name(raw, H726, true), name(raw, 'sun50iw12p1', true)], ['HY450 or HY350 Max', 'HY300 or HY350'], raw)
+  assert.deepEqual([name('HY450MAX', H726, true), name('ADT-3', 'amlogic', true), name('HY350', H726, false)], ['HY450 Max', 'ADT-3', 'HY350'])
+  assert.equal(own.modelOf('ADT-3', H726, true).vague, 'app too old to say')
+  assert.notEqual(own.modelOf('ADT-3', H726, false).vague, 'app too old to say') // a new app that found no better name
+})
+
+const AT = Date.parse('2026-12-25T20:00:00Z') / 1000, HW = '{"panel":"1280x720","focus":false,"root":false,"ram_mb":998,"fw":"f"}'
+/** A projector of the dashboard, heard from [silent] days ago, with these hours a day; the first of them is the day of the report. */
+const kept = (hours, silent = 0, health = {}, over = {}) => own.take({ last_at: AT - silent * 86400, model: 'HY300Pro', soc: 'sun50iw12p1', devices: '[]', hw: HW,
+  health: JSON.stringify({ day: dayOf((AT - silent * 86400) * 1000), on: hours.map(h => Math.round(h * 60)), max_c: hours.map(() => 60), lamp_h: 1, crashes: 0, free_mb: 5000, wifi_dbm: -50, ...health }), ...over }, AT)
+
+test('how it is kept on: always, most of the day, only for use, off, too early', () => {
+  const days = (h, n = 7) => [1, ...Array(n).fill(h), 2], is = (...a) => { const w = kept(...a).power; return [w.kind, w.habit, w.group] }
+  assert.deepEqual(is(days(24)), ['always', 'always', 'always'])
+  assert.deepEqual([is(days(23))[0], is(days(22.9))[0], is(days(12))[0], is(days(11.9))[0], is(days(0))[0]], ['always', 'most', 'most', 'use', 'use'])
+  assert.deepEqual(is(days(24, 6)), ['early', 'early', 'unsure']) // the first day and the day of the report are not whole
+  assert.deepEqual([kept(days(24, 6)).power.days, kept([5]).power.days], [6, 0])
+  const w = kept([9, 24, 0, 24, 0, 24, 0, 24, 0, 3]).power // a day off is no hours, not an unknown day
+  assert.deepEqual([w.kind, w.h, w.days, w.none], ['most', 12, 8, 4])
+  assert.equal(kept([1, ...Array(14).fill(24), ...Array(15).fill(0)]).power.kind, 'always') // only the last 14 whole days
+  // One that is always on is missed after two days, one that is switched on for use after fourteen, whatever is known of it.
+  assert.deepEqual([is(days(24), 1.9)[0], is(days(24), 2.1), is(days(15), 2.1)[0]], ['always', ['off', 'always', 'off'], 'off'])
+  assert.deepEqual([is(days(3), 13.9)[0], is(days(3), 14.1)[0], is([1], 3)[0], is([1], 15)[0]], ['use', 'off', 'early', 'off'])
+  const old = n => kept([], n, {}, { hw: '{}', health: '{}' }).power
+  assert.deepEqual([old(3).kind, old(3).group, old(15).kind], ['old', 'unsure', 'off'])
+  assert.deepEqual([kept([], 0, {}, { health: '{}' }).power.kind, kept([], 0, {}, { health: '{}' }).hot], ['early', null]) // started a minute ago
+})
+
+test('the hottest of 30 days, and what is worth a look', () => {
+  const hot = (max_c, silent = 0, h = {}) => kept(max_c.map(() => 5), silent, { max_c, ...h })
+  assert.deepEqual(hot([60, 0, 91, 91]).hot, { c: 91, day: '2026-12-23' })
+  assert.equal(hot([0, 0]).hot, null)
+  assert.deepEqual(hot([60, 95], 29).hot, { c: 60, day: '2026-11-26' }) // the day before is 30 days ago
+  assert.equal(hot([95, 95], 40).hot, null)
+  const t = p => Object.keys(p.trouble).filter(k => p.trouble[k])
+  assert.deepEqual([t(hot([89])), t(hot([90])), t(hot([60, 60, 60, 60, 60, 60, 90])), t(hot([60, 60, 60, 60, 60, 60, 60, 90]))], [[], ['hot'], ['hot'], []]) // of the last 7 days
+  assert.deepEqual([t(hot([60], 0, { crashes: 1 })), t(hot([60], 0, { free_mb: 499 })), t(hot([60], 0, { free_mb: 500 })), t(hot([60], 0, { free_mb: 0 }))], [['crash'], ['full'], [], []]) // 0: not known
+  assert.deepEqual([t(hot([60], 0, { wifi_dbm: -80 })), t(hot([60], 0, { wifi_dbm: -79 })), t(hot([60], 0, { wifi_dbm: 0 }))], [['wifi'], [], []]) // 0: no Wi-Fi
+  assert.deepEqual(t(hot([95], 8, { crashes: 3, free_mb: 10, wifi_dbm: -90 })), []) // not heard from for a week: nothing to do now
+  assert.deepEqual(t(kept([], 0, {}, { hw: '{}', health: '{}' })), [])
+})
+
+test('devices have names people know; the camera inside the projector is not one', () => {
+  const n = own.deviceName
+  assert.deepEqual(['usb:0d8c:0102:audio', 'usb:0d8c:0102', 'usb:ffff:0001:audio', 'usb:046d:c52b', 'usb:ffff:0001', 'usb:ffff:0001:toaster', 'usb:ffff:0001:constructor', 'kinect', 'bt:speaker', 'bt:toaster'].map(n),
+    ['USB sound, C-Media', 'USB sound, C-Media', 'USB sound', 'USB device, Logitech', 'USB device', 'USB device', 'USB device', 'Kinect', 'Bluetooth speaker', 'bt:toaster'])
+  assert.equal(own.deviceFull('usb:0d8c:0102:audio'), 'USB sound, C-Media (0d8c:0102)')
+  assert.deepEqual([own.deviceKind('usb:0d8c:0102:audio'), own.kindName('usb:audio')], ['usb:audio', 'USB sound'])
+  assert.deepEqual(kept([1], 0, {}, { devices: '["kinect","usb:9876:abcd","usb:9876:abcd:camera","usb:9876:abce"]' }).devices, ['kinect', 'usb:9876:abce'])
+  // Every kind the app can send has a name here.
+  const kinds = readFileSync(new URL('../../../core/src/main/kotlin/io/github/bogdanr/polyorama/core/stats/UsageStats.kt', import.meta.url), 'utf8').split('object UsbKind')[1].split('class ReportPace')[0]
+  for (const [, k] of kinds.matchAll(/-> "([a-z]+)"/g)) assert.equal(own.deviceKind(`usb:0000:0000:${k}`), `usb:${k}`)
 })
 
 test('a label and a note are ours: a report never touches them', async () => {

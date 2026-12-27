@@ -4,9 +4,11 @@
 const ID = /^(\d{4})(\d\d)(\d\d)-[a-z0-9]{4}$/
 const DAY = /^\d{4}-\d\d-\d\d$/
 const ITEM = /^[a-z0-9][a-z0-9_.:-]{0,47}$/
-const DEVICE = /^(kinect|bt:[a-z]{1,16}|usb:[0-9a-f]{4}:[0-9a-f]{4})$/
+const DEVICE = /^(kinect|bt:[a-z]{1,16}|usb:[0-9a-f]{4}:[0-9a-f]{4}(:[a-z]{1,12})?)$/
 const WORD = /^[A-Za-z0-9][A-Za-z0-9 _.+()-]{0,39}$/
 const VERSION = /^(\d{4})\.(\d\d)\.(\d\d)-g[0-9a-f]{8}(-dirty)?$/
+
+const PANEL = /^\d{1,5}x\d{1,5}$/
 
 export const MAX_BODY = 16 * 1024
 const MAX_DAYS = 40
@@ -18,6 +20,17 @@ const EPOCH = '2026-10-01'
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10)
 const realDay = d => DAY.test(d) && !Number.isNaN(Date.parse(d)) && dayOf(Date.parse(d)) === d
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi
+
+/** `hw`: what the projector is. */
+const hardware = h => h !== null && typeof h === 'object' && PANEL.test(h.panel) && typeof h.focus === 'boolean' && typeof h.root === 'boolean' &&
+  int(h.ram_mb, 0, 1_000_000) && WORD.test(h.fw) && { panel: h.panel, focus: h.focus, root: h.root, ram_mb: h.ram_mb, fw: h.fw }
+
+/** `health`: `on` and `max_c` are minutes with power and the hottest °C (0 = unknown) of `day`, the day before it, ... */
+const healthy = (h, newest) => h !== null && typeof h === 'object' && realDay(h.day) && h.day >= EPOCH && h.day <= newest &&
+  Array.isArray(h.on) && Array.isArray(h.max_c) && h.on.length >= 1 && h.on.length <= 30 && h.max_c.length === h.on.length &&
+  h.on.every(m => int(m, 0, 1500)) && h.max_c.every(c => int(c, 0, 150)) && int(h.lamp_h, 0, 200_000) && int(h.crashes, 0, 999) &&
+  int(h.free_mb, 0, 9_999_999) && int(h.wifi_dbm, -126, 0) &&
+  { day: h.day, on: h.on, max_c: h.max_c, lamp_h: h.lamp_h, crashes: h.crashes, free_mb: h.free_mb, wifi_dbm: h.wifi_dbm }
 
 /** The checked report, or a string that says what is wrong with it. */
 export function check(r, now) {
@@ -41,6 +54,11 @@ export function check(r, now) {
   if (!int(r.android, 21, 99) || !int(r.walls, 1, 64)) return 'numbers'
   if (!Array.isArray(r.devices) || r.devices.length > 24 || !r.devices.every(d => typeof d === 'string' && DEVICE.test(d))) return 'devices'
 
+  // Both came later: an app from before 2026-12-27 has neither, and one that has just started has no health yet.
+  const hw = r.hw === undefined ? {} : hardware(r.hw), health = r.health === undefined ? {} : healthy(r.health, newest)
+  if (!hw) return 'hw'
+  if (!health) return 'health'
+
   if (r.days === null || typeof r.days !== 'object' || Array.isArray(r.days)) return 'days'
   const days = Object.entries(r.days)
   if (days.length > MAX_DAYS) return 'days'
@@ -60,6 +78,7 @@ export function check(r, now) {
   return {
     id: r.id, installed, version: r.version, channel: r.channel, dev: r.dev ? 1 : 0, model: r.model, soc: r.soc,
     android: r.android, walls: r.walls, devices: JSON.stringify([...new Set(r.devices)].sort()),
+    hw: JSON.stringify(hw), health: JSON.stringify(health),
     days: days.map(([day, items]) => [day, JSON.stringify(items)]),
   }
 }

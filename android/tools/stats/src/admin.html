@@ -182,7 +182,10 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; pad
 .list tr.gone td, .list tr.gone .field { color: var(--dim); font-weight: 400 }
 .c-x { width: 40px } .list td.c-x, .list th.c-x { padding-left: 14px; padding-right: 0 }
 .c-x label { display: grid; place-items: center start; height: 40px; cursor: pointer }
-.c-l { width: 206px } .c-d { width: 132px } .c-s { width: 104px } .c-t { width: 78px } .list .c-t { padding-right: 22px } .c-c { width: 118px } .c-m { width: 72px } .c-v { width: 92px }
+.c-l { width: 206px } .c-m { width: 168px } .c-p { width: 134px } .c-h { width: 84px } .c-d { width: 134px } .c-t { width: 66px } .c-s { width: 100px } .c-c { width: 150px } .c-v { width: 84px }
+.list .c-h, .list .c-t { padding-right: 24px } .list .c-z { display: none }
+.sub { display: block; font-size: 12px; line-height: 1.3; color: var(--dim); overflow: hidden; text-overflow: ellipsis }
+.heat { white-space: nowrap } .heat svg { width: 10px; height: 9px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 1.5; overflow: visible } .heat.crit { color: var(--down); font-weight: 600 } .heat.crit svg { fill: currentColor }
 .list td.c-l { overflow: visible; padding-left: 9px }
 .c-l .field { font-weight: 600; line-height: 1.2; min-height: 25px; padding-block: 1px }
 .c-l .field::placeholder { font-weight: 400 }
@@ -190,10 +193,11 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; pad
 .tag { border: 1px solid var(--edge); border-radius: 2px; padding: 0 5px; font-size: 12px; margin-left: 6px; color: var(--ink) }
 .nights { display: block; fill: var(--win) }
 .nights .no { fill: var(--edge) }
-@container list (max-width: 1080px) { .c-v { display: none } }
-@container list (max-width: 960px) { .c-m { display: none } }
-@container list (max-width: 860px) { .c-c { display: none } }
-@container list (max-width: 700px) { .c-n { display: none } .c-l { width: auto } }
+@container list (max-width: 1319px) { .c-v, .c-t { display: none } }
+@container list (max-width: 1099px) { .c-n { display: none } .c-l { width: auto } }
+@container list (max-width: 979px) { .c-c { display: none } }
+@container list (max-width: 829px) { .c-s { display: none } }
+@container list (max-width: 719px) { .c-d { display: none } }
 .bulk { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-height: 52px; padding: 4px 16px calc(4px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg) }
 .bulk b { margin-right: auto }
 .bulk .link { text-decoration-color: currentColor }
@@ -251,10 +255,11 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; pad
   .list tr { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; border-top: 1px solid var(--rule); padding: 8px 0 }
   .list tbody tr:first-child { border-top: 0 }
   .list td { display: none; border: 0; height: auto; width: auto; padding: 0 }
-  .list td.c-x { display: block; grid-row: 1/3; padding-left: 10px } .c-x label { height: 44px }
+  .list td.c-x { display: block; grid-row: 1/4; padding-left: 10px } .c-x label { height: 44px }
   .list td.c-l { display: block; padding: 0 12px 0 9px; grid-row: 1/3; align-self: center }
   .list td.c-s { display: block; text-align: right; padding-right: 8px; font-size: 13px; align-self: end }
   .list td.c-d { display: block; padding-right: 8px; align-self: center }
+  .list td.c-z { display: block; grid-column: 2/4; padding: 3px 8px 0 9px; font-size: 13px; color: var(--dim); white-space: normal } .c-z .heat.crit { color: var(--down) } .c-z .heat svg { margin-left: 3px }
   .c-l .field { min-height: 32px; font-size: 16px }
   .search, .one textarea, .one .title { font-size: 16px } .one .title { font-size: 25px }
   .bulk { margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); gap: 0 18px } .bulk b { width: 100%; padding-top: 6px }
@@ -304,17 +309,22 @@ summary::-webkit-details-marker { display: none } summary:hover { text-decoratio
 
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; padding-bottom: 10px }
 .tools h2 { margin-right: auto }
+.picks { display: flex; flex-wrap: wrap; gap: 0 26px; width: 100% }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px }
 .chip { min-height: var(--hit); padding: 0 10px 0 12px; border: 1px solid var(--edge); border-radius: 2px } .chip:hover { background: var(--tint) } .chip svg { width: 10px; stroke: currentColor; stroke-width: 1.8; margin-left: 9px }
 .all { padding-top: 40px }
-.list th.c-l { padding-left: 9px } .list .c-c { width: 168px } .pickr select { field-sizing: content } #sortbox { display: none } .list .c-l .id a { text-decoration: none } .list .c-l .id a:hover { text-decoration: underline }
+.list th.c-l { padding-left: 9px } .pickr select { field-sizing: content } #sortbox { display: none } .list .c-l .id a { text-decoration: none } .list .c-l .id a:hover { text-decoration: underline }
 .err { font-size: 13px; color: var(--down); white-space: normal } .err .link { min-height: 0 }
 .one textarea::placeholder { color: var(--dim); opacity: 1 }
 .empty { padding: 28px 0 }
 dialog { color: inherit; border: 0; max-width: none; max-height: none; width: auto; height: auto }
 dialog.one:not([open]) { display: none } dialog.one::backdrop { background: var(--bg) }
 .one .title { width: calc(100% + 9px) } .one .check { margin-top: 6px }
-.one .share li { min-height: 0 } .steps { display: flex; margin-left: auto }
+.one .share li { min-height: 0 } .share.whole { margin-bottom: 0 }
+.vit { position: relative; max-width: 304px; touch-action: pan-y; margin-top: 8px } .vit svg { display: block; width: 100%; height: auto; overflow: visible } .vit text { font: 12px var(--sans); fill: var(--dim) }
+.vit .pw { fill: var(--edge) } .vit .base { stroke: var(--ink) } .vit .gone { stroke: var(--edge); stroke-width: 2; stroke-dasharray: 2 3 } .vit .t { fill: var(--ink) } .vit .t.warn { fill: var(--raise); stroke: var(--ink); stroke-width: 1.3 } .vit .t.crit { fill: var(--down) }
+.vit .hit { fill: none } .vit .hit.on { fill: var(--tint) } .one .key i.pw { background: var(--edge) } .one .key i.gone { height: 0; background: none; border-top: 2px dotted var(--edge) } .one .read { font-size: 13px; margin-top: 6px } .one .kv { grid-template-columns: 84px minmax(0, 1fr) }
+.steps { display: flex; margin-left: auto }
 .one .cal { max-width: 250px }
 .ask { height: fit-content; margin: auto; max-width: min(460px, calc(100vw - 32px)); background: var(--raise); padding: 22px 24px; border: 1px solid var(--edge); border-radius: 2px } .ask::backdrop { background: rgb(0 0 0 / .5) }
 .ask h2 { margin-bottom: 8px } .ask div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px }
@@ -328,6 +338,7 @@ footer .link, footer summary { color: var(--ink) } footer dl { max-width: 110ch;
 @media (max-width: 1079px) { dialog.one { width: 100%; height: 100% } .weeks { grid-template-columns: minmax(0, 1fr) } }
 @media (max-width: 899px) { .period { order: 3; width: 100%; justify-content: space-between; border-bottom: 1px solid var(--rule) } .period button { margin-bottom: -1px } }
 @media (max-width: 719px) {
+  .picks { gap: 0 22px }
   header .brand { margin-right: auto } header nav { order: 2; width: 100%; margin: 0 } header .filters { order: 0; width: auto }
   .more { margin-top: 22px }
   .rank li, .rank .hd { grid-template-columns: minmax(0, 1fr) 48px 62px 40px 52px }
@@ -368,13 +379,14 @@ footer .link, footer summary { color: var(--ink) } footer dl { max-width: 110ch;
     </section>
     <section class="wrap odd" id="odd" hidden></section>
     <div class="wrap what" id="what" hidden>
-      <section><div class="sect"><h2>What they use</h2><div class="tabs" id="order" role="group" aria-label="Order by"></div></div><div class="rank" id="rank"></div><div class="nob" id="nob"></div></section>
+      <section><div class="sect"><h2>What they use</h2><div class="tabs" id="order" role="group" aria-label="Order by"></div></div><div class="rank" id="rank"></div><div class="nob" id="nob"></div><div class="nob" id="kept"></div></section>
       <div class="side" id="side"></div>
     </div>
     <section class="wrap weeks" id="weeks" hidden></section>
   </div>
   <section class="wrap all" id="list" hidden>
-    <div class="tools"><h2 id="listt" tabindex="-1">Projectors</h2><span class="pickr"><select id="show" aria-label="Show"></select></span><span class="pickr"><select id="has" aria-label="Connected device"></select></span><span class="pickr"><select id="version" aria-label="Version"></select></span><span class="pickr" id="sortbox"><select id="sort" aria-label="Order"></select></span><input class="search" id="q" type="search" placeholder="Label, note, ID or address" aria-label="Find a projector" maxlength="80"></div>
+    <div class="tools"><h2 id="listt" tabindex="-1">Projectors</h2><input class="search" id="q" type="search" placeholder="Label, note, ID or address" aria-label="Find a projector" maxlength="80">
+      <div class="picks"><span class="pickr"><select id="show" aria-label="Show"></select></span><span class="pickr"><select id="model" aria-label="Model"></select></span><span class="pickr"><select id="power" aria-label="Power"></select></span><span class="pickr"><select id="has" aria-label="Connected device"></select></span><span class="pickr"><select id="version" aria-label="Version"></select></span><span class="pickr" id="sortbox"><select id="sort" aria-label="Order"></select></span></div></div>
     <div class="chips" id="chips"></div>
     <div class="split" id="split">
       <div class="list"><div id="rows"></div><div class="bulk" id="bulk" role="region" aria-label="Selected projectors" hidden></div></div>
@@ -410,7 +422,12 @@ const ITEMS = {
   'app:youtube': ['YouTube', 'app'], 'app:plex': ['Plex', 'app'], 'app:netflix': ['Netflix', 'app'], 'app:hbo': ['HBO Max', 'app'], 'app:disney': ['Disney+', 'app'], 'app:prime': ['Prime Video', 'app'], 'app:other': ['Other apps', 'app'],
 }
 const DEVICES = { kinect: 'Kinect', 'bt:speaker': 'Bluetooth speaker', 'bt:headphones': 'Headphones', 'bt:gamepad': 'Game controller', 'bt:midi': 'Bluetooth MIDI', 'bt:headband': 'Headband', 'bt:keyboard': 'Bluetooth keyboard', 'bt:remote': 'Remote control', 'bt:other': 'Other Bluetooth' }
-const VENDORS = { '046d': 'Logitech', '045e': 'Microsoft', '054c': 'Sony', '1235': 'Focusrite', '0582': 'Roland', '1c75': 'Arturia', '0763': 'M-Audio', '09e8': 'Akai', '0d8c': 'C-Media' }
+/* What the app says a USB device is (UsbKind in UsageStats.kt), and who has the number (usb.ids). */
+const USB = { audio: 'USB sound', midi: 'USB MIDI', camera: 'USB camera', gamepad: 'USB game controller', storage: 'USB storage', keyboard: 'USB keyboard', mouse: 'USB mouse', input: 'USB input', serial: 'USB serial', radio: 'USB Bluetooth or Wi-Fi', printer: 'USB printer', other: 'USB device' }
+const VENDORS = { '046d': 'Logitech', '045e': 'Microsoft', '054c': 'Sony', '057e': 'Nintendo', '28de': 'Valve', '2dc8': '8BitDo', '0f0d': 'Hori', '1532': 'Razer', '1038': 'SteelSeries', '1b1c': 'Corsair', '046a': 'Cherry', '04d9': 'Holtek',
+  '0d8c': 'C-Media', '08bb': 'Texas Instruments', '262a': 'Savitech', '20b1': 'XMOS', '041e': 'Creative', '1b3f': 'Generalplus', '1235': 'Focusrite', '1397': 'Behringer', '2a39': 'RME', '1686': 'Zoom', '0582': 'Roland', '1c75': 'Arturia', '0763': 'M-Audio', '09e8': 'Akai', '0499': 'Yamaha', '0944': 'Korg',
+  '0781': 'SanDisk', '0951': 'Kingston', '0930': 'Toshiba', '8564': 'Transcend', '058f': 'Alcor', '05e3': 'Genesys', '090c': 'Silicon Motion', '13fe': 'Phison', '152d': 'JMicron', '174c': 'ASMedia', '1058': 'Western Digital', '0bc2': 'Seagate', '1bcf': 'Sunplus', '0c45': 'Microdia',
+  '0bda': 'Realtek', '0a12': 'CSR', '148f': 'Ralink', '2357': 'TP-Link', '8087': 'Intel', '10c4': 'Silicon Labs', '1a86': 'QinHeng', '0403': 'FTDI', '2341': 'Arduino', '04e8': 'Samsung', '18d1': 'Google', '05ac': 'Apple', '0b05': 'Asus', '03f0': 'HP', '413c': 'Dell', '17ef': 'Lenovo' }
 const ANDROID = { 28: 9, 29: 10, 30: 11, 31: 12, 32: 12, 33: 13, 34: 14, 35: 15, 36: 16 }
 
 /* ---- Words ---- */
@@ -419,7 +436,11 @@ const num = n => Number(n).toLocaleString('en')
 const hours = m => m < 60 ? `${num(m)} min` : `${num(Math.round(m / 60))} h`
 const many = (n, one, more = one + 's') => `${num(n)} ${n === 1 ? one : more}`
 const itemName = id => Object.hasOwn(ITEMS, id) ? ITEMS[id][0] : id
-const deviceName = d => DEVICES[d] ?? (d.startsWith('usb:') ? `USB ${VENDORS[d.slice(4, 8)] ?? d.slice(4)}` : d)
+/** Devices are counted by what they are: usb:0d8c:0102:audio is one of the usb:audio. Older apps do not say; only sound chips have C-Media's number. */
+const deviceKind = d => { if (!d.startsWith('usb:')) return d; const k = d.split(':')[3] ?? (d.startsWith('usb:0d8c') ? 'audio' : 'other'); return 'usb:' + (Object.hasOwn(USB, k) ? k : 'other') }
+const kindName = k => DEVICES[k] ?? USB[k.slice(4)] ?? k
+const deviceName = d => [kindName(deviceKind(d)), d.startsWith('usb:') && VENDORS[d.slice(4, 8)]].filter(Boolean).join(', ')
+const deviceFull = d => deviceName(d) + (d.startsWith('usb:') ? ` (${d.slice(4, 13)})` : '')
 const REGION = new Intl.DisplayNames('en', { type: 'region' })
 const country = c => { try { return /^[A-Z]{2}$/.test(c) && c !== 'XX' ? REGION.of(c) : 'Unknown' } catch { return 'Unknown' } }
 const fmt = (t, o) => new Date(t).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o })
@@ -437,10 +458,10 @@ const clock = s => { const w = seen(s); return w.includes(':') ? `today at ${w}`
 const pct = (n, of) => of >= 20 ? ` (${Math.round(100 * n / of)}%)` : ''
 
 /* ---- The address says what is shown, so reload and Back work ---- */
-const FREE = { q: 80, has: 20, item: 48, version: 40, country: 2, hw: 100, walls: 2, near: 13, id: 13, first: 5 }
-const PICK = { view: ['overview', 'projectors'], who: ['others', 'mine', 'all'], range: ['30', '7', '90', '365', 'all'], sort: ['seen', 'name', 'days', 'time', 'model', 'version'], up: ['', '1'],
-  show: ['', 'used', 'new', 'back', 'stopped', 'before', 'again', 'dark', 'quiet', 'fresh', 'note', 'hidden'] }
-const LIST = ['q', 'show', 'has', 'item', 'version', 'country', 'hw', 'walls', 'near', 'first', 'id']
+const FREE = { q: 80, has: 20, item: 48, version: 40, country: 2, model: 40, walls: 2, near: 13, id: 13, first: 5 }
+const PICK = { view: ['overview', 'projectors'], who: ['others', 'mine', 'all'], range: ['30', '7', '90', '365', 'all'], sort: ['seen', 'name', 'days', 'time', 'model', 'power', 'heat', 'version'], up: ['', '1'], power: ['', 'always', 'most', 'use', 'off', 'unsure'],
+  show: ['', 'used', 'new', 'back', 'stopped', 'before', 'again', 'dark', 'quiet', 'fresh', 'hot', 'crash', 'full', 'wifi', 'note', 'hidden'] }
+const LIST = ['q', 'show', 'has', 'item', 'version', 'country', 'model', 'power', 'walls', 'near', 'first', 'id']
 let S = {}
 function parse() {
   const p = new URLSearchParams(location.search); S = {}
@@ -487,7 +508,7 @@ const guard = async (k, f) => { try { await f(); fails[k] = '' } catch (e) { fai
 async function loadList() {
   await guard('list', async () => {
     const o = await call('projectors'), old = P
-    P = new Map(o.projectors.map(p => [p.id, { ...p, devices: JSON.parse(p.devices), draft: old?.get(p.id)?.draft }])); total = o.total; bytes = o.bytes; listAt = Date.now() / 1000
+    P = new Map(o.projectors.map(p => [p.id, take({ ...p, draft: old?.get(p.id)?.draft })])); total = o.total; bytes = o.bytes; listAt = Date.now() / 1000
   })
   join(); render()
 }
@@ -503,6 +524,52 @@ async function loadFirst(fresh) { await guard('first', async () => { F = await c
 /* ---- Counting: nothing here touches the page, test/worker.test.mjs runs it as it is ---- */
 const bit = (m, k) => k >= 0 && Math.floor(m / 2 ** k) % 2 === 1
 const isMine = p => !!(p.mine || p.dev)
+const now = () => Date.now() / 1000
+const quiet = (p, days = 14, at = now()) => p.last_at < at - days * 86400
+
+/** The name in the shop. Firmware is copied between models: apps from before 2026-12-27 sent what it was copied from, and then only the chip is sure. */
+const CHIPS = { sun50iw15p1: 'HY450 or HY350 Max', sun50iw12p1: 'HY300 or HY350' }, TAILS = { '': '', max: ' Max', pro: ' Pro', 'pro+': ' Pro+', proplus: ' Pro+' }
+function modelOf(raw, soc, old) {
+  if ((old ? /^(adt-?3|rk\d{4}.*|hy350)$/i : /^(adt-?3|rk\d{4}.*)$/i).test(raw) && Object.hasOwn(CHIPS, soc)) return { name: CHIPS[soc], vague: old ? 'app too old to say' : 'its firmware has no name' }
+  const m = /^HY[ _-]?(\d{3})[ _-]*(.*)$/i.exec(raw); if (!m) return { name: raw }
+  const t = m[2].replace(/[ _-]/g, '').toLowerCase()
+  return { name: `HY${m[1]}` + (Object.hasOwn(TAILS, t) ? TAILS[t] : m[1] === '300' && t === 'hifi' ? ' Pro' : /^[a-z]$/.test(t) ? t.toUpperCase() : ' ' + m[2]) }
+}
+/** What the model can do, as far as the projector says. */
+const ableOf = h => h.panel ? [+h.panel.split('x')[1] > 0 && `${h.panel.split('x')[1]}p`, h.focus ? 'focus motor' : 'manual focus'].filter(Boolean).join(', ') : ''
+
+/**
+ * How it is kept. Its habit is the average of the last 14 whole days it counted before its last report: a day off is 0 h, the
+ * first day and the day of the report are not whole. From 23 h a day: always; from 12 h: most; less: use. Under 7 whole days
+ * it is too early. Off: nothing heard for 14 days, or for 2 from one that is on always or mostly (with power and internet
+ * it reports at least once a day).
+ */
+const ALWAYS_H = 23, MOST_H = 12, LEAST_DAYS = 7
+function powerOf(p, at = now()) {
+  const l = p.health.on?.slice(1, -1).slice(0, 14) ?? [], h = l.length ? l.reduce((s, m) => s + m, 0) / l.length / 60 : 0
+  const habit = p.old ? 'old' : l.length < LEAST_DAYS ? 'early' : h >= ALWAYS_H ? 'always' : h >= MOST_H ? 'most' : 'use'
+  const kind = quiet(p, ['always', 'most'].includes(habit) ? 2 : 14, at) ? 'off' : habit
+  return { kind, habit, h, days: l.length, none: l.filter(m => !m).length, group: ['old', 'early'].includes(kind) ? 'unsure' : kind }
+}
+/** The hottest it got in the last [days], and when: {c, day}, or null when it did not say. */
+const WARM = 78, HOT = 90
+function hottest(p, days = 30, at = now()) {
+  const from = at * 1000 - days * DAY; let best = null
+  p.health.max_c?.forEach((c, i) => { const t = Date.parse(p.health.day) - i * DAY; if (c > 0 && t > from && c > (best?.c ?? 0)) best = { c, day: new Date(t).toISOString().slice(0, 10) } })
+  return best
+}
+/** What is worth a look, only of those heard from in the last 7 days. 500 MB: where Android itself starts to complain. */
+const FULL_MB = 500, WEAK_DBM = -80
+function troubleOf(p, at = now()) {
+  const h = p.health, live = !!h.on && !quiet(p, 7, at)
+  return { hot: live && hottest(p, 7, at)?.c >= HOT, crash: live && h.crashes > 0, full: live && h.free_mb > 0 && h.free_mb < FULL_MB, wifi: live && h.wifi_dbm < 0 && h.wifi_dbm <= WEAK_DBM }
+}
+/** A projector as the server tells it, made ready to show. The camera 9876:abcd is built into the HY450 and HY350 Max: nobody connected it. */
+function take(p, at = now()) {
+  p.devices = JSON.parse(p.devices).filter(d => !d.startsWith('usb:9876:abcd')); p.hw = JSON.parse(p.hw); p.health = JSON.parse(p.health); p.old = !p.hw.panel
+  const m = modelOf(p.model, p.soc, p.old); p.name = m.name; p.vague = m.vague ?? ''; p.able = ableOf(p.hw)
+  p.power = powerOf(p, at); p.hot = hottest(p, 30, at); p.trouble = troubleOf(p, at); return p
+}
 let cmp = false
 /** Puts each projector's use on it, and the group it is in: every projector used now or before is in exactly one. */
 function join() {
@@ -533,8 +600,6 @@ const WEEKS = [['0', 'never', 0, 0], ['1', '1 day', 1, 1], ['2-4', '2 to 4', 2, 
 const inWeeks = (p, k) => { const w = WEEKS.find(w => w[0] === k); return p.first != null && w && p.first >= w[2] && p.first <= w[3] }
 /* ---- Counting ends ---- */
 const called = p => p.label || p.id
-const now = () => Date.now() / 1000
-const quiet = (p, days = 14) => p.last_at < now() - days * 86400
 
 /* ---- Periods ---- */
 const NAMES = { 7: '7 days', 30: '30 days', 90: '3 months', 365: '12 months', all: 'All' }
@@ -691,7 +756,7 @@ function frame() {
   foot()
 }
 function options(sel, list, value) {
-  const key = JSON.stringify(list); if (sel.dataset.key !== key) { sel.dataset.key = key; sel.replaceChildren(...list.map(([v, t]) => el('option', { value: v }, t))) }
+  const key = JSON.stringify(list); if (sel.dataset.key !== key) { sel.dataset.key = key; sel.replaceChildren(...list.map(([v, t]) => Array.isArray(t) ? el('optgroup', { label: v }, t.map(([v, t]) => el('option', { value: v }, t))) : el('option', { value: v }, t))) }
   sel.value = value
 }
 function foot() {
@@ -702,6 +767,11 @@ function foot() {
     ['Compared with', 'Always whole weeks back, so a Saturday is never measured against a Thursday: 7 days with the 7 before, 30 days with the 30 that ended four weeks ago (the two share two days), 3 months, which is 13 weeks from Monday, with the 13 weeks before.'],
     ['Mine', 'The ones you marked, and every development build. Other people is everything else. Hidden projectors are never counted.'],
     ['Homes', 'Each projector says how many are in its home; homes are counted from that.'],
+    ['Model', `The name in the shop. Apps from before 27 December only sent the name their firmware was copied from, so for them the chip decides, and it cannot tell every model. 720p or 1080p is the picture's own size; with a focus motor autofocus is possible.`],
+    ['Power', `The hours with power on an average day, from the last 14 whole days before its last report; a day off counts as 0. Always on: ${ALWAYS_H} hours or more. Most of the day: ${MOST_H} or more. Only for use: less. Under ${LEAST_DAYS} whole days it is too early to say.`],
+    ['Off or offline', 'No report for 2 days from one that is on always or most of the day (it would report daily), and for 14 days from any other. No power and no internet look the same from here.'],
+    ['Heat', `The hottest its chip got, in the last 30 days. From ${WARM} °C it is marked as warm, from ${HOT} °C as too hot.`],
+    ['Worth a look', `Of those heard from in the last 7 days: ${HOT} °C or more in these days, a crash of the version it runs, less than ${FULL_MB} MB free, or Wi-Fi at −80 dBm or weaker. Each only while it is so.`],
     ['Quiet', 'Not heard from for 14 days: unplugged, offline, statistics turned off, or something broke. The reports cannot tell which.'],
     ['Not here', 'Projectors that turned statistics off, and things for adults. A factory reset makes a projector count as a new one.']].flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)]))
   const details = el('details', { open: !!open }, el('summary', {}, 'How this is counted'), dl); details.firstChild.dataset.f = 'how'
@@ -785,8 +855,20 @@ function findings() {
     const q = g.filter(p => quiet(p, 7)).length
     if (Date.parse(v.slice(0, 10).replaceAll('.', '-')) > Date.now() - 60 * DAY && g.length >= 5 && q >= 3 && q >= .3 * g.length) out.push([`Version of ${built(v)}: ${q} of ${g.length} projectors have been quiet for a week or more.`, look({ version: v })])
   }
+  return [...ailing(), ...out]
+}
+/** Heat, crashes, space and Wi-Fi: of the projectors shown, one line for each kind. */
+function ailing() {
+  const l = people(), out = [], names = g => g.slice(0, 3).map(called).join(', ') + (g.length > 3 ? ` and ${num(g.length - 3)} more` : '')
+  const tell = (k, one, several, sort) => { const g = l.filter(p => p.trouble[k]).sort(sort); if (g.length) out.push([g.length === 1 ? `${called(g[0])} ${one(g[0])}` : `${num(g.length)} projectors ${several(g)}: ${names(g)}.`, ['Look', behind(g.length === 1 ? { id: g[0].id } : { show: k })]]) }
+  const top = p => hottest(p, 7), sum = g => g.reduce((s, p) => s + p.health.crashes, 0), most = g => { const [v, n] = tally(g, p => p.version)[0]; return n >= 3 && n > g.length / 2 ? `, ${n} of them on the version of ${built(v)}` : '' }
+  tell('hot', p => `reached ${top(p).c} °C on ${date(top(p).day)}.`, g => `reached ${HOT} °C or more in the last 7 days, the hottest ${top(g[0]).c} °C`, (a, b) => top(b).c - top(a).c)
+  tell('crash', p => `crashed ${p.health.crashes === 1 ? 'once' : `${num(p.health.crashes)} times`} in 7 days.`, g => `crashed in the last 7 days, ${num(sum(g))} times in all${most(g)}`, (a, b) => b.health.crashes - a.health.crashes)
+  tell('full', p => `is nearly full: ${num(p.health.free_mb)} MB free.`, g => `are nearly full, with ${num(g[0].health.free_mb)} MB free or a little more`, (a, b) => a.health.free_mb - b.health.free_mb)
+  tell('wifi', p => `has very weak Wi-Fi, ${dbm(p)}.`, g => `have very weak Wi-Fi, the worst ${dbm(g[0])}`, (a, b) => a.health.wifi_dbm - b.health.wifi_dbm)
   return out
 }
+const dbm = p => `−${-p.health.wifi_dbm} dBm`
 function odd() {
   const f = findings(); $('odd').hidden = !f.length
   $('odd').replaceChildren(el('div', { className: 'sect' }, el('h2', {}, 'Worth a look')), el('ul', {}, ...f.map(([t, ...acts], i) => el('li', {}, el('p', {}, t), el('span', {}, ...acts.map(([a, to], j) => {
@@ -840,39 +922,40 @@ function uses(l, used) {
 
 /* ---- What they have ---- */
 const versions = l => { const m = new Map(); for (const p of l) m.set(p.version, [...m.get(p.version) ?? [], p]); return [...m].sort((a, b) => a[0] < b[0] ? 1 : -1) }
-const hw = p => `${p.model}|${p.soc}|${p.android}`
+const POWER = { always: 'Always on', most: 'Most of the day', use: 'Only for use', off: 'Off or offline', unsure: 'Not known yet' }
 const homesOf = p => p.walls > 3 ? '4+' : String(p.walls)
 const tally = (l, f) => { const m = new Map(); for (const p of l) for (const k of new Set([f(p)].flat())) m.set(k, (m.get(k) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)) }
 let more = {}
 function sides(l, used) {
   const n = used.length
-  const share = (name, rows, key, note) => {
+  const share = (name, rows, key, note, of = n, show = 'used') => {
     const cut = more[name] ? rows : rows.slice(0, rows.length > 7 ? 6 : 7), rest = rows.length - cut.length
     return el('section', {}, el('h3', {}, name), rows.length ? el('ul', { className: 'share' }, ...cut.map(([t, v, over, small]) => {
-      const a = over ? el('a', { href: behind({ show: 'used', ...over }) }, t) : el('span', {}, t); a.dataset.f = `${name}:${t}`
-      const e = el('li', {}, el('span', {}, a, small && el('small', {}, small)), el('span', {}, num(v))); e.style.setProperty('--p', 100 * v / Math.max(1, n) + '%'); return e
+      const a = over ? el('a', { href: behind({ show, ...over }) }, t) : el('span', {}, t); a.dataset.f = `${name}:${t}`
+      const e = el('li', {}, el('span', {}, a, small && el('small', {}, small)), el('span', {}, num(v))); e.style.setProperty('--p', 100 * v / Math.max(1, of) + '%'); return e
     })) : el('p', { className: 'dim' }, 'None.'), rest > 0 || more[name] ? button(more[name] ? 'Show fewer' : `${rest} more`, () => { more[name] = !more[name]; keep(() => sides(l, used)) }, { f: `more:${name}` }) : null, note && el('p', { className: 's dim note' }, note))
   }
-  const dev = tally(used, p => p.devices.length ? p.devices : 'none'), kin = used.filter(p => has(p, 'kinect')), played = kin.filter(p => Object.keys(p.items).some(i => kind(i) === 'game' && needs(i) === 'kinect' && p.items[i][2]))
-  const connected = share('Connected', dev.map(([d, v]) => [d === 'none' ? 'Nothing' : deviceName(d), v, { has: d }]).sort((a, b) => (a[2].has === 'none') - (b[2].has === 'none')), 'has',
+  const dev = tally(used, p => p.devices.length ? p.devices.map(deviceKind) : 'none'), makers = k => [...new Set(used.flatMap(p => p.devices.filter(d => deviceKind(d) === k).map(d => VENDORS[d.slice(4, 8)])))].filter(Boolean).sort().join(', '), kin = used.filter(p => has(p, 'kinect')), played = kin.filter(p => Object.keys(p.items).some(i => kind(i) === 'game' && needs(i) === 'kinect' && p.items[i][2]))
+  const connected = share('Connected', dev.map(([d, v]) => [d === 'none' ? 'Nothing' : kindName(d), v, { has: d }, d.startsWith('usb:') && makers(d)]).sort((a, b) => (a[2].has === 'none') - (b[2].has === 'none')), 'has',
     `Seen in the 30 days before each one's last report.${kin.length ? ` ${played.length} of the ${kin.length} with a Kinect played a Kinect game.` : ''}`)
   const apps = tally(used, p => Object.keys(p.items).filter(i => kind(i) === 'app' && p.items[i][2]))
-  const models = share('Models', tally(used, hw).map(([k, v]) => { const [m, soc, a] = k.split('|'); return [m, v, { hw: k }, `Android ${ANDROID[a] ?? `API ${a}`}, ${soc}`] }))
-  const vs = versions(l).map(([v, g]) => [v, g.filter(p => !quiet(p)).length, g.filter(p => quiet(p)).length]), live = vs.filter(v => v[1]), off = l.filter(p => p.channel === 'off').length, beta = l.filter(p => p.channel === 'beta').length
+  const models = share('Models', tally(used, p => p.name).map(([m, v]) => { const able = tally(used.filter(p => p.name === m && (p.vague || p.able)), p => p.vague || p.able).map(x => x[0]); return [m, v, { model: m }, able.length < 3 && able.join(' or ')] }))
+  const kept = tally(l, p => p.power.group), power = share('Power', Object.keys(POWER).map(k => [POWER[k], kept.find(x => x[0] === k)?.[1] ?? 0, { power: k }, { always: `${ALWAYS_H} hours a day or more`, most: `${MOST_H} hours a day or more`, unsure: 'too new, or the app is too old' }[k]]).filter(x => x[1]), 'power', `Of all ${num(l.length)} here, used or not.`, l.length, '')
+  const vs = versions(l).map(([v, g]) => [v, g.filter(p => !quiet(p)).length, g.filter(p => quiet(p)).length, g.filter(p => p.trouble.crash).length]), live = vs.filter(v => v[1]), off = l.filter(p => p.channel === 'off').length, beta = l.filter(p => p.channel === 'beta').length
   const strip = attr(el('div', { className: 'strip' }), { 'aria-hidden': 'true' }), same = d => vs.filter(v => built(v[0]) === d).length > 1
   const newest = live.slice(0, 2), older = live.slice(2).reduce((s, v) => s + v[1], 0)
   strip.append(...[...newest.map(v => v[1]), older].filter(Boolean).map(v => { const i = el('i'); i.style.flex = v; return i }))
   const cutV = more.Versions ? vs : vs.slice(0, 4)
-  const vers = el('section', {}, el('h3', {}, 'Versions'), live.length ? strip : null, el('ul', { className: 'vers' }, ...cutV.map(([v, a, q], i) => {
+  const vers = el('section', {}, el('h3', {}, 'Versions'), live.length ? strip : null, el('ul', { className: 'vers' }, ...cutV.map(([v, a, q, c], i) => {
     const t = el('a', { href: behind({ version: v }) }, built(v)); t.dataset.f = `v:${v}`
-    return el('li', {}, el('i', { className: 'sw' }), el('span', {}, t, i ? null : el('span', { className: 'dim' }, ', newest'), same(built(v)) && el('span', { className: 'dim' }, ` ${v.slice(12, 16)}`), q > 0 && el('small', {}, `and ${num(q)} quiet for 14 days`)), el('span', {}, num(a)))
+    return el('li', {}, el('i', { className: 'sw' }), el('span', {}, t, i ? null : el('span', { className: 'dim' }, ', newest'), same(built(v)) && el('span', { className: 'dim' }, ` ${v.slice(12, 16)}`), c > 0 && el('small', {}, `${num(c)} crashed this week`), q > 0 && el('small', {}, `and ${num(q)} quiet for 14 days`)), el('span', {}, num(a)))
   })), vs.length > 4 && button(more.Versions ? 'Show fewer' : `${vs.length - 4} more`, () => { more.Versions = !more.Versions; keep(() => sides(l, used)) }, { f: 'more:Versions' }),
   (beta || off) > 0 && el('p', { className: 's dim note' }, [beta && `${num(beta)} on beta`, off && `${num(off)} with updates off`].filter(Boolean).join(', ') + '.'))
   const homes = el('section', {}, el('h3', {}, 'Homes, about'), el('ul', { className: 'homes' }, ...['1', '2', '3', '4+'].map(k => [k, used.filter(p => homesOf(p) === k)]).filter(([, g]) => g.length).map(([k, g]) => {
     const a = el('a', { href: behind({ show: 'used', walls: k }) }, { 1: 'with one', 2: 'with two', 3: 'with three', '4+': 'four or more' }[k]); a.dataset.f = `h:${k}`
     return el('li', {}, attr(el('span', { className: 'panes' }, ...Array.from({ length: parseInt(k) }, () => el('i'))), { 'aria-hidden': 'true' }), a, el('span', {}, num(Math.max(1, Math.round(g.reduce((s, p) => s + 1 / p.walls, 0)))))) })))
   const where = share('Countries', tally(used, p => p.country).map(([c, v]) => [country(c), v, { country: c }]))
-  $('side').replaceChildren(el('div', {}, connected, vers, apps.length ? share('Android apps', apps.map(([i, v]) => [itemName(i), v, { item: i }])) : null), el('div', {}, models, homes, where))
+  $('side').replaceChildren(el('div', {}, connected, vers, apps.length ? share('Android apps', apps.map(([i, v]) => [itemName(i), v, { item: i }])) : null), el('div', {}, models, homes, where)); $('kept').replaceChildren(power)
 }
 
 /* ---- The first four weeks ---- */
@@ -900,17 +983,23 @@ let repaint = null, seenW = 0
 const watch = new ResizeObserver(e => { const w = Math.round(e[0].contentRect.width); if (w !== seenW) { seenW = w; repaint?.() } })
 
 /* ---- The projectors ---- */
-const SHOW = { '': 'All of them', used: 'Used', new: 'New and used', back: 'Back after a break', stopped: 'Stopped', before: 'Used before', again: 'Came back', dark: 'Heard from, not used', quiet: 'Quiet for 14 days', fresh: 'First heard from today', note: 'With a note', hidden: 'Hidden' }
-const SHOWS = { used: p => p.lit > 0, new: p => p.group === 'new', back: p => p.group === 'back', stopped: p => p.group === 'stopped', before: p => p.before, again: p => p.again, dark: p => !p.lit && !quiet(p), quiet: p => quiet(p), fresh: p => p.first_at >= Math.floor(now() / 86400) * 86400, note: p => !!p.note }
-const hasDevice = (p, d) => d === 'none' ? !p.devices.length : p.devices.includes(d)
-const words = p => p.words ??= [p.id, p.ip, p.model, p.soc, country(p.country), p.version, ...p.devices.map(deviceName)].join('\n').toLowerCase()
+const SHOW = { '': 'All of them', used: 'Used', new: 'New and used', back: 'Back after a break', stopped: 'Stopped', before: 'Used before', again: 'Came back', dark: 'Heard from, not used', quiet: 'Quiet for 14 days', fresh: 'First heard from today', hot: `Reached ${HOT} °C this week`, crash: 'Crashed this week', full: 'Nearly full', wifi: 'Very weak Wi-Fi', note: 'With a note', hidden: 'Hidden' }
+const SHOWS = { used: p => p.lit > 0, new: p => p.group === 'new', back: p => p.group === 'back', stopped: p => p.group === 'stopped', before: p => p.before, again: p => p.again, dark: p => !p.lit && !quiet(p), quiet: p => quiet(p), hot: p => p.trouble.hot, crash: p => p.trouble.crash, full: p => p.trouble.full, wifi: p => p.trouble.wifi, fresh: p => p.first_at >= Math.floor(now() / 86400) * 86400, note: p => !!p.note }
+const hasDevice = (p, d) => d === 'none' ? !p.devices.length : p.devices.some(x => deviceKind(x) === d)
+const words = p => p.words ??= [p.id, p.ip, p.name, p.model, p.hw.fw ?? '', p.soc, country(p.country), p.version, ...p.devices.map(deviceFull)].join('\n').toLowerCase()
 function filtered() {
   const w = who(), q = S.q.trim().toLowerCase(), near = S.near && P.get(S.near)?.net
   const l = all().filter(p => (S.show === 'hidden' ? p.hidden : !p.hidden && inWho(p, w)) && (!SHOWS[S.show] || SHOWS[S.show](p)) && (!S.has || hasDevice(p, S.has)) && (!S.item || p.items?.[S.item]?.[2]) && (!S.version || p.version === S.version)
-    && (!S.country || p.country === S.country) && (!S.hw || hw(p) === S.hw) && (!S.walls || homesOf(p) === S.walls) && (!S.near || p.net === near) && (!S.first || inWeeks(p, S.first)) && (!q || words(p).includes(q) || p.label.toLowerCase().includes(q) || p.note.toLowerCase().includes(q)))
-  const key = { seen: p => -p.last_at, name: p => called(p).toLowerCase(), days: p => -(p.days ?? 0), time: p => -(p.minutes ?? 0), model: p => p.model, version: p => p.version }[S.sort], up = S.up ? -1 : 1, late = S.sort === 'version' ? -1 : 1
+    && (!S.country || p.country === S.country) && (!S.model || p.name === S.model) && (!S.power || p.power.group === S.power) && (!S.walls || homesOf(p) === S.walls) && (!S.near || p.net === near) && (!S.first || inWeeks(p, S.first)) && (!q || words(p).includes(q) || p.label.toLowerCase().includes(q) || p.note.toLowerCase().includes(q)))
+  const key = { seen: p => -p.last_at, name: p => called(p).toLowerCase(), days: p => -(p.days ?? 0), time: p => -(p.minutes ?? 0), model: p => p.name + p.model, power: p => -powerRank(p), heat: p => -(p.hot?.c ?? 0), version: p => p.version }[S.sort], up = S.up ? -1 : 1, late = S.sort === 'version' ? -1 : 1
   return l.sort((a, b) => { const x = key(a), y = key(b); return (S.sort === 'name' && !a.label - !b.label) || (x < y ? -1 : x > y ? 1 : 0) * up * late || (a.id < b.id ? -1 : 1) })
 }
+/** Hours a day, then the ones that are off, the latest first, then the unknown. */
+const powerRank = p => ({ unsure: -1e6, off: -1 - (now() - p.last_at) / 864e5 })[p.power.group] ?? p.power.h
+const aDay = h => `${h >= 23.5 ? 24 : h > 0 && h < 1 ? 'under 1' : Math.round(h)} h a day`
+const powerSay = p => { const w = p.power; return { early: ['Too early to say', `${w.days} of ${LEAST_DAYS} days`], old: ['Not known', 'app too old to say'], off: [POWER.off, `since ${date(new Date(p.last_at * 1000).toISOString())}`] }[w.kind] ?? [POWER[w.kind], aDay(w.h)] }
+/** Warm and too hot differ by shape and words, not only by colour. */
+const heat = (c, more) => { const k = c >= HOT ? 'crit' : c >= WARM ? 'warn' : ''; return el('span', { className: 'heat ' + k }, k && sv('svg', { viewBox: '0 0 10 9', 'aria-hidden': 'true' }, sv('path', { d: 'M5 .5l4.5 8h-9z' })), `${c} °C`, k && el('span', { className: 'vh' }, k === 'crit' ? ', too hot' : ', warm'), more) }
 const nights = p => {
   const s = sv('svg', { class: 'nights', width: G.n * 4 - 1, height: 16, role: 'img', 'aria-label': cap(litText(p)) }), from = bucketOf(p.installed), wide = G.n <= 13 ? 8 : 4; let a = '', b = ''
   s.setAttribute('width', G.n * wide - 1)
@@ -923,14 +1012,17 @@ function list() {
   if (!P) { $('rows').replaceChildren(el('p', { className: 'dim empty' }, fails.list ? '' : 'Reading the reports…')); $('chips').replaceChildren(); $('split').classList.remove('with'); return }
   const pool = shown().filter(p => inWho(p, w)), hidden = all().filter(p => p.hidden).length, l = rowsNow = filtered()
   $('listt').replaceChildren(S.show === 'hidden' ? 'Hidden ' : { others: "Other people's projectors ", mine: 'My projectors ', all: 'Every projector ' }[w], el('span', { className: 'dim' }, num(l.length)))
-  options($('show'), Object.entries(SHOW).filter(([k]) => cmp || !['back', 'stopped', 'before', 'again'].includes(k) || S.show === k).map(([k, t]) => [k, k === 'hidden' ? `Hidden (${num(hidden)})` : t]), S.show)
-  options($('has'), [['', 'Any device'], ...tally(pool, p => p.devices.length ? p.devices : 'none').map(([d]) => [d, d === 'none' ? 'Nothing connected' : deviceName(d)])], S.has)
+  const group = (name, ks) => [name, ks.filter(k => cmp || !['back', 'stopped', 'before', 'again'].includes(k) || S.show === k).map(k => [k, k === 'hidden' ? `Hidden (${num(hidden)})` : SHOW[k]])]
+  options($('show'), [['', SHOW['']], group('Use', ['used', 'new', 'back', 'stopped', 'before', 'again', 'dark', 'quiet', 'fresh']), group('Health', ['hot', 'crash', 'full', 'wifi']), group('Yours', ['note', 'hidden'])], S.show)
+  options($('model'), [['', 'Any model'], ...tally(pool, p => p.name).map(([m]) => [m, m]).sort((a, b) => a[0] < b[0] ? -1 : 1)], S.model)
+  options($('power'), [['', 'Any power'], ...Object.entries(POWER)], S.power)
+  options($('has'), [['', 'Any device'], ...tally(pool, p => p.devices.length ? p.devices.map(deviceKind) : 'none').map(([d]) => [d, d === 'none' ? 'Nothing connected' : kindName(d)])], S.has)
   options($('version'), [['', 'Any version'], ...versions(pool).map(([v]) => [v, `${built(v)} ${v.slice(12, 16)}`])], S.version)
-  options($('sort'), [['seen', 'Latest first'], ['name', 'By label'], ['days', 'Most days'], ['time', 'Most time'], ['model', 'By model'], ['version', 'By version']], S.sort)
-  for (const k of ['show', 'has', 'version']) $(k).parentNode.classList.toggle('on', !!S[k])
+  options($('sort'), [['seen', 'Latest first'], ['name', 'By label'], ['days', 'Most days'], ['time', 'Most time'], ['model', 'By model'], ['power', 'Most power'], ['heat', 'Hottest first'], ['version', 'By version']], S.sort)
+  for (const k of ['show', 'model', 'power', 'has', 'version']) $(k).parentNode.classList.toggle('on', !!S[k])
   if ($('q') !== document.activeElement) $('q').value = S.q
   const chip = (k, t) => { const b = el('button', { type: 'button', className: 'chip', onclick: () => go(url({ [k]: '', id: '' })) }, t, cross()); attr(b, { 'aria-label': `Remove the filter: ${t}` }); b.dataset.f = `chip:${k}`; return b }
-  $('chips').replaceChildren(...[S.item && chip('item', `Used ${itemName(S.item)}`), S.country && chip('country', country(S.country)), S.hw && chip('hw', S.hw.split('|')[0]), S.walls && chip('walls', `${S.walls} in the home`), S.near && chip('near', `Same address as ${P.get(S.near) ? called(P.get(S.near)) : S.near}`), S.first && chip('first', `First four weeks: ${WEEKS.find(x => x[0] === S.first)?.[1] ?? S.first}`)].filter(Boolean))
+  $('chips').replaceChildren(...[S.item && chip('item', `Used ${itemName(S.item)}`), S.country && chip('country', country(S.country)), S.walls && chip('walls', `${S.walls} in the home`), S.near && chip('near', `Same address as ${P.get(S.near) ? called(P.get(S.near)) : S.near}`), S.first && chip('first', `First four weeks: ${WEEKS.find(x => x[0] === S.first)?.[1] ?? S.first}`)].filter(Boolean))
   $('chips').hidden = !$('chips').children.length
   for (const id of chosen) if (!P.has(id)) chosen.delete(id)
   if (l.length) $('rows').replaceChildren(table(l)); else $('rows').replaceChildren(el('div', { className: 'empty' }, el('p', {}, S.show === 'hidden' && !hidden ? 'Nothing is hidden.' : all().length ? 'No projector fits these filters.' : 'No projector has reported yet. The first report comes about a minute after a lamp goes on.'),
@@ -944,17 +1036,19 @@ function table(l) {
     const b = el('button', { type: 'button', onclick: () => go(url({ sort: k, up: me && !S.up ? '1' : '' }), true) }, t + (me ? desc ? ' ↓' : ' ↑' : '')); b.dataset.f = `sort:${k}`; th.append(b); return th }
   const allOn = l.every(p => chosen.has(p.id)), box = el('input', { type: 'checkbox', checked: allOn && chosen.size > 0, indeterminate: !allOn && l.some(p => chosen.has(p.id)), ariaLabel: `Select all ${l.length}`, onchange: () => { for (const p of l) box.checked ? chosen.add(p.id) : chosen.delete(p.id); render() } }); box.dataset.f = 'sel:all'
   attr(box, { 'aria-label': `Select all ${l.length}` })
-  const h = attr(el('tr', {}, attr(el('th', { className: 'c-x' }, el('label', {}, box)), { role: 'columnheader' }), head('name', 'c-l', 'Projector'), head('', 'c-n', 'Notes'), head('days', 'c-d', G ? NAMES[G.range] === 'All' ? 'All months' : `Last ${NAMES[G.range]}` : 'Used'), head('seen', 'c-s', 'Heard from'), head('time', 'c-t r', 'Time'), head('', 'c-c', 'Connected'), head('model', 'c-m', 'Model'), head('version', 'c-v', 'Version')), { role: 'row' })
+  const h = attr(el('tr', {}, attr(el('th', { className: 'c-x' }, el('label', {}, box)), { role: 'columnheader' }), head('name', 'c-l', 'Projector'), head('model', 'c-m', 'Model'), head('power', 'c-p', 'Power'), head('heat', 'c-h r', 'Hottest'), head('days', 'c-d', G ? NAMES[G.range] === 'All' ? 'All months' : `Last ${NAMES[G.range]}` : 'Used'), head('time', 'c-t r', 'Time'), head('seen', 'c-s', 'Heard from'), head('', 'c-c', 'Connected'), head('', 'c-n', 'Notes'), head('version', 'c-v', 'Version')), { role: 'row' })
   return attr(el('table', {}, attr(el('thead', {}, h), { role: 'rowgroup' }), attr(el('tbody', {}, ...l.slice(0, limit).map(row)), { role: 'rowgroup' })), { role: 'table', 'aria-label': 'Projectors' })
 }
 const tags = p => [p.mine ? el('span', { className: 'tag' }, 'mine') : null, p.dev ? el('span', { className: 'tag' }, 'dev') : null, p.hidden ? el('span', { className: 'tag' }, 'hidden') : null]
 function row(p) {
   const c = el('input', { type: 'checkbox', checked: chosen.has(p.id), onchange: () => { c.checked ? chosen.add(p.id) : chosen.delete(p.id); render() } }); c.dataset.f = `sel:${p.id}`; attr(c, { 'aria-label': `Select ${called(p)}` })
   const td = (k, ...x) => attr(el('td', { className: k }, ...x), { role: 'cell' }), a = el('a', { href: url({ id: p.id }) }, p.id); a.dataset.f = `open:${p.id}`; attr(a, { 'aria-label': `Open ${called(p)}` })
-  const id = el('span', { className: 'id' }, a, ...tags(p)), dev = p.devices.map(deviceName).join(', ')
+  const id = el('span', { className: 'id' }, a, ...tags(p)), dev = p.devices.map(deviceName).join(', '), [kept, since] = powerSay(p), sure = p.power.group !== 'unsure'
   return attr(el('tr', { className: [chosen.has(p.id) && 'sel', S.id === p.id && 'open', p.hidden && 'gone'].filter(Boolean).join(' '), onclick: e => { if (!e.target.closest('input,label,a,button') && !String(getSelection())) go(url({ id: p.id }), !!S.id) } },
-    td('c-x', el('label', {}, c)), td('c-l', field(p, 'label', 'row', id), id), td('c-n', el('span', { className: p.note ? '' : 'dim', title: p.note }, p.note || '–')), td('c-d', G ? nights(p) : ''), td('c-s', seen(p.last_at)), td('c-t r', G ? p.minutes ? hours(p.minutes) : '–' : ''),
-    td('c-c', el('span', { className: dev ? '' : 'dim', title: dev }, dev || '–')), td('c-m', p.model), td('c-v', built(p.version))), { role: 'row' })
+    td('c-x', el('label', {}, c)), td('c-l', field(p, 'label', 'row', id), id), td('c-m', el('span', { title: p.name }, p.name), el('span', { className: 'sub', title: p.vague || p.able }, p.vague || p.able)), td('c-p', el('span', { className: sure ? '' : 'dim' }, kept), el('span', { className: 'sub' }, since)),
+    td('c-h r', p.hot ? attr(heat(p.hot.c), { title: `On ${date(p.hot.day)}` }) : el('span', { className: 'dim' }, '–')), td('c-d', G ? nights(p) : ''), td('c-t r', G ? p.minutes ? hours(p.minutes) : '–' : ''), td('c-s', seen(p.last_at)),
+    td('c-c', el('span', { className: dev ? '' : 'dim', title: p.devices.map(deviceFull).join(', ') }, dev || '–')), td('c-n', el('span', { className: p.note ? '' : 'dim', title: p.note }, p.note || '–')), td('c-v', built(p.version)),
+    td('c-z', p.name, sure ? `, ${kept.toLowerCase()}${p.power.kind === 'off' ? ` ${since}` : ''}` : '', p.hot && [', ', heat(p.hot.c)])), { role: 'row' })
 }
 
 /* ---- A label or a note: Enter saves, Escape undoes, a text that could not be saved stays ---- */
@@ -1053,11 +1147,11 @@ function one() {
   const x = el('button', { type: 'button', className: 'x', onclick: shut }, cross()); attr(x, { 'aria-label': 'Close', title: 'Close' }); x.dataset.f = 'shut'
   const mine = el('input', { type: 'checkbox', checked: !!p.mine, onchange: () => act(mine.checked ? 'mine' : 'notmine', [p.id]) }); mine.dataset.f = 'one:mine'
   const near = all().filter(o => o !== p && o.net === p.net).length
-  const kv = [['Installed', date(p.installed)], ['First report', cap(clock(p.first_at))], ['Last report', cap(clock(p.last_at))], ['Home', many(p.walls, 'projector')], ['Model', `${p.model}, Android ${ANDROID[p.android] ?? `API ${p.android}`}`], ['Chip', p.soc], ['Version', `${built(p.version)} (${p.version.slice(12)}), ${{ prod: 'production', beta: 'beta', off: 'updates off' }[p.channel] ?? p.channel}`],
-    ['Country', country(p.country)], ['Address', near ? [`${p.ip} `, el('a', { href: behind({ who: 'all', near: p.id }) }, `${near} more at it`)] : p.ip], ['Connected', p.devices.map(d => d.startsWith('usb:') && VENDORS[d.slice(4, 8)] ? `${deviceName(d)} (${d.slice(4)})` : deviceName(d)).join(', ') || 'Nothing']]
+  const kv = [['Installed', date(p.installed)], ['First report', cap(clock(p.first_at))], ['Last report', cap(clock(p.last_at))], ['Home', many(p.walls, 'projector')], ['Model', [p.name, p.vague && `, ${p.vague}`, p.able && `, ${p.able}`]], ['Name sent', p.model], ['Chip', p.soc], p.hw.panel && ['Picture', p.hw.panel.replace('x', ' × ')], p.hw.panel && ['Memory', `${(p.hw.ram_mb / 1024).toFixed(1)} GB`], ['System', `Android ${ANDROID[p.android] ?? `API ${p.android}`}${p.hw.panel ? p.hw.root ? ', rooted' : ', not rooted' : ''}`], p.hw.fw && ['Firmware', p.hw.fw], ['Version', `${built(p.version)} (${p.version.slice(12)}), ${{ prod: 'production', beta: 'beta', off: 'updates off' }[p.channel] ?? p.channel}`],
+    ['Country', country(p.country)], ['Address', near ? [`${p.ip} `, el('a', { href: behind({ who: 'all', near: p.id }) }, `${near} more at it`)] : p.ip], ['Connected', p.devices.map(deviceFull).join(', ') || 'Nothing']].filter(Boolean)
   box.replaceChildren(el('div', { className: 'top' }, saved, el('span', { className: 'steps' }, stepTo(-1, 'Previous projector', 'M3 10l5-5 5 5'), stepTo(1, 'Next projector', 'M3 6l5 5 5-5'), x)), field(p, 'label', 'one', saved), field(p, 'note', 'one', saved),
     el('label', { className: 'check' }, mine, 'This one is mine'), p.dev && !p.mine ? el('p', { className: 's dim' }, 'It counts as yours already: it runs a development build.') : '',
-    ...h?.use ? life(p, h.use) : [el('p', { className: h?.why ? 'err' : 'dim', style: 'margin-top:22px' }, h?.why ? `Could not load its days, ${h.why}. ` : 'Reading its days…', h?.why && button('Try again', () => { past.delete(p.id); keep(one); openOne() }))],
+    ...h?.use ? [...life(p, h.use), ...vitals(p, h.use), ...onWall(h.use)] : [el('p', { className: h?.why ? 'err' : 'dim', style: 'margin-top:22px' }, h?.why ? `Could not load its days, ${h.why}. ` : 'Reading its days…', h?.why && button('Try again', () => { past.delete(p.id); keep(one); openOne() }))],
     el('h3', {}, 'About it'), el('dl', { className: 'kv' }, ...kv.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
     el('div', { className: 'acts' }, p.hidden ? [button('Show again', () => act('show', [p.id]), { f: 'one:show' }), button('Delete…', () => remove([p.id]), { f: 'one:del', className: 'link danger' })] : button('Hide', () => act('hide', [p.id]), { f: 'one:hide' })))
   if (!box.open) { if (small.matches) box.showModal(); else box.show() }
@@ -1065,25 +1159,66 @@ function one() {
 }
 /** Its days as windows, and what was on its wall. */
 function life(p, use) {
-  const days = new Set(use.filter(u => u.period.length === 10).map(u => u.period)), old = use.filter(u => u.period.length === 7), sum = use.reduce((s, u) => s + u.days, 0), items = new Map()
-  for (const u of use) for (const [i, [, m]] of Object.entries(JSON.parse(u.items))) items.set(i, (items.get(i) ?? 0) + m)
+  const days = usedDays(use), old = use.filter(u => u.period.length === 7), sum = use.reduce((s, u) => s + u.days, 0)
   const today = Date.parse(new Date().toISOString().slice(0, 10)), inst = Date.parse(p.installed), dow = t => (new Date(t).getUTCDay() + 6) % 7, monday = t => t - dow(t) * DAY, weeksAll = Math.round((monday(today) - monday(inst)) / DAY / 7) + 1, weeks = Math.min(oneMore.days ? 53 : 5, weeksAll)
   const from = monday(today) - (weeks - 1) * 7 * DAY, cells = []; let n30 = 0
   for (let t = today - 29 * DAY; t <= today; t += DAY) if (days.has(new Date(t).toISOString().slice(0, 10))) n30++
   for (let t = from; t <= today; t += DAY) { const d = new Date(t).toISOString().slice(0, 10); cells.push(el('i', { className: t < inst ? 'none' : days.has(d) ? '' : 'no', title: t < inst ? '' : `${fmt(t, { weekday: 'short', ...SHORT })}: ${days.has(d) ? 'used' : 'not used'}` })) }
   const last = use.filter(u => u.period.length === 10).at(-1)?.period
   const cal = attr(el('div', { className: 'cal' }, ...['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => el('span', {}, d)), ...cells), { role: 'img', 'aria-label': `Used on ${n30} of the last 30 days${last ? `, last on ${date(last)}` : ''}` })
-  const l = [...items].sort((a, b) => b[1] - a[1]), all = l.reduce((s, i) => s + i[1], 0), cut = oneMore.items ? l : l.slice(0, 8), young = Math.min(30, Math.round((today - inst) / DAY) + 1)
+  const young = Math.min(30, Math.round((today - inst) / DAY) + 1)
   return [el('h3', {}, sum ? `Used on ${n30} of the last ${many(Math.max(1, young), 'day')}` : 'Never used so far'), cal, el('p', { className: 's dim', style: 'margin-top:8px' }, sum ? `${many(sum, 'day')} of use since it was installed${last ? `, the last on ${date(last)}` : ''}.` : ''),
-    weeksAll > 5 && button(oneMore.days ? 'Show 5 weeks' : `Show ${weeksAll > 53 ? 'a year' : `all ${weeksAll} weeks`}`, () => { oneMore.days = !oneMore.days; keep(one) }, { f: 'one:days' }), old.length > 0 && oneMore.days && el('p', { className: 's dim' }, `Folded months: ${old.map(u => `${fmt(Date.parse(u.period + '-01'), { month: 'short', year: 'numeric' })}, ${many(u.days, 'day')}`).join('; ')}.`),
-    ...l.length ? [el('h3', {}, `On its wall since then, ${hours(all)}`), el('ul', { className: 'share' }, ...cut.map(([i, m]) => { const e = el('li', {}, el('span', {}, itemName(i)), el('span', {}, hours(m))); e.style.setProperty('--p', 100 * m / Math.max(1, all) + '%'); return e })), l.length > 8 && button(oneMore.items ? 'Show fewer' : `Show all ${l.length}`, () => { oneMore.items = !oneMore.items; keep(one) }, { f: 'one:items' })] : []].filter(Boolean)
+    weeksAll > 5 && button(oneMore.days ? 'Show 5 weeks' : `Show ${weeksAll > 53 ? 'a year' : `all ${weeksAll} weeks`}`, () => { oneMore.days = !oneMore.days; keep(one) }, { f: 'one:days' }), old.length > 0 && oneMore.days && el('p', { className: 's dim' }, `Folded months: ${old.map(u => `${fmt(Date.parse(u.period + '-01'), { month: 'short', year: 'numeric' })}, ${many(u.days, 'day')}`).join('; ')}.`)].filter(Boolean)
+}
+const usedDays = use => new Set(use.filter(u => u.period.length === 10).map(u => u.period))
+function onWall(use) {
+  const items = new Map(); for (const u of use) for (const [i, [, m]] of Object.entries(JSON.parse(u.items))) items.set(i, (items.get(i) ?? 0) + m)
+  const l = [...items].sort((a, b) => b[1] - a[1]), all = l.reduce((s, i) => s + i[1], 0), cut = oneMore.items ? l : l.slice(0, 8)
+  return [...l.length ? [el('h3', {}, `On its wall since it was installed, ${hours(all)}`), el('ul', { className: 'share' }, ...cut.map(([i, m]) => { const e = el('li', {}, el('span', {}, itemName(i)), el('span', {}, hours(m))); e.style.setProperty('--p', 100 * m / Math.max(1, all) + '%'); return e })), l.length > 8 && button(oneMore.items ? 'Show fewer' : `Show all ${l.length}`, () => { oneMore.items = !oneMore.items; keep(one) }, { f: 'one:items' })] : []].filter(Boolean)
+}
+/** Hours with power, the days it was used and the heat, day by day under each other; then how it is doing now. */
+function vitals(p, use) {
+  const h = p.health, w = p.power, title = el('h3', {}, 'Power and heat')
+  if (!h.on) return [title, el('p', { className: 'dim' }, p.old ? 'Its app is too old to tell. Apps from 27 December on do.' : 'Nothing counted yet: the app has just started.')]
+  const today = Date.parse(new Date().toISOString().slice(0, 10)), end = Math.max(today, Date.parse(h.day)), days = usedDays(use), X = 9, H = 48, T = 136
+  const l = Array.from({ length: 30 }, (_, i) => { const t = end - (29 - i) * DAY, back = (Date.parse(h.day) - t) / DAY; return { t, on: h.on[back], c: h.max_c[back] ?? 0, silent: back < 0, used: days.has(new Date(t).toISOString().slice(0, 10)) } })
+  const tell = d => d.silent ? d.t === today ? 'no report yet' : 'no report, so no power or no internet' : d.on == null ? 'not counted yet' : [d.on ? `${hours(d.on)} with power` : 'no power', d.used ? 'used' : 'not used', d.c && `${d.c} °C at most`].filter(Boolean).join(', ')
+  const yc = c => T - (Math.min(105, Math.max(50, c)) - 50) * 1.25, out = [], hits = []
+  for (const [t, y] of [['24 h', 0], ['12 h', H / 2]]) out.push(sv('line', { class: 'grid', x1: 0, x2: 270, y1: y + .5, y2: y + .5 }), text(t, { x: 304, y: y + (y ? 4 : 9), 'text-anchor': 'end' }))
+  for (const c of [WARM, HOT]) out.push(sv('line', { class: 'grid', x1: 0, x2: 270, y1: yc(c), y2: yc(c) }), text(`${c} °C`, { x: 304, y: yc(c) + 4, 'text-anchor': 'end' }))
+  l.forEach((d, i) => {
+    const x = i * X, y = yc(d.c), bar = Math.min(H, Math.round((d.on ?? 0) / 30)), hit = sv('rect', { class: 'hit', x: x - 1, y: 0, width: X, height: T + 4 }); hits.push(hit)
+    if (d.on != null || d.silent) out.push(sv('line', { class: d.silent ? 'gone' : 'base', x1: x - 1, x2: x + X - 1, y1: H + .5, y2: H + .5 }))
+    if (d.on) out.push(sv('rect', { class: 'pw', x, y: H - Math.max(1, bar), width: X - 2, height: Math.max(1, bar) }))
+    if (d.used) out.push(sv('rect', { class: 'w', x, y: H + 4, width: X - 2, height: 5 }))
+    if (d.c) out.push(d.c >= WARM ? sv('path', { class: 't ' + (d.c >= HOT ? 'crit' : 'warn'), d: `M${x + 3.5} ${y - 4}l4 7h-8z` }) : sv('circle', { class: 't', cx: x + 3.5, cy: y, r: 2 }))
+  })
+  out.push(text(fmt(l[0].t, SHORT), { x: 0, y: T + 18 }), text(end === today ? 'Today' : fmt(end, SHORT), { x: 270, y: T + 18, 'text-anchor': 'end' }))
+  let at = null
+  const read = attr(el('p', { className: 'read' }), { 'aria-live': 'polite' }), plot = attr(el('div', { className: 'vit' }, attr(sv('svg', { viewBox: `0 0 304 ${T + 22}` }, ...hits, ...out), { 'aria-hidden': 'true' })), { role: 'group', tabindex: 0, 'aria-label': 'Power, use and heat of the last 30 days. Arrow keys read each day.' }); plot.dataset.f = 'one:vit'
+  const show = i => { at = i; hits.forEach((e, k) => e.classList.toggle('on', k === i)); read.replaceChildren(...i == null ? [p.hot ? el('span', {}, 'Hottest ', heat(p.hot.c), ` on ${date(p.hot.day)}`) : el('span', { className: 'dim' }, 'No temperature known')] : [el('b', {}, fmt(l[i].t, { weekday: 'short', ...SHORT })), el('span', {}, tell(l[i]))]) }
+  plot.onpointermove = plot.onpointerdown = e => { const r = plot.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * 304 / X); show(i >= 0 && i < 30 ? i : null) }
+  plot.onpointerleave = e => { if (e.pointerType === 'mouse') show(null) }
+  plot.onblur = () => show(null)
+  plot.onkeydown = e => { const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (s) { show(Math.min(29, Math.max(0, (at ?? 30) + s))); e.preventDefault() } else if (e.key === 'Escape' && at != null) { show(null); e.preventDefault(); e.stopPropagation() } }
+  show(null)
+  const table = el('details', { open: !!oneMore.vit, ontoggle: () => { oneMore.vit = table.open } }, el('summary', { className: 's' }, 'The same as a table'), el('table', { className: 'tab' }, el('thead', {}, el('tr', {}, ...['Day', 'Power', 'Used', 'Hottest'].map(t => el('th', {}, t)))),
+    el('tbody', {}, ...l.filter(d => d.on != null || d.silent).reverse().map(d => el('tr', {}, el('td', {}, fmt(d.t, SHORT)), el('td', {}, d.silent ? 'no report' : d.on ? hours(d.on) : 'none'), el('td', {}, d.used ? 'yes' : d.silent ? '' : 'no'), el('td', {}, d.c ? `${d.c} °C` : '')))))); table.firstChild.dataset.f = 'one:vittable'
+  const habit = { always: 'Always on', most: 'On most of the day', use: 'On only for use' }[w.habit], usual = habit && `${habit}: ${aDay(w.h)} over ${w.days} whole days${w.none ? `, ${w.none} of them without power` : ''}.`
+  const mark = (t, bad) => bad ? el('span', { className: 'danger' }, t) : t, r = h.wifi_dbm, now = [
+    ['Lamp', `${num(h.lamp_h)} h since it was installed`], ['Crashes', mark(h.crashes ? `${num(h.crashes)} of this version in 7 days` : 'None of this version in 7 days', h.crashes)],
+    ['Free space', h.free_mb ? mark(h.free_mb < 1024 ? `${num(h.free_mb)} MB${h.free_mb < FULL_MB ? ', nearly full' : ''}` : `${(h.free_mb / 1024).toFixed(1)} GB`, h.free_mb < FULL_MB) : 'Not known'],
+    ['Wi-Fi', r ? mark(`${r >= -60 ? 'Strong' : r >= -70 ? 'Good' : r > WEAK_DBM ? 'Weak' : 'Very weak'}, ${dbm(p)}`, r <= WEAK_DBM) : 'Not on Wi-Fi']]
+  return [title, el('p', {}, w.kind === 'off' ? `Off or offline since ${date(new Date(p.last_at * 1000).toISOString())}. ` : '', usual ? (w.kind === 'off' ? 'Before that: ' + usual[0].toLowerCase() + usual.slice(1) : usual) : w.kind === 'off' ? '' : `Too early to say how it is kept: ${w.days} of ${LEAST_DAYS} whole days so far.`), read, plot,
+    el('div', { className: 'key' }, el('span', {}, el('i', { className: 'pw' }), 'power'), el('span', {}, el('i'), 'used'), l.some(d => d.silent && d.t !== today) && el('span', {}, el('i', { className: 'gone' }), 'no report')), table,
+    el('h3', {}, quiet(p, 2) ? 'At its last report' : 'How it is doing'), el('dl', { className: 'kv' }, ...now.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))]
 }
 $('one').addEventListener('cancel', e => { e.preventDefault(); shut() })
 $('one').addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); shut() } })
 
 /* ---- Controls that are always there ---- */
 $('who').onchange = e => go(url({ who: e.target.value, id: '' }), true)
-for (const k of ['show', 'has', 'version']) $(k).onchange = e => go(url({ [k]: e.target.value, id: '' }), true)
+for (const k of ['show', 'model', 'power', 'has', 'version']) $(k).onchange = e => go(url({ [k]: e.target.value, id: '' }), true)
 $('sort').onchange = e => go(url({ sort: e.target.value, up: '' }), true)
 $('q').oninput = e => go(url({ q: e.target.value.slice(0, 80) }), true)
 document.addEventListener('keydown', e => { if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.target.closest?.('input,textarea,select') && !document.querySelector('dialog:modal')) { e.preventDefault(); if (S.view !== 'projectors') go(url({ view: 'projectors' })); $('q').focus() } })

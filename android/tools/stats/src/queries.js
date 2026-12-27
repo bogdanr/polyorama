@@ -70,7 +70,7 @@ export async function firsts(db, now) {
 
 /** Everything known about the projectors but their use; the marked and labelled ones first if there are too many. */
 export async function projectors(db) {
-  const r = await db.prepare(`SELECT id, installed, first_at, last_at, ip, country, dev, mine, hidden, label, note, model, soc, android, version, channel, walls, devices
+  const r = await db.prepare(`SELECT id, installed, first_at, last_at, ip, country, dev, mine, hidden, label, note, model, soc, android, version, channel, walls, devices, hw, health
     FROM install ORDER BY mine DESC, label = '' AND note = '', last_at DESC LIMIT ${LIST}`).all()
   const total = r.results.length < LIST ? r.results.length : (await db.prepare('SELECT COUNT(*) AS n FROM install').all()).results[0].n
   for (const i of r.results) i.net = netOf(i.ip)

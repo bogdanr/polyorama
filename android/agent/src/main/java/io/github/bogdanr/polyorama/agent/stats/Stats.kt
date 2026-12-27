@@ -1,10 +1,15 @@
 package io.github.bogdanr.polyorama.agent.stats
 
+import android.app.ActivityManager
+import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.SystemClock
+import android.view.Display
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.CrashLog
+import io.github.bogdanr.polyorama.agent.FocusMotor
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.Sys
 import io.github.bogdanr.polyorama.agent.launcher.CatalogRunner
@@ -14,7 +19,9 @@ import io.github.bogdanr.polyorama.core.lamp.VideoDark
 import io.github.bogdanr.polyorama.core.remote.Overlay
 import io.github.bogdanr.polyorama.core.scene.Scenes
 import io.github.bogdanr.polyorama.core.stats.ReportPace
+import io.github.bogdanr.polyorama.core.stats.ShopName
 import io.github.bogdanr.polyorama.core.stats.UsageStats
+import io.github.bogdanr.polyorama.core.stats.UsbKind
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,7 +31,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Usage statistics: which scenes and apps this projector shows, for how long, and what is connected to it, sent to
+ * Usage statistics: which scenes and apps this projector shows, for how long, what is connected to it and how it is
+ * doing (hours with power, hottest of each day, lamp hours, crashes, Wi-Fi, free space), sent to
  * `android/tools/stats`. On unless the home turned it off (Settings > System, `usage_stats`).
  *
  * [Telemetry][io.github.bogdanr.polyorama.agent.Telemetry]'s sampler looks at the wall every 15 s while it is lit
@@ -62,7 +70,7 @@ class Stats(private val svc: AgentService) {
     fun stop() = save()
 
     /** One look at the wall, from the telemetry sampler. */
-    fun look(sinceMs: Long) {
+    fun look(sinceMs: Long, tempC: Int) {
         val mono = SystemClock.elapsedRealtime()
         val lit = svc.lamp.lit
         val today = today()
@@ -77,10 +85,11 @@ class Stats(private val svc: AgentService) {
             if (on) {
                 if (today != null) s.install(today, s.kept ?: day(sinceMs)) { RANDOM.nextInt(1 shl 20) }
                 s.look(mono, today, seen)
+                s.powered(mono, today, tempC)
                 if (devices != null) s.saw(today!!, devices)
             } else s.pause()
             pace.lamp(mono, lit)
-            work = mono - savedAt >= SAVE_MS && lit || lit != wasLit || !on || order != savedOrder ||
+            work = mono - savedAt >= (if (lit) SAVE_MS else SAVE_DARK_MS) || lit != wasLit || !on || order != savedOrder ||
                 (s.forgetting.isNotEmpty() && mono >= forgetAt) || (on && today != null && pace.due(mono, s.news(report()), s.sentDay == today))
             wasLit = lit; savedOrder = order
         }
@@ -92,6 +101,7 @@ class Stats(private val svc: AgentService) {
 
     private fun work(mono: Long, today: String?) {
         save()
+        countCrashes(mono)
         val old = synchronized(s) { if (mono >= forgetAt) s.forgetting.toList() else emptyList() }
         for (id in old) {
             forgetAt = mono + FORGET_AGAIN_MS
@@ -151,10 +161,35 @@ class Stats(private val svc: AgentService) {
 
     private val about by lazy {
         val p = svc.packageManager.getPackageInfo(svc.packageName, 0)
-        UsageStats.About(p.versionName.orEmpty(), p.longVersionCode, "prod", Sys.devBuild(svc), Build.MODEL, Build.HARDWARE, Build.VERSION.SDK_INT, 1)
+        UsageStats.About(p.versionName.orEmpty(), p.longVersionCode, "prod", Sys.devBuild(svc), ShopName.of { Sys.getprop(it) }, Build.HARDWARE, Build.VERSION.SDK_INT, 1,
+            UsageStats.Hw(panel(), FocusMotor.present, File(Sys.SU).exists(), ram(), Build.DISPLAY))
     }
 
-    private fun report() = s.report(about.copy(channel = svc.updaterIfStarted?.channel()?.id ?: "prod", walls = svc.store.members().size))
+    private fun panel() = runCatching {
+        svc.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).mode.let { m -> "${maxOf(m.physicalWidth, m.physicalHeight)}x${minOf(m.physicalWidth, m.physicalHeight)}" }
+    }.getOrDefault("0x0")
+
+    private fun ram() = ActivityManager.MemoryInfo().also { svc.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { (it.totalMem / 1048576).toInt() }
+
+    @Volatile private var crashes = 0
+    private var crashesAt = -1L
+
+    /** Reads files: on the sender's thread only. */
+    private fun countCrashes(mono: Long) {
+        if (crashesAt >= 0 && mono - crashesAt < CRASHES_MS) return
+        crashesAt = mono
+        val installed = runCatching { svc.packageManager.getPackageInfo(svc.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        val from = maxOf(installed, System.currentTimeMillis() - 7 * 86_400_000L)
+        // Android sees native crashes too, but remembers few exits; our own record has the rest.
+        crashes = maxOf(CrashLog.entries(svc).count { it.optBoolean("fatal") && it.optLong("t") >= from },
+            CrashLog.exits(svc).count { it["reason"] in CRASHES && (it["t"] as Long) >= from })
+    }
+
+    private fun now() = svc.telemetry.snapshot.let { t ->
+        UsageStats.Now(((t?.counters?.lampMs ?: 0) / 3_600_000).toInt(), crashes, ((t?.dataFree ?: 0) / 1048576).toInt(), t?.wifiRssi?.takeIf { it in -126..-1 } ?: 0)
+    }
+
+    private fun report() = s.report(about.copy(channel = svc.updaterIfStarted?.channel()?.id ?: "prod", walls = svc.store.members().size), now())
 
     /** What this wall shows, as the statistics name it; null = nothing that is counted. */
     private fun showing(): String? {
@@ -197,7 +232,9 @@ class Stats(private val svc: AgentService) {
         runCatching {
             for (d in svc.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()) {
                 if (d.deviceClass == 9 || d.vendorId == 0x1d6b || (d.vendorId == 0x045e && d.productId in KINECT)) continue
-                out += "usb:%04x:%04x".format(d.vendorId, d.productId)
+                if (d.vendorId == 0x9876 && d.productId == 0xabcd) continue // the HY450's and HY350 Max's own camera
+                val faces = (0 until d.interfaceCount).map { i -> d.getInterface(i).let { Triple(it.interfaceClass, it.interfaceSubclass, it.interfaceProtocol) } }
+                out += "usb:%04x:%04x:%s".format(d.vendorId, d.productId, UsbKind.of(faces))
             }
         }
         return out
@@ -245,6 +282,10 @@ class Stats(private val svc: AgentService) {
         const val FORGET_KEY = "stats.forget"
         const val SERVER = "https://polyorama.nimblex.net"
         private const val SAVE_MS = 60_000L
+        /** Dark: only the hours with power change. */
+        private const val SAVE_DARK_MS = 15 * 60_000L
+        private const val CRASHES_MS = 10 * 60_000L
+        private val CRASHES = setOf("crash", "crash_native", "anr")
         private const val DEVICES_MS = 60_000L
         private const val FORGET_AGAIN_MS = 15 * 60_000L
         private val RANDOM = java.security.SecureRandom()

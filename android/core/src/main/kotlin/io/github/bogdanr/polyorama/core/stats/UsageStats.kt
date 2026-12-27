@@ -29,6 +29,14 @@ class UsageStats {
     /** Devices seen on this projector and the day each was last there. */
     private val devices = LinkedHashMap<String, String>()
 
+    /** How long the projector had power on each day, lamp lit or not, and how hot it got: the last [HEALTH_DAYS] days. */
+    private class Power(var ms: Long = 0, var maxC: Int = 0)
+    private val power = LinkedHashMap<String, Power>()
+    /** The first day [power] was counted: a day after it without power is a day off, one before it is unknown. */
+    private var poweredSince = ""
+    private var powerMono = -1L
+    private var earlyPower = Power()
+
     private var last: String? = null
     private var lastMono = -1L
     /** Seen before the clock was known (there is no battery clock): counted for the day it turns out to be. */
@@ -62,6 +70,20 @@ class UsageStats {
         while (days.size > MAX_DAYS) days.remove(days.keys.min())
     }
 
+    /** The projector is on, [c] degrees warm (0: unknown). Called with every sample, lit or dark. */
+    fun powered(monoMs: Long, today: String?, c: Int) {
+        val dt = if (powerMono < 0) 0 else (monoMs - powerMono).coerceIn(0, MAX_DARK_GAP_MS)
+        powerMono = monoMs
+        fun Power.add(ms: Long, t: Int) { this.ms += ms; if (t in 1..150) maxC = maxOf(maxC, t) }
+        if (today == null) return earlyPower.add(dt, c)
+        if (poweredSince.isEmpty()) poweredSince = today
+        val p = power.getOrPut(today) { Power() }
+        p.add(earlyPower.ms + dt, earlyPower.maxC); p.add(0, c)
+        earlyPower = Power()
+        val old = LocalDate.parse(today).minusDays(HEALTH_DAYS - 1L).toString()
+        power.keys.removeAll { it < old || it > today }
+    }
+
     private fun use(m: LinkedHashMap<String, LinkedHashMap<String, Use>>, day: String, item: String): Use? {
         val d = m.getOrPut(day) { LinkedHashMap() }
         return d[item] ?: if (d.size >= MAX_ITEMS) null else Use().also { d[item] = it }
@@ -75,7 +97,13 @@ class UsageStats {
 
     /** The parts of a report this class does not know. */
     data class About(val version: String, val code: Long, val channel: String, val dev: Boolean, val model: String, val soc: String,
-                     val android: Int, val walls: Int)
+                     val android: Int, val walls: Int, val hw: Hw)
+
+    /** What the projector is: [panel] `1280x720`, [focus]: a focus motor, [fw]: the maker's firmware. */
+    data class Hw(val panel: String, val focus: Boolean, val root: Boolean, val ramMb: Int, val fw: String)
+
+    /** How it is doing now. [crashes]: of this version, in the last seven days. [wifiDbm]: 0 = no Wi-Fi. */
+    data class Now(val lampHours: Int, val crashes: Int, val freeMb: Int, val wifiDbm: Int)
 
     /** A report ready to send, and what to remember when it was taken ([taken]). */
     class Report(val body: String, internal val key: String, internal val days: Map<String, String>, internal val id: String)
@@ -84,15 +112,26 @@ class UsageStats {
     private fun use(items: Map<String, Use>) = items.entries.filter { it.value.starts > 0 || minutes(it.value.ms) > 0 }.joinToString(",", "{", "}") { (k, u) ->
         "\"$k\":[${u.starts.coerceAtMost(5000)},${minutes(u.ms)}]" }
 
-    fun report(a: About): Report {
+    private fun health(n: Now): String {
+        val newest = power.keys.maxOrNull() ?: return ""
+        val first = LocalDate.parse(poweredSince)
+        val days = generateSequence(LocalDate.parse(newest)) { it.minusDays(1) }.take(HEALTH_DAYS).takeWhile { it >= first }.map { power[it.toString()] }.toList()
+        return "\"health\":{\"day\":\"$newest\",\"on\":[${days.joinToString(",") { minutes(it?.ms ?: 0).toString() }}]," +
+            "\"max_c\":[${days.joinToString(",") { (it?.maxC ?: 0).toString() }}],\"lamp_h\":${n.lampHours.coerceIn(0, 200_000)}," +
+            "\"crashes\":${n.crashes.coerceIn(0, 999)},\"free_mb\":${n.freeMb.coerceIn(0, 9_999_999)},\"wifi_dbm\":${n.wifiDbm.coerceIn(-126, 0)}},"
+    }
+
+    /** [now] never makes a report due by itself ([news]): it goes along with the next one, at least once a day. */
+    fun report(a: About, now: Now): Report {
         // A day before the install can only come from a changed time zone.
         val d = LinkedHashMap<String, String>()
         for ((day, items) in days.entries.sortedBy { it.key }) if (day >= installed) use(items).takeIf { it != "{}" }?.let { d[day] = it }
         val about = "\"version\":\"${a.version}\",\"code\":${a.code},\"channel\":\"${a.channel}\",\"dev\":${a.dev}," +
             "\"model\":\"${word(a.model)}\",\"soc\":\"${word(a.soc)}\",\"android\":${a.android},\"walls\":${a.walls.coerceIn(1, 64)}," +
-            "\"devices\":[${devices.keys.sorted().take(24).joinToString(",") { "\"$it\"" }}]"
+            "\"devices\":[${devices.keys.sorted().take(24).joinToString(",") { "\"$it\"" }}]," +
+            "\"hw\":{\"panel\":\"${a.hw.panel}\",\"focus\":${a.hw.focus},\"root\":${a.hw.root},\"ram_mb\":${a.hw.ramMb},\"fw\":\"${word(a.hw.fw)}\"}"
         val use = d.entries.joinToString(",", "{", "}") { "\"${it.key}\":${it.value}" }
-        return Report("{\"v\":1,\"id\":\"$id\",$about,\"days\":$use}", "$about $use".hashCode().toString(16), d, id)
+        return Report("{\"v\":1,\"id\":\"$id\",$about,${health(now)}\"days\":$use}", "$about $use".hashCode().toString(16), d, id)
     }
 
     /** Something to tell that the server does not have. */
@@ -110,7 +149,7 @@ class UsageStats {
     fun refused(today: String) { days.keys.removeAll { it < today } }
 
     /** Turned off: nothing is counted, and what was not sent yet never will be. */
-    fun pause() { days.clear(); early.clear(); last = null }
+    fun pause() { days.clear(); early.clear(); last = null; power.clear(); poweredSince = ""; powerMono = -1; earlyPower = Power() }
 
     /** The owner wants the data gone: forgets it here and remembers which ID the server must forget. */
     fun forget() {
@@ -118,8 +157,9 @@ class UsageStats {
         // Counted again one day, it is a new projector to the server, installed on the same day.
         kept = id.takeIf { it.isNotEmpty() }?.let { installed } ?: kept
         id = ""
-        days.clear(); devices.clear(); early.clear()
-        sentDay = ""; sentKey = ""; last = null
+        pause()
+        devices.clear()
+        sentDay = ""; sentKey = ""
     }
 
     /** The install's day, kept when the ID is forgotten. */
@@ -134,6 +174,8 @@ class UsageStats {
         if (forgetSeen.isNotEmpty()) line("forget_seen", forgetSeen)
         for (f in forgetting) line("forget", f)
         for ((d, day) in devices) line("device", d, day)
+        if (poweredSince.isNotEmpty()) line("power_since", poweredSince)
+        for ((day, p) in power) line("power", day, p.ms, p.maxC)
         for ((day, items) in days) for ((k, u) in items) line("use", day, k, u.starts, u.ms)
     }
 
@@ -142,12 +184,15 @@ class UsageStats {
         const val MAX_ITEMS = 60
         /** A stalled sampler must not invent hours. */
         const val MAX_GAP_MS = 60_000L
+        /** The same in the dark, where a sample is taken once a minute. */
+        const val MAX_DARK_GAP_MS = 120_000L
         const val KEEP_DEVICE_DAYS = 30L
+        const val HEALTH_DAYS = 30
         /** The server takes no install from before this day (a clock that was not set yet). */
         const val EPOCH = "2026-10-01"
         private const val ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
         private val ITEM = Regex("[a-z0-9][a-z0-9_.:-]{0,47}")
-        private val DEVICE = Regex("kinect|bt:[a-z]{1,16}|usb:[0-9a-f]{4}:[0-9a-f]{4}")
+        private val DEVICE = Regex("kinect|bt:[a-z]{1,16}|usb:[0-9a-f]{4}:[0-9a-f]{4}:[a-z]{1,12}")
         private val ID = Regex("\\d{8}-[a-z0-9]{4}")
         private val DAY = Regex("\\d{4}-\\d\\d-\\d\\d")
 
@@ -166,12 +211,50 @@ class UsageStats {
                     p[0] == "forget_seen" && p.size == 2 -> forgetSeen = p[1]
                     p[0] == "forget" && p.size == 2 && ID.matches(p[1]) -> forgetting += p[1]
                     p[0] == "device" && p.size == 3 && DEVICE.matches(p[1]) && DAY.matches(p[2]) -> devices[p[1]] = p[2]
+                    p[0] == "power_since" && p.size == 2 && DAY.matches(p[1]) -> poweredSince = p[1]
+                    p[0] == "power" && p.size == 4 && DAY.matches(p[1]) -> {
+                        val ms = p[2].toLongOrNull(); val c = p[3].toIntOrNull()
+                        if (ms != null && c != null && ms >= 0) power[p[1]] = Power(ms, c)
+                    }
                     p[0] == "use" && p.size == 5 && DAY.matches(p[1]) && ITEM.matches(p[2]) -> {
                         val s = p[3].toIntOrNull(); val ms = p[4].toLongOrNull()
                         if (s != null && ms != null && s >= 0 && ms >= 0) use(days, p[1], p[2])?.let { it.starts = s; it.ms = ms }
                     }
                 }
             }
+        }
+    }
+}
+
+/** The name the projector is sold under. `ro.product.model` is often just what the firmware was copied from (`ADT-3`, `rk3566_rgo`). */
+object ShopName {
+    /** Where the makers write it, best first. */
+    val PROPS = listOf("ro.miracast.name", "persist.sys.modelName", "ro.product.ashd.custom", "ro.product.system.model", "ro.product.model")
+    private val COPIED = Regex("(?i)adt-?3|rk\\d{4}.*|.*tuna.*|h7\\d\\d.*|sun\\d+.*|generic.*|unknown|aosp.*")
+
+    fun of(getprop: (String) -> String): String {
+        val all = PROPS.map { getprop(it).trim() }.filter { it.isNotEmpty() }
+        return all.firstOrNull { !COPIED.matches(it) } ?: all.lastOrNull().orEmpty()
+    }
+}
+
+/** What a USB device is, from its interfaces' (class, subclass, protocol): the numbers alone say nothing. */
+object UsbKind {
+    fun of(faces: List<Triple<Int, Int, Int>>): String {
+        fun has(test: (Int, Int, Int) -> Boolean) = faces.any { (c, s, p) -> test(c, s, p) }
+        return when {
+            has { c, s, _ -> c == 1 && s == 3 } -> "midi"
+            has { c, _, _ -> c == 1 } && !has { c, _, _ -> c == 14 } -> "audio"
+            has { c, _, _ -> c == 14 } -> "camera"
+            has { c, s, _ -> c == 255 && (s == 93 || s == 71) } -> "gamepad" // Xbox 360, Xbox One
+            has { c, _, _ -> c == 8 } -> "storage"
+            has { c, _, p -> c == 3 && p == 1 } -> "keyboard"
+            has { c, _, p -> c == 3 && p == 2 } -> "mouse"
+            has { c, _, _ -> c == 3 } -> "input"
+            has { c, _, _ -> c == 2 || c == 10 } -> "serial"
+            has { c, _, _ -> c == 224 } -> "radio"
+            has { c, _, _ -> c == 7 } -> "printer"
+            else -> "other"
         }
     }
 }

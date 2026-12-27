@@ -40,11 +40,11 @@ async function report(request, env, ip) {
 
   const at = Math.floor(now / 1000)
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO install (id, installed, first_at, last_at, first_net, ip, country, dev, model, soc, android, version, channel, walls, devices)
-      VALUES (?1, ?2, ?3, ?3, ?14, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+    env.DB.prepare(`INSERT INTO install (id, installed, first_at, last_at, first_net, ip, country, dev, model, soc, android, version, channel, walls, devices, hw, health)
+      VALUES (?1, ?2, ?3, ?3, ?14, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15, ?16)
       ON CONFLICT (id) DO UPDATE SET last_at = ?3, ip = ?4, country = ?5, dev = ?6, model = ?7, soc = ?8, android = ?9,
-        version = ?10, channel = ?11, walls = ?12, devices = ?13`)
-      .bind(r.id, r.installed, at, ip, request.cf?.country ?? '??', r.dev, r.model, r.soc, r.android, r.version, r.channel, r.walls, r.devices, net),
+        version = ?10, channel = ?11, walls = ?12, devices = ?13, hw = ?15, health = ?16`)
+      .bind(r.id, r.installed, at, ip, request.cf?.country ?? '??', r.dev, r.model, r.soc, r.android, r.version, r.channel, r.walls, r.devices, net, r.hw, r.health),
     ...r.days.map(([day, items]) => env.DB.prepare('INSERT OR REPLACE INTO usage (period, install, items) VALUES (?1, ?2, ?3)').bind(day, r.id, items)),
   ])
   return json({ ok: true, next_s: Number(env.NEXT_S) || 0 })

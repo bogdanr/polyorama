@@ -3178,7 +3178,7 @@
     <string name="web_upd_wall_confirm">Confirm the installation on the wall with the remote.</string>
     <!-- Usage statistics -->
     <string name="cs_usage_stats">Usage statistics</string>
-    <string name="note_usage_stats">Tells the makers of Polyorama which scenes and apps are used, for how long, and what is connected (Kinect, speakers, controllers). Never names, 18+ content, lesson results or headband readings.</string>
+    <string name="note_usage_stats">Shows us which scenes and apps are used. Never names or lesson results.</string>
     <string name="web_stats_what">What is sent</string>
     <string name="web_stats_what_hint">This projector\'s next report, exactly as it goes out. The internet address it comes from is stored with it.</string>
     <string name="web_stats_none">Nothing yet.</string>

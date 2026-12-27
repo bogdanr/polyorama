@@ -10,8 +10,11 @@ It is on unless the home turns it off: Settings > System > Maintenance.
 
 `POST /v1/report`, checked strictly by `src/report.js`; `test/report.json` is one, written by the app's own test.
 
-- **Projector**: an ID made of the install's day and four random characters (`20261225-9f3a`), version, model, chip, Android,
-  how many projectors its home has, and connected devices by kind (`kinect`, `bt:speaker`, `usb:0d8c:0014`).
+- **Projector**: an ID made of the install's day and four random characters (`20261225-9f3a`), version, the model name it is
+  sold under, chip, Android, how many projectors its home has, connected devices by kind (`kinect`, `bt:speaker`,
+  `usb:0d8c:0014:audio`) and `hw`: panel, focus motor, root, memory, the maker's firmware.
+- **Health**: for each of the last 30 days, minutes with power and the hottest it got; lamp hours since the install, crashes of
+  this version in 7 days, free space, Wi-Fi signal. Only the latest is kept, on the projector's own row.
 - **Use**: for each day not sent yet, `{"travellers": [2, 30]}` = started twice, on the wall for 30 minutes. The day's
   totals are sent whole each time, so a report that is lost or repeated changes nothing.
 - **Never**: names, the unit's own ID, serial numbers, MAC addresses, anything labelled 18+, lesson results, headband signals.
@@ -19,6 +22,17 @@ It is on unless the home turns it off: Settings > System > Maintenance.
 
 A projector sends after a minute of light, every 5 minutes for the first hour, every 15 after that, and when the lamp goes
 off; left plugged in and dark, once a day without use. `POST /v1/forget` with `{"id": …}` deletes everything it sent.
+
+The dashboard works out the rest from the projector's own row, in the page (`src/admin.html`, "Counting"; the exact limits are
+under "How this is counted" there):
+
+- **Model**: the name in the shop (`HY450MAX` is HY450 Max). Apps from before 2026-12-27 sent the name their firmware was copied
+  from (`ADT-3`, `rk3566_rgo`); for those only the chip is told, "HY450 or HY350 Max".
+- **Power**: average hours a day over the last 14 whole days before the last report, a day off is 0. 23 h or more is always on,
+  12 h or more most of the day, less only for use; under 7 whole days it is too early. Off or offline: silent for 2 days when it
+  is on always or mostly, for 14 days otherwise.
+- **Worth a look**: of those heard from in the last 7 days, 90 °C or more, a crash, less than 500 MB free, Wi-Fi at -80 dBm or weaker.
+- **USB**: named by kind and maker; the camera `9876:abcd` is part of the HY450 and HY350 Max and never shown.
 
 Against made-up data: strict format, limits per network (reports a minute, new installs a day) and overall, and
 hiding or deleting on the dashboard. There is no key: the app is open source, so a determined person can still invent reports.

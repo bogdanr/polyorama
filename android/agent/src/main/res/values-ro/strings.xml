@@ -3164,7 +3164,7 @@
     <string name="web_upd_wall_confirm">Confirmați instalarea pe perete, cu telecomanda.</string>
     <!-- Usage statistics -->
     <string name="cs_usage_stats">Statistici de utilizare</string>
-    <string name="note_usage_stats">Le spune creatorilor Polyorama ce scene și aplicații sunt folosite, cât timp și ce este conectat (Kinect, boxe, controlere). Niciodată nume, conținut 18+, rezultate la lecții sau date de la bandă.</string>
+    <string name="note_usage_stats">Ne arată ce scene și aplicații sunt folosite. Niciodată nume sau rezultate la lecții.</string>
     <string name="web_stats_what">Ce se trimite</string>
     <string name="web_stats_what_hint">Următorul raport al acestui proiector, exact cum pleacă. Odată cu el se păstrează și adresa de internet de la care vine.</string>
     <string name="web_stats_none">Încă nimic.</string>
