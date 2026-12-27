@@ -57,6 +57,7 @@ class MainActivity : Activity() {
         if (store.accent != 0) T.setPrimary(store.accent)
         // Remember the wall that last answered, so a cold start doesn't wait on a dead one first.
         Net.onPromote = { at -> if (store.paired) store.base = at }
+        Net.onScope = { if (store.paired) store.saveScope() }
         tab = savedInstanceState?.getString("tab") ?: "home"
         if (!store.paired) showPairing() else showShell()
     }
@@ -138,12 +139,26 @@ class MainActivity : Activity() {
 
     // ---- pairing ---------------------------------------------------------------------------
 
-    fun showPairing() {
+    private fun closeShell() {
         shell = false
         RoomModel.stop()
         RoomModel.unlisten(onRoom)
         for (t in tabs.values) t.onDestroy()
         tabs.clear()
+    }
+
+    /** Home's title: the whole app turns to another room of the home. Only the phone changes, no wall does. */
+    fun switchRoom(id: String) {
+        if (!RoomModel.switchRoom(id)) return
+        store.roomName = RoomModel.roomName
+        closeShell()
+        tab = "home"
+        showShell()
+    }
+
+    fun showPairing() {
+        closeShell()
+        RoomModel.forget()
         val p = Pairing(this, store) { name ->
             store.roomName = name
             showShell()
@@ -166,8 +181,6 @@ class MainActivity : Activity() {
 
     private fun showShell() {
         shell = true
-        RoomModel.forget()
-        tabs.clear()
         tabs["home"] = HomeTab(this, store)
         tabs["library"] = LibraryTab(this)
         tabs["remote"] = RemoteTab(this)

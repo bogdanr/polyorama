@@ -46,7 +46,7 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
         val root = K.col(act).apply {
             setPadding(T.dp(act, 16f), T.dp(act, 12f), T.dp(act, 16f), T.dp(act, 16f))
         }
-        root.addView(title)
+        root.addView(title, K.wrap())
         root.addView(K.row(act).apply {
             addView(statusDot)
             addView(status, K.margins(K.lp(w = 0, weight = 1f), act, l = 8f))
@@ -80,6 +80,55 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
         build()
     }
 
+    /** The room's name; with more rooms in the home it carries a ▾ and a tap changes the room. */
+    private fun renderTitle() {
+        val name = RoomModel.roomName.ifEmpty { store.roomName.ifEmpty { "Your room" } }
+        val more = RoomModel.rooms.size > 1
+        section("title", "$name|$more") {
+            title.text = name
+            title.gravity = Gravity.CENTER_VERTICAL
+            title.minHeight = if (more) T.dp(act, 48f) else 0
+            title.compoundDrawablePadding = T.dp(act, 10f)
+            title.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
+                if (more) K.glyph(act, Glyph.CHEVRON_DOWN, T.TEXT2, 20f, 2.4f) else null, null)
+            title.contentDescription = if (more) act.getString(R.string.room_switch_desc, name) else name
+            if (more) { K.pressable(title, 12f, scale = false); K.onTap(title) { pickRoom() } }
+            else { title.foreground = null; title.setOnClickListener(null); title.isClickable = false }
+        }
+    }
+
+    private fun pickRoom() {
+        val s = Sheet(act, act.getString(R.string.room_switch_title))
+        var shown = ""
+        val fill = {
+            // With no answer from this room its word about the others is old: every room may be tried.
+            val sure = RoomModel.connected
+            val sig = "$sure|${Net.room}|${RoomModel.rooms}"
+            if (sig != shown) {
+                shown = sig
+                s.content.removeAllViews()
+                s.content.addView(K.group(act, RoomModel.rooms.map { r ->
+                    val here = r.id == Net.room
+                    val off = sure && !r.online && !here
+                    val count = act.resources.getQuantityString(R.plurals.room_projectors, r.walls.size, r.walls.size)
+                    K.listRow(act, r.name, if (off) act.getString(R.string.room_switch_offline) else count, Glyph.ROOM,
+                        accent = if (here) T.PRIMARY else T.TEXT2,
+                        onTap = if (off) null else { -> s.dismiss(); act.switchRoom(r.id) }).apply {
+                        if (here) addView(K.icon(act, Glyph.CHECK, T.PRIMARY, 20f, 2.4f))
+                        isSelected = here
+                        isEnabled = !off
+                        if (off) alpha = 0.45f
+                    }
+                }))
+            }
+        }
+        fill()
+        RoomModel.listen(fill)
+        s.onDismiss = { RoomModel.unlisten(fill) }
+        RoomModel.refreshRooms()
+        s.show()
+    }
+
     private fun render() {
         if (view.visibility != View.VISIBLE) return   // hidden tabs render when shown
         val units = RoomModel.units()
@@ -90,7 +139,7 @@ class HomeTab(private val act: MainActivity, private val store: Store) : TabView
                 act.say("Each wall shows its number")
             })
         }
-        title.text = RoomModel.roomName.ifEmpty { store.roomName.ifEmpty { "Your room" } }
+        renderTitle()
         if (!RoomModel.loaded) {
             status.text = if (RoomModel.connected) "Connecting…" else "Not connected"
             statusDot.background = K.oval(if (RoomModel.connected) T.TEXT3 else T.ALERT)

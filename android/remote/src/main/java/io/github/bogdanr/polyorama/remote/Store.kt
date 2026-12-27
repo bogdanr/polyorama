@@ -18,6 +18,20 @@ class Store(ctx: Context) {
         get() = p.getString("token", "") ?: ""
         set(v) = p.edit().putString("token", v).apply()
 
+    /** The other walls of the room, the home and the room itself: a cold start goes on where the phone was. */
+    private var others: List<String>
+        get() = (p.getString("walls", "") ?: "").split(' ').filter { it.isNotEmpty() }
+        set(v) = p.edit().putString("walls", v.joinToString(" ")).apply()
+    private var cluster: String
+        get() = p.getString("cluster", "") ?: ""
+        set(v) = p.edit().putString("cluster", v).apply()
+    private var roomId: String
+        get() = p.getString("room_id", "") ?: ""
+        set(v) = p.edit().putString("room_id", v).apply()
+
+    /** Keeps where [Net] stands now. */
+    fun saveScope() { base = Net.base; others = Net.alts; cluster = Net.cluster; roomId = Net.room }
+
     /** The wall's own name, for the header ("proiector1"). */
     var roomName: String
         get() = p.getString("room", "") ?: ""
@@ -30,10 +44,11 @@ class Store(ctx: Context) {
 
     val paired get() = base.isNotEmpty()
 
-    fun forget() = p.edit().remove("base").remove("token").remove("room").apply()
+    fun forget() = p.edit().remove("base").remove("token").remove("room")
+        .remove("walls").remove("cluster").remove("room_id").apply()
 
     fun load() {
-        Net.base = base
+        Net.restore(base, others, cluster, roomId)
         Net.token = token
     }
 }

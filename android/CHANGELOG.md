@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-27
+- en: Phone app: in a home with several rooms, tap the room's name on Home to change the room. It no longer drifts to another room or home when a projector stops answering
+  ro: Aplicația de telefon: într-o casă cu mai multe camere, atinge numele camerei din Acasă ca să schimbi camera. Nu mai trece singură în altă cameră sau altă casă când un proiector nu răspunde
 - en: Keystone by hand follows your finger again after keystone was switched off once, on the phone and on the web page
   ro: Keystone de mână urmează din nou degetul după ce a fost oprit o dată, de pe telefon și din pagina web
 - en: Phone app: tap a projector while pairing and it shows its code by itself

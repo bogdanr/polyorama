@@ -58,6 +58,9 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
      */
     private val wallTrees = HashMap<String, JSONArray>()
     private var fetchingWall: String? = null
+    private val listener: () -> Unit = {
+        if (tree == null && !denied && !fetching && view.visibility == View.VISIBLE && RoomModel.connected && RoomModel.loaded) load()
+    }
     /** Sections whose "More" rows are unfolded (owner 2026-11-27: Picture was a long scroll). */
     private val unfolded = HashSet<String>()
 
@@ -90,8 +93,10 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
     init {
         // Settings load once the room answers, not only when the tab opens (a cold start may
         // still be looking for a live wall then).
-        RoomModel.listen { if (tree == null && !denied && !fetching && view.visibility == View.VISIBLE && RoomModel.connected && RoomModel.loaded) load() }
+        RoomModel.listen(listener)
     }
+
+    override fun onDestroy() = RoomModel.unlisten(listener)
 
     override fun onAccentChanged() = render()
 
@@ -211,7 +216,7 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         body.addView(K.sectionHeader(act, "This phone"))
         val host = store.base.removePrefix("http://").removePrefix("https://")
         val rows = ArrayList<View>()
-        rows += K.listRow(act, "Paired with", listOf(store.roomName, host).filter { it.isNotEmpty() }.joinToString(" · "),
+        rows += K.listRow(act, "Paired with", listOf(RoomModel.roomName.ifEmpty { store.roomName }, host).filter { it.isNotEmpty() }.joinToString(" · "),
             Glyph.PHONE, accent = T.PRIMARY)
         rows += K.listRow(act, "Access", if (denied) "Control only" else "Control and settings", Glyph.LOCK, accent = T.PRIMARY)
         // The 18+ lock (adult lock plan v3): any paired phone may unlock with the PIN, or lock.

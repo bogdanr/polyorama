@@ -52,6 +52,8 @@ dependencies {
     implementation(project(":scenes"))
     implementation(project(":musicviz"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
+    // The platform's org.json is only stubs on the host (RoomSwitchTest reads real answers).
+    testImplementation("org.json:json:20231013")
 }
 
 // One handwritten instrument UI, bundled for offline use; no room downloads at runtime.

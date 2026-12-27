@@ -530,6 +530,14 @@
     <string name="vms_audio_busy">Another app is using the sound</string>
     <string name="room_volume">Room volume %1$d</string>
     <string name="room_volume_muted">Room muted</string>
+    <!-- Home's title changes the room -->
+    <string name="room_switch_title">Rooms</string>
+    <string name="room_switch_desc">%1$s, change room</string>
+    <string name="room_switch_offline">Offline</string>
+    <plurals name="room_projectors">
+        <item quantity="one">%1$d projector</item>
+        <item quantity="other">%1$d projectors</item>
+    </plurals>
     <!-- A MIDI device in Connections (SMC-PAD plan PD6): Pad Live on the wall, what it sends -->
     <string name="midi_show_wall">Show on the wall</string>
     <string name="midi_close_wall">Close on the wall</string>

@@ -528,6 +528,15 @@
     <string name="vms_audio_busy">Altă aplicație folosește sunetul</string>
     <string name="room_volume">Volumul camerei %1$d</string>
     <string name="room_volume_muted">Camera e pe mut</string>
+    <!-- Home's title changes the room -->
+    <string name="room_switch_title">Camere</string>
+    <string name="room_switch_desc">%1$s, schimbă camera</string>
+    <string name="room_switch_offline">Oprită</string>
+    <plurals name="room_projectors">
+        <item quantity="one">%1$d proiector</item>
+        <item quantity="few">%1$d proiectoare</item>
+        <item quantity="other">%1$d de proiectoare</item>
+    </plurals>
     <!-- Un dispozitiv MIDI în Conexiuni (SMC-PAD plan PD6): Pad Live pe perete, ce trimite -->
     <string name="midi_show_wall">Arată pe perete</string>
     <string name="midi_close_wall">Închide pe perete</string>

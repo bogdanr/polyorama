@@ -273,8 +273,7 @@ class Pairing(
         if (at.isEmpty()) { fail("Pick a projector or type its address first."); return }
         val c = code.text.toString().trim()
         if (c.length < 4) { fail("Type the 6-digit code shown on the projector."); focusCode(); return }
-        Net.base = at
-        Net.token = ""
+        Net.startOver(at)
         setBusy(true)
         val name = android.os.Build.MODEL ?: "phone"
         val scope = if (manage) "manage" else "remote"
@@ -286,7 +285,7 @@ class Pairing(
                 else r.optString("error", "").ifEmpty { "Wrong code, or it expired. Ask the wall for a new one." })
                 return@post
             }
-            store.base = Net.base
+            store.saveScope()
             store.token = tok
             Net.token = tok
             Net.get("/api/status") { s ->
