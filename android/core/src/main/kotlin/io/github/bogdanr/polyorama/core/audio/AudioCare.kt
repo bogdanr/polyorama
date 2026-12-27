@@ -40,6 +40,16 @@ object AudioCare {
     /** Software audio decoders in media.swcodec (`c2.android.aac.decoder` shows as `oid.aac.decoder`); never a video one. */
     val DECODER_THREADS = listOf("aac", "ac3", "eac3", "mp3", "opus", "vorbis", "flac", "raw").map { "*$it.decoder*" }
 
+    /**
+     * The USB ports' turn at the memory, as high as the picture's (Allwinner's interconnect, `nsi`; a reboot puts it
+     * back). The factory has USB last (0; the video engine 2, the display 3), and a USB sound card needs its data every
+     * millisecond: under a video the USB controller got it too late, and each packet lost is a click. p3 under a YouTube
+     * video, 2026-12-27, packets of 5 ms lost in 45 s: about 2600 with 0, at most 3 with 3. By name: the numbers differ
+     * between processors. Prints nothing.
+     */
+    const val USB_MEMORY = "for P in /sys/class/nsi-pmu/hwmon*/port_prio; do [ -w \$P ] || continue; " +
+        "sed -n 's/^master\\[ *\\([0-9]*\\)\\]:usb[0-9]* *read_prio:[0-2] .*/\\1/p' \$P | while read -r i; do echo \"\$i 3 3\" > \$P; done; done\n"
+
     data class State(
         val systemAtMs: Long = -1, val feedAtMs: Long = -1, val feedFor: String? = null, val startMs: Long = -1,
         val wasPlaying: Boolean = false,
@@ -102,6 +112,7 @@ object AudioCare {
                 .append("case \"\$n\" in ${names.joinToString("|")}) chrt -R -f -p \${t##*/} $prio >/dev/null 2>&1 && echo \"\$n:\${t##*/}\";; esac; done; done\n")
         }
         if (d.system) {
+            sb.append(USB_MEMORY)
             rt("audioserver", SYSTEM_PRIO, SYSTEM_THREADS)
             rt("android.hardware.audio.service", SYSTEM_PRIO, SYSTEM_THREADS + HAL_THREADS)
         }

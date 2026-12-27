@@ -88,4 +88,21 @@ class AudioCareTest {
         assertEquals("", bad)
         assertFalse(AudioCare.safePackage("a b")); assertFalse(AudioCare.safePackage("")); assertTrue(AudioCare.safePackage(plex))
     }
+
+    @Test
+    fun theUsbPortsGetTheirTurnAtTheMemoryByName() {
+        assertTrue(AudioCare.USB_MEMORY in AudioCare.script(Due(true, null)))
+        assertFalse("nsi-pmu" in AudioCare.script(Due(false, plex)))
+        // Run for real on a copy of p3's file: only the USB ports still under 3 are written, by their number.
+        val dir = java.nio.file.Files.createTempDirectory("nsi").toFile()
+        try {
+            val f = java.io.File(dir, "hwmon0/port_prio").apply { parentFile.mkdirs() }
+            f.writeText("master[ 3]:ve       read_prio:2 write_prio:2\nmaster[ 9]:usb0     read_prio:0 write_prio:0\n" +
+                "master[14]:usb1     read_prio:3 write_prio:3\nmaster[15]:usb2     read_prio:0 write_prio:0\n")
+            val sh = AudioCare.USB_MEMORY.replace("/sys/class/nsi-pmu", dir.path).replace("> \$P", ">> ${dir.path}/out")
+            val p = ProcessBuilder("sh", "-c", sh).redirectErrorStream(true).start()
+            assertEquals("", p.inputStream.bufferedReader().readText()); assertEquals(0, p.waitFor())
+            assertEquals(listOf("9 3 3", "15 3 3"), java.io.File(dir, "out").readLines())
+        } finally { dir.deleteRecursively() }
+    }
 }

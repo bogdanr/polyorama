@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-27
+- en: Sound through a USB sound card no longer crackles while a video plays, on a rooted projector
+  ro: Sunetul printr-o placă de sunet USB nu mai pocnește în timpul unui video, pe un proiector cu root
+
 ## 2026-12-26
 - en: Heavy films in Plex and other video apps drop far fewer frames on a rooted projector: downloading no longer pushes the picture aside
   ro: Filmele grele din Plex și alte aplicații video pierd mult mai puține cadre pe un proiector cu root: descărcarea nu mai dă imaginea la o parte
