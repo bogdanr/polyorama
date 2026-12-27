@@ -967,6 +967,8 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             }
             m == "POST" && p == "/api/dev/camera/fps" -> { io.github.bogdanr.polyorama.agent.camkey.BuiltInStream.devFps = (q["n"]?.toIntOrNull() ?: 0).coerceIn(0, 30); ok("fps" to io.github.bogdanr.polyorama.agent.camkey.BuiltInStream.devFps) }
             m == "POST" && p == "/api/dev/camera/hide" -> { io.github.bogdanr.polyorama.agent.camkey.PatternOverlay.hide(); ok("ok" to true) }
+            // What each cast told this wall and whether that means music or a video ([io.github.bogdanr.polyorama.agent.cast.SenseLog]).
+            m == "GET" && p == "/api/dev/cast" && Sys.devBuild(svc) -> Reply("200 OK", svc.dial?.sense?.dump().orEmpty(), "text/plain")
             // The Universal Brain encoder's cost on this wall (plan muse-lab-v1 UB3, UB5b), dev builds only.
             m == "GET" && p == "/api/dev/brain/bench" && Sys.devBuild(svc) -> io.github.bogdanr.polyorama.agent.brain.BrainBench.run(svc,
                 q["size"] ?: "tiny", q["prec"] ?: "int8", q["runs"]?.toIntOrNull() ?: 10, q["threads"]?.toIntOrNull() ?: 2)

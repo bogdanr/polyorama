@@ -59,6 +59,8 @@ class DialServer(private val svc: AgentService) {
     @Volatile var state = "off"; private set
     /** The phone's volume while it casts ([LoungeListener]). */
     val lounge = LoungeListener(svc)
+    /** What each cast says about itself, music or a video (dev builds, only written down). */
+    val sense = SenseLog(svc)
 
     fun json() = Json.obj(
         "state" to state, "ssdp" to ssdp.state, "port" to PORT, "name" to name(),
@@ -148,7 +150,9 @@ class DialServer(private val svc: AgentService) {
                 val url = Dial.youtubeLaunchUrl(String(r.body, Charsets.UTF_8), "http://127.0.0.1:$PORT$DATA")
                     ?: return send(out, "400 Bad Request", "text/plain", "")
                 launch(url, r.remote)
-                lounge.follow(Dial.form(String(r.body, Charsets.UTF_8).trim())?.firstOrNull { it.first == "pairingCode" }?.second)
+                val form = Dial.form(String(r.body, Charsets.UTF_8).trim()).orEmpty()
+                sense.note { launch(form, r.header("user-agent"), r.header("origin")) }
+                lounge.follow(form.firstOrNull { it.first == "pairingCode" }?.second)
                 send(out, "201 Created", "text/plain", "", mapOf("Location" to "$base$APPS${Dial.YOUTUBE}/run"))
             }
             p == "$APPS${Dial.YOUTUBE}/run" && r.method == "DELETE" -> {

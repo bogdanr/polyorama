@@ -647,6 +647,14 @@ class Lamp(private val svc: AgentService) {
         videoOpen = sessions?.any {
             it.packageName in io.github.bogdanr.polyorama.core.lamp.VideoDark.APPS && it.playbackState?.state in VIDEO_OPEN
         } == true
+        sessions?.firstOrNull { it.packageName == io.github.bogdanr.polyorama.agent.cast.DialServer.YT_PKG }?.let { yt ->
+            val md = yt.metadata
+            svc.dial?.sense?.note {
+                track(md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
+                    md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM), md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
+                    yt.playbackState?.state == PlaybackState.STATE_PLAYING)
+            }
+        }
         // Plex for Android TV (2026-12-12, p3) plays a film with no media session at all: the lamp saw
         // nothing playing and the other walls stayed lit on the clock. A video app in front while
         // media audio plays counts as playing (never with our own screen in front: our ambient sound).

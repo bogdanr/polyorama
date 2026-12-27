@@ -159,6 +159,7 @@ class LoungeListener(private val svc: AgentService) {
     }
 
     private fun onEvent(e: Lounge.Event) {
+        svc.dial?.sense?.note { event(e, deviceId) }
         val (v, muted) = Lounge.volume(e) ?: return
         val r = rocker
         val ch = r.report(v, muted)
