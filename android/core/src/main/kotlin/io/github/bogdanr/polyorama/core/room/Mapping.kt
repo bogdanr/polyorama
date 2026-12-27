@@ -842,7 +842,8 @@ object Advanced {
 
     /**
      * Fine-tuning on or off. On: picks up the kept copy if there is one, else starts from the
-     * picture as it is now (nothing moves on the wall). Off: kept as an inactive copy.
+     * picture as it is now (nothing moves on the wall). Off: kept as an inactive copy. Turned back on it belongs to
+     * the keystone there is now: its old one is gone for good once the projector went flat meanwhile.
      */
     fun tune(room: Room, g: Geometry, unitId: String, on: Boolean, keystone: String): Room {
         val t = tile(g, unitId)
@@ -850,7 +851,7 @@ object Advanced {
         val next = when {
             !on -> (c ?: return room).copy(tuned = false)
             c == null -> Calib(unitId, true, Mapping.ref(g, unitId), keystone, false, listOf(Warp.wholePin(t.spot.rotation)))
-            else -> c.copy(tuned = true)
+            else -> c.copy(tuned = true, keystone = if (c.tuned) c.keystone else keystone.ifEmpty { c.keystone })
         }
         return room.copy(mapping = room.mapping.with(next))
     }
@@ -873,7 +874,8 @@ object Advanced {
 
     /**
      * Moves one corner of the whole picture (0 TL, 1 TR, 2 BL, 3 BR: the pin's row order; panel
-     * 0..1). Turns fine-tuning on when it was off; it belongs to the current layout from then on.
+     * 0..1). Turns fine-tuning on when it was off; it belongs to the current layout and [keystone] from then on
+     * (left on an older keystone it stayed stale, and the wall ignored every drag).
      */
     fun moveCorner(room: Room, g: Geometry, unitId: String, index: Int, p: Pt, keystone: String): Room {
         val pin = currentPin(room, g, unitId).let { if (it.cols == 1 && it.rows == 1) it else Pin.of(Pin.WHOLE, it.corners) }
@@ -881,7 +883,7 @@ object Advanced {
         val q = Pt(p.x.coerceIn(-0.5, 1.5), p.y.coerceIn(-0.5, 1.5))
         val r = tune(room, g, unitId, true, keystone)
         val c = r.mapping.calib(unitId)!!
-        return r.copy(mapping = r.mapping.with(c.withPin(pin.moved(index, q)).copy(ref = Mapping.ref(g, unitId), bumped = false)))
+        return r.copy(mapping = r.mapping.with(c.withPin(pin.moved(index, q)).copy(ref = Mapping.ref(g, unitId), keystone = keystone.ifEmpty { c.keystone }, bumped = false)))
     }
 
     /**
@@ -893,7 +895,7 @@ object Advanced {
         val r = tune(room, g, unitId, true, keystone)
         val c = r.mapping.calib(unitId)!!
         val pts = q.map { Pt(it.x.coerceIn(-0.5, 1.5), it.y.coerceIn(-0.5, 1.5)) }
-        return r.copy(mapping = r.mapping.with(c.withPin(Pin.of(Pin.WHOLE, pts)).copy(ref = Mapping.ref(g, unitId), bumped = false)))
+        return r.copy(mapping = r.mapping.with(c.withPin(Pin.of(Pin.WHOLE, pts)).copy(ref = Mapping.ref(g, unitId), keystone = keystone.ifEmpty { c.keystone }, bumped = false)))
     }
 
     /** The whole picture is square again. */

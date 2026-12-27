@@ -11,6 +11,10 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-27
+- en: Keystone by hand follows your finger again after keystone was switched off once, on the phone and on the web page
+  ro: Keystone de mână urmează din nou degetul după ce a fost oprit o dată, de pe telefon și din pagina web
+- en: Phone app: tap a projector while pairing and it shows its code by itself
+  ro: Aplicația de telefon: la asociere, atinge un proiector și codul apare singur pe perete
 - en: Sound through a USB sound card no longer crackles while a video plays, on a rooted projector
   ro: Sunetul printr-o placă de sunet USB nu mai pocnește în timpul unui video, pe un proiector cu root
 

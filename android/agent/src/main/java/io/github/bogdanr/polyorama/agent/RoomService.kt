@@ -508,8 +508,8 @@ class RoomService(private val svc: AgentService) {
         // The digest the fine-tuning was made on, before our corners change the OEM props.
         if (!ours) prefs.edit().putString(PREF_KS_BASE, keystone()).apply()
         prefs.edit().putString(PREF_KS_OURS, w).putString(PREF_KS_FROM, if (byHand) FROM_HAND else FROM_TILT).apply()
-        val why = ProjectorKeystone.write(svc, want)
-        ks = null
+        writing = true
+        val why = try { ProjectorKeystone.write(svc, want) } finally { ks = null; writing = false }
         if (why != null) {
             syncFailed = w to t
             AgentLog.add("keystone: sync failed: $why")
@@ -547,6 +547,8 @@ class RoomService(private val svc: AgentService) {
     // ---- OEM keystone (read only) --------------------------------------------------------------
 
     @Volatile private var ks: Pair<Long, String>? = null
+    /** [syncKeystone] is putting our corners on: until all are there, the props are neither ours nor anyone's. */
+    @Volatile private var writing = false
 
     /**
      * A short digest of the OEM keystone corners (`persist.sys.keystone.*`, getprop only). A
@@ -556,7 +558,7 @@ class RoomService(private val svc: AgentService) {
         val now = android.os.SystemClock.elapsedRealtime()
         ks?.let { (t, v) -> if (now - t < 3_000) return v }
         // Corners we put there ourselves (A1) are the fine-tuning, not someone's change in the OEM menu.
-        if (keystoneOurs()) prefs.getString(PREF_KS_BASE, null)?.let { ks = now to it; return it }
+        if (writing || keystoneOurs()) prefs.getString(PREF_KS_BASE, null)?.let { ks = now to it; return it }
         val v = try {
             val s = KEYSTONE_PROPS.joinToString(";") { Sys.getprop(it).orEmpty() }
             if (s.replace(";", "").isBlank()) "" else Integer.toHexString(s.hashCode())

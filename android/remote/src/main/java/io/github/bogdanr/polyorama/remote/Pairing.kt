@@ -21,8 +21,8 @@ import io.github.bogdanr.polyorama.remote.ui.K
 import io.github.bogdanr.polyorama.remote.ui.T
 
 /**
- * Three-tap onboarding (plan S3.3, look from phone UI plan v4): pick the wall the app found, type
- * the 6-digit code it shows, done. The code is what makes it safe: a wrong or foreign unit cannot
+ * Three-tap onboarding (plan S3.3, look from phone UI plan v4): pick the wall the app found, which makes
+ * that wall show a 6-digit code ([askCode]), type it, done. The code is what makes it safe: a wrong or foreign unit cannot
  * be driven by accident. Six digit boxes take typing or a paste, and pairing starts by itself on
  * the sixth digit.
  *
@@ -64,6 +64,8 @@ class Pairing(
     private val discovery = Discovery(ctx)
     private val seen = linkedSetOf<String>()
     private var busy = false
+    /** The wall being asked for a code right now, or empty. */
+    private var asking = ""
 
     init {
         val root = K.col(ctx).apply {
@@ -103,6 +105,8 @@ class Pairing(
 
         root.addView(step("2", "Type the code on the wall"))
         root.addView(codeBoxes())
+        root.addView(K.button(ctx, "Show a code on the wall", style = K.Style.TEXT, heightDp = 40f) { askCode() },
+            K.margins(K.wrap(), ctx, t = 4f))
         val access = K.listRow(ctx, "Let this phone change settings", "Otherwise it can only control the room.", Glyph.GEAR, accent = T.PRIMARY)
         val sw = K.switch(ctx, false) { manage = it }
         access.addView(sw)
@@ -130,7 +134,6 @@ class Pairing(
             val key = "${f.host}:${f.port}"
             if (seen.add(key)) {
                 found += f
-                if (picked == null) picked = f
                 renderFound()
             }
         }, onDone = {
@@ -163,7 +166,7 @@ class Pairing(
                 manual.setText("")
                 manualBox.visibility = View.GONE
                 renderFound()
-                focusCode()
+                askCode()
             }
             if (on) row.addView(K.icon(ctx, Glyph.CHECK, T.PRIMARY, 20f, 2.4f))
             list.addView(row)
@@ -230,15 +233,47 @@ class Pairing(
         }
     }
 
+    /** The chosen wall, `http://ip:port`: the typed address before the row that was tapped; empty = none yet. */
+    private fun target(): String {
+        val typed = manual.text.toString().trim().trimEnd('/')
+        val addr = typed.ifEmpty { picked?.let { "${it.host}:${it.port}" }.orEmpty() }
+        if (addr.isEmpty()) return ""
+        val bare = addr.removePrefix("http://")
+        return "http://" + if (bare.contains(":")) bare else "$bare:8400"
+    }
+
+    /** Has the chosen wall, and no other, show its code. Each request makes a new code, so one runs at a time. */
+    private fun askCode() {
+        if (busy) return
+        val at = target()
+        if (at.isEmpty()) { fail("Pick a projector or type its address first."); return }
+        if (asking == at) return
+        asking = at
+        code.setText("")
+        status.setTextColor(T.TEXT2)
+        status.text = "Asking the projector for a code…"
+        Net.postAt(at, "/api/pair/start?name=${java.net.URLEncoder.encode(android.os.Build.MODEL ?: "phone", "UTF-8")}") { http, r ->
+            if (asking != at) return@postAt // another wall was picked meanwhile
+            asking = ""
+            when {
+                http in 200..299 -> {
+                    status.text = "The code is on the wall for ${r?.optInt("ttl_s", 60) ?: 60} seconds. If the wall is dark, turn the projector on and ask again."
+                    focusCode()
+                }
+                http == 0 -> fail("Couldn't reach the projector.")
+                http == 409 -> fail("The projector can't show a code over another app. Open the Polyorama menu on it, then ask again.")
+                else -> fail(r?.optString("error", "").orEmpty().ifEmpty { "The projector didn't show a code." })
+            }
+        }
+    }
+
     private fun pair() {
         if (busy) return
-        val typed = manual.text.toString().trim()
-        val addr = if (typed.isNotEmpty()) typed else picked?.let { "${it.host}:${it.port}" }.orEmpty()
-        val hostPort = if (addr.contains(":")) addr else if (addr.isNotEmpty()) "$addr:8400" else ""
-        if (hostPort.isEmpty()) { fail("Pick a projector or type its address first."); return }
+        val at = target()
+        if (at.isEmpty()) { fail("Pick a projector or type its address first."); return }
         val c = code.text.toString().trim()
         if (c.length < 4) { fail("Type the 6-digit code shown on the projector."); focusCode(); return }
-        Net.base = if (hostPort.startsWith("http")) hostPort else "http://$hostPort"
+        Net.base = at
         Net.token = ""
         setBusy(true)
         val name = android.os.Build.MODEL ?: "phone"

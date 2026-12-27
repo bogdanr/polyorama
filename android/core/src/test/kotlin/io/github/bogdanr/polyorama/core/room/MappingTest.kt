@@ -216,6 +216,24 @@ class MappingTest {
         assertTrue(Advanced.resetCorners(r, u1).mapping.calib(u1)!!.pins.isEmpty())
     }
 
+    /** Aligned by hand, keystone off (the projector flat: another digest), by hand again: every drag was ignored. */
+    @Test
+    fun byHandAgainAfterTheKeystoneWentFlat() {
+        val r = advanced()
+        val g = geo(r)
+        // Still on, only its keystone changed: the next drag makes it this keystone's.
+        val dragged = Advanced.moveCorner(r, g, u1, 0, Pt(0.1, 0.1), "flat")
+        assertEquals(Alignment.FINE_TUNED, dragged.mapping.alignment(g, u1, "flat"))
+        val all = Advanced.setCorners(r, g, u1, listOf(Pt(0.1, 0.0), Pt(0.9, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0)), "flat")
+        assertTrue(all.mapping.inUse(g, u1, "flat"))
+        // Turned off, then on again.
+        val on = Advanced.tune(Advanced.tune(r, g, u1, false, "ks1"), g, u1, true, "flat")
+        assertTrue(on.mapping.inUse(g, u1, "flat"))
+        assertEquals(r.mapping.calib(u1)!!.pins, on.mapping.calib(u1)!!.pins)
+        // A keystone nobody could read keeps the one known.
+        assertEquals("ks1", Advanced.moveCorner(r, g, u1, 0, Pt(0.1, 0.1), "").mapping.calib(u1)!!.keystone)
+    }
+
     @Test
     fun startOverKeepsTheEasyLayout() {
         val r = advanced()
