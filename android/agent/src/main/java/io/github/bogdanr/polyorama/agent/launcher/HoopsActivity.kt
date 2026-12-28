@@ -38,8 +38,8 @@ class HoopsActivity : Activity() {
     val fpsLow get() = view.fpsLow
     val drawMs get() = view.drawMs
 
-    /** The coach has Învățăm's voice, which is Romanian: what he says is written in the same language. */
-    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.of(base, Lang.RO))
+    /** What the coach says is written in the language he says it in. */
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base, io.github.bogdanr.polyorama.agent.learn.LearnService.trainersLang(base)))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +54,7 @@ class HoopsActivity : Activity() {
         if (current !== this) return null
         game?.let { return it }
         val g = AgentService.instance?.hoops ?: return null
-        g.start(intent.getBooleanExtra(EXTRA_PREVIEW, false), resources.getStringArray(R.array.hoops_lines), resources.getStringArray(R.array.hoops_drills))
+        g.start(intent.getBooleanExtra(EXTRA_PREVIEW, false), resources.getStringArray(R.array.hoops_lines), resources.getStringArray(R.array.hoops_drills), L10n.locale(this).language)
         game = g
         return g
     }

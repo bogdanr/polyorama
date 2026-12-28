@@ -23,7 +23,7 @@ import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.launcher.L10n
-import io.github.bogdanr.polyorama.agent.launcher.Lang
+import io.github.bogdanr.polyorama.agent.learn.LearnService
 import io.github.bogdanr.polyorama.agent.learn.WallKit
 import io.github.bogdanr.polyorama.core.learn.Child
 import io.github.bogdanr.polyorama.core.learn.Pack
@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
 class SportActivity : Activity() {
     private lateinit var view: SportView
 
-    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base, Lang.RO))
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base, LearnService.trainersLang(base)))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,8 +118,6 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private val kit = WallKit()
     private val fig = CoachFigure()
     private val sfx = SportSfx()
-    /** The voice speaks Romanian (fono's `language: ro`), whatever the wall's texts are in. */
-    private val ro = L10n.wrap(ctx, Lang.RO)
     private val number = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL); color = Design.TEXT
     }
@@ -173,7 +171,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     fun pause() {
         active = false
         endSession(0)
-        svc?.learn?.voice?.stop()
+        svc?.learn?.trainer?.stop()
         body?.stop(); body = null
         sfx.stop()
         svc?.sport?.publish()
@@ -245,14 +243,14 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     private fun ahead() {
         if (!voiceOn) return
         val l = LinkedHashSet<String>()
-        l += roStr(R.string.sport_hop); l += roStr(R.string.sport_jumps_test)
+        l += str(R.string.sport_hop); l += str(R.string.sport_jumps_test)
         for (st in steps) if (st is Step.Work) {
-            l += roStr(nameOf(st.ex)) + "."; l += roStr(cueOf(st.ex)); l += roStr(R.string.sport_next_is, roStr(nameOf(st.ex)).lowercase())
-            if (st.max && st.side == 0) { l += roStr(if (st.ex.stopShort) R.string.sport_go_max_short else R.string.sport_go_max); if (st.goal > 0) l += roStr(R.string.sport_goal_is, st.goal) }
-            if (st.side == 1) l += roStr(R.string.sport_other_leg)
+            l += str(nameOf(st.ex)) + "."; l += str(cueOf(st.ex)); l += str(R.string.sport_next_is, str(nameOf(st.ex)).lowercase())
+            if (st.max && st.side == 0) { l += str(if (st.ex.stopShort) R.string.sport_go_max_short else R.string.sport_go_max); if (st.goal > 0) l += str(R.string.sport_goal_is, st.goal) }
+            if (st.side == 1) l += str(R.string.sport_other_leg)
         }
-        l += roStr(R.string.sport_three_more); l += roStr(R.string.sport_last_one); l += roStr(R.string.sport_lost)
-        svc?.learn?.voice?.prefetch(l)
+        l += str(R.string.sport_three_more); l += str(R.string.sport_last_one); l += str(R.string.sport_lost)
+        svc?.learn?.trainer?.prefetch(l)
     }
 
     /** Nothing is written before something was done, and nothing at all for a guest. */
@@ -311,11 +309,10 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
     // ---- voice ------------------------------------------------------------------------------------
 
-    private fun say(line: String) { if (voiceOn && line.isNotEmpty()) svc?.learn?.voice?.say(line) }
-    private fun then(line: String) { if (voiceOn && line.isNotEmpty()) svc?.learn?.voice?.then(line) }
-    private fun roStr(res: Int, vararg a: Any): String = ro.getString(res, *a)
+    private fun say(line: String) { if (voiceOn && line.isNotEmpty()) svc?.learn?.trainer?.say(line) }
+    private fun then(line: String) { if (voiceOn && line.isNotEmpty()) svc?.learn?.trainer?.then(line) }
     private fun str(res: Int, vararg a: Any): String = context.getString(res, *a)
-    private val saying get() = voiceOn && (svc?.learn?.voice?.busyUntil ?: 0L) > now()
+    private val saying get() = voiceOn && (svc?.learn?.trainer?.busyUntil ?: 0L) > now()
 
     // ---- frames -----------------------------------------------------------------------------------
 
@@ -514,6 +511,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     /** "zece kilograme" for the voice: 1 un kilogram, 19 kilograme, 20 de kilograme. */
     private fun kilos(v: Float): String {
         val n = v.toInt()
+        if (L10n.locale(context).language != "ro") return Gear.num(v) + if (v == 1f) " kilogram" else " kilograms"
         return when {
             v != n.toFloat() -> Gear.num(v).replace('.', ',') + " kilograme"
             n == 1 -> "un kilogram"
@@ -523,7 +521,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
     }
 
     /** What to pick up for [lv], said; "" = nothing. */
-    private fun fetch(lv: Level): String = if (lv.kg <= 0f) "" else roStr(when (lv.ex.load) {
+    private fun fetch(lv: Level): String = if (lv.kg <= 0f) "" else str(when (lv.ex.load) {
         Load.ONE -> if (gear.adjust) R.string.sport_set_one else R.string.sport_take_one
         Load.PAIR -> if (gear.adjust) R.string.sport_set_pair else R.string.sport_take_pair
         Load.BAR -> R.string.sport_take_bar
@@ -679,7 +677,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
 
         override fun enter() {
             body?.release()
-            say(roStr(if (reassign == null) R.string.sport_who else R.string.sport_who_really))
+            say(str(if (reassign == null) R.string.sport_who else R.string.sport_who_really))
         }
 
         override fun draw(c: Canvas, now: Long) {
@@ -695,7 +693,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             // Being recognised beats where they happen to stand; walking to a card beats that.
             if (hop.moved >= 0 && (ringFrom == 0L || hop.walked)) focusTo(from + hop.moved)
             val there = if (b != null) b.present(now) else pictured
-            if (there && !hinted && now - stageAt > 2500) { hinted = true; if (reassign == null) then(roStr(R.string.learn_who_hint_body)) }
+            if (there && !hinted && now - stageAt > 2500) { hinted = true; if (reassign == null) then(str(R.string.learn_who_hint_body)) }
             centred(c, str(if (reassign == null) R.string.sport_who else R.string.sport_who_really), 640f, 130f, Design.TITLE, max = 760f)
             for (i in 0 until shown) {
                 val w = all[first + i]
@@ -750,7 +748,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         /** The cards: a child's jumps are one of them, a grown-up's are only the warm-up. */
         private val cards get() = (if (who?.trains == true) emptyList() else listOf(Level(Exercise.JUMP))) + works.map { it.level }
 
-        override fun enter() { say(roStr(whyLine(plan?.why))); plan?.toMax?.let { then(roStr(R.string.sport_why_max, roStr(nameOf(it)).lowercase())) } }
+        override fun enter() { say(str(whyLine(plan?.why))); plan?.toMax?.let { then(str(R.string.sport_why_max, str(nameOf(it)).lowercase())) } }
 
         override fun draw(c: Canvas, now: Long) {
             val w = who ?: return
@@ -767,7 +765,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
                 if (k >= 0) { focus = k; sfx.ready(); begin(); return }
                 if (h.moved >= 0 && h.moved != focus) { focus = h.moved; chosenAt = now; sfx.focus() }
             }
-            if (there && !hinted && now - stageAt > 1500 && !saying) { hinted = true; if (!begun) then(roStr(R.string.sport_hop)) }
+            if (there && !hinted && now - stageAt > 1500 && !saying) { hinted = true; if (!begun) then(str(R.string.sport_hop)) }
             kit.small.textAlign = Paint.Align.LEFT; kit.small.color = Design.TEXT
             if (there && !begun && !other) kit.fitted(c, str(R.string.sport_hop), Design.SAFE, 186f, kit.small, Design.BODY, 900f)
             kit.small.textAlign = Paint.Align.CENTER
@@ -866,7 +864,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private var record = false
 
         override fun enter() {
-            say(roStr(if (st.test) R.string.sport_jumps_test else R.string.sport_jumps_play))
+            say(str(if (st.test) R.string.sport_jumps_test else R.string.sport_jumps_play))
             var last = 0L
             body?.let { b ->
                 b.raw = true
@@ -896,7 +894,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             if (!st.test) return
             val was = plan?.why
             replanAfter(got.average().roundToInt())
-            if (plan?.why == Plan.Why.TIRED && was != Plan.Why.TIRED) { say(roStr(R.string.sport_why_tired)); endAt = now + 5200 }
+            if (plan?.why == Plan.Why.TIRED && was != Plan.Why.TIRED) { say(str(R.string.sport_why_tired)); endAt = now + 5200 }
         }
 
         private fun replanAfter(mean: Int) {
@@ -995,13 +993,13 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private val toTheMax = st.max && st.side == 0
 
         override fun enter() {
-            if (firstTime) { say(roStr(nameOf(ex)) + "."); then(roStr(cueOf(ex))) }
-            if (st.index < 0) then(roStr(R.string.sport_warm_up_say))
+            if (firstTime) { say(str(nameOf(ex)) + "."); then(str(cueOf(ex))) }
+            if (st.index < 0) then(str(R.string.sport_warm_up_say))
             if (toTheMax) {
-                then(roStr(if (ex.stopShort) R.string.sport_go_max_short else R.string.sport_go_max))
-                if (st.goal > 0) then(roStr(R.string.sport_goal_is, st.goal))
+                then(str(if (ex.stopShort) R.string.sport_go_max_short else R.string.sport_go_max))
+                if (st.goal > 0) then(str(R.string.sport_goal_is, st.goal))
             }
-            if (st.side == 1) say(roStr(R.string.sport_other_leg))
+            if (st.side == 1) say(str(R.string.sport_other_leg))
             var last = 0L
             body?.let { b ->
                 // Bent over a row nobody is as tall as he is: he is found by his place.
@@ -1052,17 +1050,17 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             if (goal > 0 && n >= goal && !toTheMax || n >= Programme.STOP_AT) { end(now); return }
             if (told == 0 && ex.stopShort && st.side == 0 && (toTheMax || hope != null) && before.speed.nearEnd(ex, speeds, n, hope?.first, hope?.second ?: 0f)) {
                 told = n
-                say(roStr(if (ex.load == Load.BAR) R.string.sport_enough_bar else R.string.sport_enough)); sfx.done()
+                say(str(if (ex.load == Load.BAR) R.string.sport_enough_bar else R.string.sport_enough)); sfx.done()
                 return
             }
             if (told > 0) return
             // Short words come out wrong from the voice, so it says whole sentences: every fifth, and the last ones.
             val left = goal - n
             when {
-                left == 3 -> say(roStr(R.string.sport_three_more))
-                left == 1 -> say(roStr(R.string.sport_last_one))
-                toTheMax && goal > 0 && n == goal -> say(roStr(if (ex.stopShort) R.string.sport_reached else R.string.sport_beaten))
-                n % 5 == 0 && (ex.low || goal == 0 || n > goal) -> say(roStr(R.string.sport_so_far, n))
+                left == 3 -> say(str(R.string.sport_three_more))
+                left == 1 -> say(str(R.string.sport_last_one))
+                toTheMax && goal > 0 && n == goal -> say(str(if (ex.stopShort) R.string.sport_reached else R.string.sport_beaten))
+                n % 5 == 0 && (ex.low || goal == 0 || n > goal) -> say(str(R.string.sport_so_far, n))
             }
         }
 
@@ -1144,7 +1142,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
             }
             if (over > 0) { if (now >= over) close() ; return }
             if (!going) return
-            if (!here && b != null && !lostSaid && now - goAt > 4000 && b.lostMs(now) > 3000) { lostSaid = true; say(roStr(R.string.sport_lost)) }
+            if (!here && b != null && !lostSaid && now - goAt > 4000 && b.lostMs(now) > 3000) { lostSaid = true; say(str(R.string.sport_lost)) }
             // Finished: nothing moves for a while after the last repetition, or he left.
             if (count > 0 && now - maxOf(repAt, movedAt) > (if (told > 0) TOLD_MS else END_MS)) end(now)
             else if (count > 0 && !ex.low && b != null && b.lostMs(now) > 5000) end(now)
@@ -1224,10 +1222,10 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         }
 
         override fun enter() {
-            changed?.let { say(roStr(if (it.kg > was.kg) R.string.sport_too_light else R.string.sport_too_heavy)) }
-            if (off) then(roStr(R.string.sport_vest_off))
+            changed?.let { say(str(if (it.kg > was.kg) R.string.sport_too_light else R.string.sport_too_heavy)) }
+            if (off) then(str(R.string.sport_vest_off))
             // A new exercise is announced now, so there is time to fetch the chair or the weights.
-            if (fresh && nextWork != null) then(roStr(R.string.sport_next_is, roStr(nameOf(nextWork.ex)).lowercase()))
+            if (fresh && nextWork != null) then(str(R.string.sport_next_is, str(nameOf(nextWork.ex)).lowercase()))
             if (other && nextWork != null) then(fetch(nextWork.level))
         }
 
@@ -1288,7 +1286,7 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         private var keyed = false
         override val eye get() = false
 
-        override fun enter() { flush(); say(roStr(R.string.sport_effort)) }
+        override fun enter() { flush(); say(str(R.string.sport_effort)) }
 
         override fun draw(c: Canvas, now: Long) {
             if (!keyed) {
@@ -1353,9 +1351,9 @@ class SportView(ctx: Context, private var asked: String?, private val exit: () -
         override fun draw(c: Canvas, now: Long) {
             if (!said && now - stageAt > 500) {
                 said = true
-                if (sum.any(::better) || jumped) { sfx.record(); say(roStr(R.string.sport_end_record)) } else { sfx.done(); say(roStr(R.string.sport_end_fine)) }
-                if (w?.trains == true) then(roStr(R.string.sport_next_day, day(L10n.locale(ro))))
-                if (more) then(roStr(R.string.sport_vest_more))
+                if (sum.any(::better) || jumped) { sfx.record(); say(str(R.string.sport_end_record)) } else { sfx.done(); say(str(R.string.sport_end_fine)) }
+                if (w?.trains == true) then(str(R.string.sport_next_day, day(L10n.locale(context))))
+                if (more) then(str(R.string.sport_vest_more))
             }
             kit.titleLeft.color = col
             c.drawText(w?.name ?: "", Design.SAFE, 92f, kit.titleLeft)

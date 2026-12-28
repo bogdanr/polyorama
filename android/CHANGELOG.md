@@ -13,6 +13,8 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-28
 - en: Pairing: the projector shows only the code, big and in its colour, and it has 4 digits instead of 6. After five wrong codes pairing waits a minute
   ro: Asociere: proiectorul arată doar codul, mare și în culoarea lui, cu 4 cifre în loc de 6. După cinci coduri greșite, asocierea așteaptă un minut
+- en: Sport and the basketball coach have their own voices, in the language of the home, also without fono
+  ro: Sportul și antrenorul de baschet au vocile lor, în limba casei, și fără fono
 - en: Phone app: every phone you pair can also change settings, there is no switch for it any more. A phone paired before without settings pairs once more, and the projector now shows its code
   ro: Aplicația de telefon: orice telefon asociat poate schimba și setările, nu mai există comutator. Un telefon asociat înainte fără setări se asociază încă o dată, iar proiectorul îi arată acum codul
 - en: The alignment grid no longer stays on a projector that starts without Wi-Fi, and Back closes it

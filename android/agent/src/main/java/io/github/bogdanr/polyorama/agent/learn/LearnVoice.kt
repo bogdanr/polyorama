@@ -6,7 +6,9 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
+import io.github.bogdanr.polyorama.agent.audio.FixedVoice
 import io.github.bogdanr.polyorama.agent.audio.VoiceFile
+import io.github.bogdanr.polyorama.agent.entity.Fono
 import io.github.bogdanr.polyorama.core.learn.Speech
 import java.io.File
 import java.security.MessageDigest
@@ -28,10 +30,12 @@ import kotlin.math.abs
  * - A line not ready within its wait is skipped, never played late over the next thing.
  * - [busyUntil]: when what is playing (or about to) ends, so a screen can wait for its sentence.
  * - Without fono the wall is simply silent; the text is on the wall anyway.
+ * - [cast]: a voice of its own for an activity (owner 2026-12-28: the coach, sport), its lines recorded once for every
+ *   home under `speech/<cast>/<language>/` ([FixedVoice]), in the wall's language; fono says only what is not there.
  *
  * What it reads goes through [Speech.ro]. Never a child's name: the voice is a cloud service.
  */
-class LearnVoice(private val svc: AgentService) {
+class LearnVoice(private val svc: AgentService, private val cast: String? = null, private val lang: () -> String = { "ro" }) {
     private class Clip(val pcm: ShortArray, val rate: Int) {
         val ms: Long get() = pcm.size * 1000L / rate
     }
@@ -75,7 +79,7 @@ class LearnVoice(private val svc: AgentService) {
      * writing): fono is asked only now, and the recording is played once and never kept, on disk or in memory.
      */
     fun say(shown: String, waitMs: Long = WAIT_MS, keep: Boolean = true) {
-        val text = Speech.ro(shown)
+        val text = spoken(shown)
         if (text.isEmpty()) return
         val my = ticket.incrementAndGet()
         synchronized(queue) { queue.clear(); queue.addLast(Line(text, waitMs, keep)) }
@@ -87,7 +91,7 @@ class LearnVoice(private val svc: AgentService) {
 
     /** [shown] read after what is playing or queued (or now, if nothing is). */
     fun then(shown: String, waitMs: Long = WAIT_MS) {
-        val text = Speech.ro(shown)
+        val text = spoken(shown)
         if (text.isEmpty()) return
         val idle = synchronized(queue) { val was = queue.isEmpty() && track == null; queue.addLast(Line(text, waitMs)); was }
         fetch(text, now = true)
@@ -105,7 +109,7 @@ class LearnVoice(private val svc: AgentService) {
 
     /** Has these lines recorded ahead (a round's lines while it starts), so they are ready when asked. */
     fun prefetch(lines: Collection<String>) {
-        for (l in lines) Speech.ro(l).takeIf { it.isNotEmpty() }?.let(::fetch)
+        for (l in lines) spoken(l).takeIf { it.isNotEmpty() }?.let(::fetch)
     }
 
     /** For `GET /api/learn`: what the voice has done and kept. */
@@ -200,10 +204,11 @@ class LearnVoice(private val svc: AgentService) {
 
     // ---- recordings -------------------------------------------------------------------------------
 
-    private fun file(text: String): File {
-        val h = MessageDigest.getInstance("SHA-256").digest("ro|$text".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
-        return File(dir, h)
-    }
+    private fun spoken(shown: String) = if (lang() == "ro") Speech.ro(shown) else Speech.en(shown)
+
+    private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+
+    private fun file(text: String) = File(dir, hash((if (cast == null) "" else "$cast|") + "${lang()}|$text"))
 
     private fun cached(text: String): Clip? {
         synchronized(mem) { mem[text] }?.let { return it }
@@ -240,10 +245,13 @@ class LearnVoice(private val svc: AgentService) {
     }
 
     private fun record(text: String, keep: Boolean = true): Clip? {
-        val link = svc.entity.link() ?: run { lastError = "no fono found"; failed[text] = System.currentTimeMillis(); return null }
+        val t0 = System.nanoTime()
+        val said = lang()
+        // A person's own words are never asked for there.
+        val fixed = if (keep && cast != null) FixedVoice.fetch("speech/$cast/$said/${hash("$said|$text")}", svc.cacheDir) else null
+        val link = if (fixed != null) null else svc.entity.link() ?: run { lastError = "no fono found"; failed[text] = System.currentTimeMillis(); return null }
         return try {
-            val t0 = System.nanoTime()
-            val r = link.speak(text, "ro")
+            val r = fixed?.let { Fono.Pcm(it.first, it.second) } ?: link!!.speak(text, said)
             val pcm = trim(r.samples)
             if (pcm.isEmpty() || r.rate <= 0) throw IllegalStateException("no audio")
             // A person's own words: played once, never written (and never in the log line below).
@@ -254,7 +262,7 @@ class LearnVoice(private val svc: AgentService) {
             failed.remove(text)
             // kept after it is handed over: compressing takes a moment and somebody may be waiting for the line
             keeper.execute { try { VoiceFile.write(file(text), pcm, r.rate); trimDir() } catch (e: Exception) { AgentLog.add("learn voice: a line was not kept: ${e.message}") } }
-            AgentLog.add("learn voice: recorded \"${text.take(28)}…\" in ${(System.nanoTime() - t0) / 1_000_000} ms (${pcm.size * 10L / r.rate / 10.0} s, ${link.where})")
+            AgentLog.add("learn voice: recorded \"${text.take(28)}…\" in ${(System.nanoTime() - t0) / 1_000_000} ms (${pcm.size * 10L / r.rate / 10.0} s, ${link?.where ?: "the bucket"})")
             Clip(pcm, r.rate).also { synchronized(mem) { mem[text] = it } }
         } catch (e: Exception) {
             if (keep) failed[text] = System.currentTimeMillis()

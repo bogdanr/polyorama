@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.agent.learn
 
+import io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs
+import io.github.bogdanr.polyorama.agent.launcher.Lang
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Events
@@ -51,6 +53,8 @@ class LearnService(private val svc: AgentService) {
     /** The table's speeds follow each child's age (grade): [io.github.bogdanr.polyorama.core.learn.TablePace]. */
     val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) { id -> child(id)?.grade ?: 3 } }
     val voice: LearnVoice by lazy { LearnVoice(svc) }
+    /** Sport's own trainer, in the language of [trainersLang]. */
+    val trainer: LearnVoice by lazy { LearnVoice(svc, "sport1") { trainersLang(svc).tag ?: "en" } }
     private val sync = LearnSync(svc, "learn", "/api/learn/log", { log }, ::changed)
 
     /** What is released to the children (plan v1 §1.5): the cluster key, every wall alike. */
@@ -380,6 +384,9 @@ class LearnService(private val svc: AgentService) {
     }
 
     companion object {
+        /** The language Sport and the coach speak and write: the home's (setting `lang`). */
+        fun trainersLang(ctx: android.content.Context): Lang = LauncherPrefs(ctx).lang.resolved()
+
         /** A mastered skill not practised for this long dims in the sky: its review is due. */
         const val DUE_MS = 10 * 86_400_000L
     }

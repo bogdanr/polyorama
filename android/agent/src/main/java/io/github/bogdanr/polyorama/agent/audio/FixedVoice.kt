@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.agent.audio
 
+import android.os.SystemClock
 import io.github.bogdanr.polyorama.agent.scene.TimeMachineVoice
 import io.github.bogdanr.polyorama.agent.update.Updater
 import java.io.File
@@ -16,16 +17,19 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object FixedVoice {
     private const val BASE = "https://polyorama.vpn.cafe/"
+    private const val AWAY_MS = 60_000L
     /** Not in the bucket: not asked for again until the agent restarts. */
     private val missing = ConcurrentHashMap.newKeySet<String>()
+    /** No internet a moment ago: a line about to be said does not wait for it again before this. */
+    @Volatile private var backAt = 0L
 
     /** Recording [name] (`sound/voice/kore1/ro/FL`): its samples and their rate; null when it is not there or did not come. Blocking. */
     fun fetch(name: String, tmpDir: File): Pair<ShortArray, Int>? {
-        if (name in missing) return null
+        if (name in missing || SystemClock.elapsedRealtime() < backAt) return null
         val tmp = File(tmpDir, "fixed-${name.hashCode()}-${Thread.currentThread().id}.ogg")
         return try {
             val c = URL("$BASE$name.ogg").openConnection() as HttpURLConnection
-            c.connectTimeout = 5000; c.readTimeout = 10_000; c.setRequestProperty("User-Agent", "Polyorama")
+            c.connectTimeout = 3000; c.readTimeout = 10_000; c.setRequestProperty("User-Agent", "Polyorama")
             try {
                 if (c.responseCode == 404) { missing += name; return null }
                 if (c.responseCode != 200) return null
@@ -35,7 +39,8 @@ object FixedVoice {
             } finally { c.disconnect() }
             TimeMachineVoice.decode(tmp).takeIf { it.first.isNotEmpty() }
         } catch (e: IOException) {
-            null // no internet: fono, if there is one, else at the next asking
+            backAt = SystemClock.elapsedRealtime() + AWAY_MS
+            null // no internet: fono, if there is one, else at a later asking
         } finally { tmp.delete() }
     }
 }

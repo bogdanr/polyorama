@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
  * The basketball coach (plan 2026-12-24-polyorama-ball-games-v1). Runs on the wall with the Kinect while its screen
  * ([HoopsActivity]) is in front. The Kinect process finds what has a basketball's size (kball.c), [HoopsSense] says what the
  * ball and the player do, [HoopsWorld] is the training, [HoopsDiary] keeps what each player can do on this wall
- * (`files/hoops_diary.txt`, known by height, never by name). He speaks with Învățăm's Romanian voice ([LearnVoice]).
+ * (`files/hoops_diary.txt`, known by height, never by name). He speaks with a voice of his own ([LearnVoice]).
  *
  * What the Kinect saw in the last two trainings is kept too (`files/hoops_seen.txt`, numbers only), so that the reading can be
  * made better without asking children to stand still for a test.
@@ -39,8 +39,10 @@ class HoopsGame(private val svc: AgentService) {
     private var sense: HoopsSense? = null
     private var bot: HoopsBot? = null
     private val sfx = HoopsSfx()
-    private val voice by lazy { LearnVoice(svc) }
-    /** The lines, in Romanian, by [HoopsWorld.Line]: the screen brings them. */
+    /** The language of [lines], and so the coach's: "ro" or "en". */
+    @Volatile private var lang = "ro"
+    private val voice by lazy { LearnVoice(svc, "coach1") { lang } }
+    /** The lines, in the wall's language, by [HoopsWorld.Line]: the screen brings them. */
     @Volatile private var lines: List<List<String>> = emptyList()
     private var drills: Array<String> = emptyArray()
     private val listener = BodyHub.Listener { f, e -> onFrame(f, e) }
@@ -68,8 +70,9 @@ class HoopsGame(private val svc: AgentService) {
         catch (e: Exception) { AgentLog.add("hoops: diary not read (${e.message})"); HoopsDiary() }).also { diary = it }
 
     @Synchronized
-    fun start(preview: Boolean, lines: Array<String>, drills: Array<String>) {
+    fun start(preview: Boolean, lines: Array<String>, drills: Array<String>, lang: String) {
         if (open) return
+        this.lang = if (lang == "ro") "ro" else "en"
         this.preview = preview; this.drills = drills; val said = lines.map { HoopsWords.ways(it) }; this.lines = said
         synchronized(lock) {
             // a look at the wall trains somebody made up: their numbers are nobody's
@@ -84,7 +87,7 @@ class HoopsGame(private val svc: AgentService) {
         sfx.start()
         voice.prefetch(said.flatten().filter { '{' !in it })
         // the jumps: said right after the landing, so they are recorded ahead (once, then kept)
-        said.getOrNull(HoopsWorld.Line.JUMPED.ordinal)?.first()?.let { l -> voice.prefetch((10..50).map { l.replace("{cm} cm", HoopsWords.centimetres(it)) }) }
+        said.getOrNull(HoopsWorld.Line.JUMPED.ordinal)?.first()?.let { l -> voice.prefetch((10..50).map { l.replace("{cm} cm", HoopsWords.centimetres(it, this.lang)) }) }
         svc.kinect.link.wantBalls = BALL_MM
         svc.kinect.body.listen(listener)
         svc.kinect.touch()
@@ -198,7 +201,7 @@ class HoopsGame(private val svc: AgentService) {
             if (!preview) {
                 sfx.beat(w, w.line != null)
                 for (s in said) sfx.play(s, w)
-                spoken.lastOrNull()?.let { l -> lines.getOrNull(l.ordinal)?.let { it[w.way(l) % it.size] }?.let { voice.say(HoopsWords.text(it, w, drills, aloud = true), if (w.phase == HoopsWorld.Phase.SHOW || w.phase == HoopsWorld.Phase.CARD) 3000 else if ('{' in it) 1500 else 500) } }
+                spoken.lastOrNull()?.let { l -> lines.getOrNull(l.ordinal)?.let { it[w.way(l) % it.size] }?.let { voice.say(HoopsWords.text(it, w, drills, aloud = true, lang = lang), if (w.phase == HoopsWorld.Phase.SHOW || w.phase == HoopsWorld.Phase.CARD) 3000 else if ('{' in it) 1500 else 500) } }
                 w.left()?.let { keep(w, it, half = true) }
                 if (w.trainings != kept) { kept = w.trainings; keep(w, half = false) }
             }
