@@ -62,7 +62,7 @@ class RoomSwitchTest {
                         c.use {
                             val r = it.getInputStream().bufferedReader()
                             val (method, target) = (r.readLine() ?: return@use).split(' ')
-                            while (!r.readLine().isNullOrEmpty()) { /* headers */ }
+                            while (true) { val h = r.readLine(); if (h.isNullOrEmpty()) break; if (h.startsWith("Authorization")) w.asked += "token $target" }
                             val b = answer(w, method, target.substringBefore('?')).toString().toByteArray()
                             it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray() + b)
                         }
@@ -163,6 +163,17 @@ class RoomSwitchTest {
         wall(3).room = "main"
         ui { RoomModel.refreshRooms() }
         until("the living room, with it") { Net.room == "main" && units() == listOf("u1", "u2", "u3") && RoomModel.roomName == "Living room" }
+    }
+
+    @Test fun aPairedPhoneAsksForACodeWithoutItsToken() {
+        Net.token = "pol_old"
+        val done = java.util.concurrent.CountDownLatch(2)
+        Net.postAt(wall(1).base, "/api/pair/start", asPhone = false) { _, _ -> done.countDown() }
+        Net.postAt(wall(1).base, "/api/identify") { _, _ -> done.countDown() }
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        Net.token = ""
+        assertTrue("POST /api/pair/start" in wall(1).asked && "token /api/pair/start" !in wall(1).asked)
+        assertTrue("token /api/identify" in wall(1).asked, "everything else is still sent as this phone")
     }
 
     private companion object { const val PORT = 18437 }

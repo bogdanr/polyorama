@@ -170,9 +170,8 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
     /** 403 is not a network failure: offer the one action that fixes it (re-pair with settings). */
     private fun renderDenied() {
         body.addView(K.emptyState(act, Glyph.LOCK, "This phone can control the room",
-            "…but not change its settings. Pair again with \"Let this phone change settings\" on. " +
-                "It still can't change the cluster, tokens or uninstall anything.",
-            "Pair again with settings") { act.showPairing() })
+            "…but not change its settings yet. Pair it once more with the code on a wall.",
+            "Pair again") { act.showPairing() })
         renderPhone()
     }
 
@@ -218,7 +217,6 @@ class SettingsTab(private val act: MainActivity, private val store: Store) : Tab
         val rows = ArrayList<View>()
         rows += K.listRow(act, "Paired with", listOf(RoomModel.roomName.ifEmpty { store.roomName }, host).filter { it.isNotEmpty() }.joinToString(" · "),
             Glyph.PHONE, accent = T.PRIMARY)
-        rows += K.listRow(act, "Access", if (denied) "Control only" else "Control and settings", Glyph.LOCK, accent = T.PRIMARY)
         // The 18+ lock (adult lock plan v3): any paired phone may unlock with the PIN, or lock.
         if (AdultLock.known) rows += K.listRow(act, if (AdultLock.unlocked) "18+ content shown" else "18+ content hidden",
             if (AdultLock.unlocked) "Until a projector restarts · tap to hide it now" else "Tap and type the PIN to show it",

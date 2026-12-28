@@ -201,10 +201,10 @@ object Net {
     }
 
     /** A POST to the wall at [at] alone (`http://ip:port`), no failover; the callback gets the status (0 = no answer). */
-    fun postAt(at: String, path: String, cb: (Int, JSONObject?) -> Unit) {
+    fun postAt(at: String, path: String, asPhone: Boolean = true, cb: (Int, JSONObject?) -> Unit) {
         io.execute {
             // A short connect: a wall the phone can't reach falls back to the relay without a long stall.
-            val (code, out) = try { execAt(at, "POST", path, connectMs = 800, keep = true) } catch (e: Exception) { 0 to null }
+            val (code, out) = try { execAt(at, "POST", path, connectMs = 800, keep = true, asPhone = asPhone) } catch (e: Exception) { 0 to null }
             main.post { cb(code, out) }
         }
     }
@@ -265,8 +265,8 @@ object Net {
     }
 
     /** One blocking call to the wall at [at] (one of [bases]) and no other; that wall does not become the paired one. */
-    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000, keep: Boolean = false): Pair<Int, JSONObject?> {
-        val c = open(at, method, path, connectMs, readMs) ?: return 0 to null
+    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000, keep: Boolean = false, asPhone: Boolean = true): Pair<Int, JSONObject?> {
+        val c = open(at, method, path, connectMs, readMs, asPhone) ?: return 0 to null
         return try {
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
@@ -299,14 +299,14 @@ object Net {
         onPromote?.invoke(at)
     }
 
-    private fun open(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000): HttpURLConnection? {
+    private fun open(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000, asPhone: Boolean = true): HttpURLConnection? {
         if (at.isEmpty()) return null
         return try {
             val c = URL(at + path).openConnection() as HttpURLConnection
             c.requestMethod = method
             c.connectTimeout = connectMs
             c.readTimeout = readMs
-            if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
+            if (asPhone && token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
             if (method == "POST") {
                 c.doOutput = true
                 c.setFixedLengthStreamingMode(0)

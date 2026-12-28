@@ -26,9 +26,9 @@ import io.github.bogdanr.polyorama.remote.ui.T
  * be driven by accident. Six digit boxes take typing or a paste, and pairing starts by itself on
  * the sixth digit.
  *
- * The token issued here has `scope=remote` (S1.6), so the phone can control but never change the
- * cluster, settings or admin surface. Turning on "Let this phone change settings" issues
- * `scope=manage` instead: remote + settings, still no cluster, tokens or admin.
+ * There is one kind of phone (owner 2026-12-28): the token has `scope=manage`, so it controls the room and
+ * changes its settings, but never the cluster, tokens or the admin surface. Phones paired before with
+ * `scope=remote` (control only) keep that until they pair again.
  */
 class Pairing(
     private val ctx: Context,
@@ -40,7 +40,6 @@ class Pairing(
     private val searching = K.row(ctx)
     private val manual = K.field(ctx, "192.168.1.50:8400")
     private val manualBox = K.col(ctx)
-    private var manage = false
     private val code = EditText(ctx).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         filters = arrayOf(InputFilter.LengthFilter(6))
@@ -107,11 +106,6 @@ class Pairing(
         root.addView(codeBoxes())
         root.addView(K.button(ctx, "Show a code on the wall", style = K.Style.TEXT, heightDp = 40f) { askCode() },
             K.margins(K.wrap(), ctx, t = 4f))
-        val access = K.listRow(ctx, "Let this phone change settings", "Otherwise it can only control the room.", Glyph.GEAR, accent = T.PRIMARY)
-        val sw = K.switch(ctx, false) { manage = it }
-        access.addView(sw)
-        access.setOnClickListener { sw.isChecked = !sw.isChecked }
-        root.addView(K.group(ctx, listOf(access)), K.margins(K.lp(), ctx, t = 18f))
 
         pairButton = K.row(ctx).apply {
             gravity = Gravity.CENTER
@@ -252,7 +246,8 @@ class Pairing(
         code.setText("")
         status.setTextColor(T.TEXT2)
         status.text = "Asking the projector for a code…"
-        Net.postAt(at, "/api/pair/start?name=${java.net.URLEncoder.encode(android.os.Build.MODEL ?: "phone", "UTF-8")}") { http, r ->
+        // As a stranger: a wall refuses pairing to a phone it already knows (its token may only control).
+        Net.postAt(at, "/api/pair/start?name=${java.net.URLEncoder.encode(android.os.Build.MODEL ?: "phone", "UTF-8")}", asPhone = false) { http, r ->
             if (asking != at) return@postAt // another wall was picked meanwhile
             asking = ""
             when {
@@ -276,8 +271,7 @@ class Pairing(
         Net.startOver(at)
         setBusy(true)
         val name = android.os.Build.MODEL ?: "phone"
-        val scope = if (manage) "manage" else "remote"
-        Net.post("/api/pair/finish?code=$c&name=${java.net.URLEncoder.encode(name, "UTF-8")}&scope=$scope") { r ->
+        Net.post("/api/pair/finish?code=$c&name=${java.net.URLEncoder.encode(name, "UTF-8")}&scope=manage") { r ->
             val tok = r?.optString("token", "") ?: ""
             if (tok.isEmpty()) {
                 code.setText("")
