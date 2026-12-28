@@ -14,8 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * The speakers' spoken names ("Front left" from the front-left speaker, as a receiver does): fono
- * says each once in the wall's language ([io.github.bogdanr.polyorama.agent.learn.LearnVoice]'s way),
+ * The speakers' spoken names ("Front left" from the front-left speaker, as a receiver does): they come recorded from
+ * the bucket ([FixedVoice]), else fono says each once in the wall's language ([io.github.bogdanr.polyorama.agent.learn.LearnVoice]'s way),
  * and the wall keeps it under `files/sound/voice/` at the room output's rate. A name not recorded
  * yet is simply not there: the test plays its noise alone and the name is asked for in the background.
  */
@@ -67,10 +67,11 @@ class RoomVoice(private val svc: AgentService, private val rate: Int) {
         asked[key] = now
         pool.execute {
             try {
+                val fixed = FixedVoice.fetch("$FIXED/$lang/${ch.id}", svc.cacheDir)
                 // fono not found yet (the agent has just started): ask again at the next call, not in a minute.
-                val link = svc.entity.link() ?: run { asked.remove(key); return@execute }
-                val r = link.speak(text(ch, lang), lang)
-                val pcm = ClipPlayer.prepare(r.samples, r.rate, rate)
+                val link = if (fixed != null) null else svc.entity.link() ?: run { asked.remove(key); return@execute }
+                val (samples, srcRate) = fixed ?: link!!.speak(text(ch, lang), lang).let { it.samples to it.rate }
+                val pcm = ClipPlayer.prepare(samples, srcRate, rate)
                 if (pcm.isEmpty()) throw IllegalStateException("no audio")
                 dir.mkdirs()
                 val out = ByteBuffer.allocate(pcm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -79,7 +80,7 @@ class RoomVoice(private val svc: AgentService, private val rate: Int) {
                 tmp.writeBytes(out.array())
                 tmp.renameTo(file(key))
                 mem[key] = pcm
-                AgentLog.add("sound: the name of ${ch.id} recorded ($lang, ${pcm.size * 10L / rate / 10.0} s, ${link.where})")
+                AgentLog.add("sound: the name of ${ch.id} recorded ($lang, ${pcm.size * 10L / rate / 10.0} s, ${link?.where ?: "the bucket"})")
             } catch (e: Exception) {
                 AgentLog.add("sound: the name of ${ch.id} not recorded: ${e.javaClass.simpleName}: ${e.message}")
             }
@@ -88,5 +89,6 @@ class RoomVoice(private val svc: AgentService, private val rate: Int) {
 
     companion object {
         private const val RETRY_MS = 60_000L
+        private const val FIXED = "sound/voice/kore1"
     }
 }

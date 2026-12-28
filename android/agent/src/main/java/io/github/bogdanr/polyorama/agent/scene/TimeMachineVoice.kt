@@ -136,7 +136,7 @@ object TimeMachineVoice {
     }
 
     /** A small sound file as mono samples and their rate. */
-    private fun decode(f: File): Pair<ShortArray, Int> {
+    internal fun decode(f: File): Pair<ShortArray, Int> {
         val ex = android.media.MediaExtractor()
         var codec: android.media.MediaCodec? = null
         try {

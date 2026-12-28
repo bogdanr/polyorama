@@ -6,6 +6,11 @@
 DIR = the WAVs voice.py made. Each line: no breath thumps under 90 Hz (they would shake the subwoofer), the same loudness
 (whispered warnings a little softer), Ogg Opus -> timemachine/voice/NAME/<lang>/<id>.ogg. A folder is never overwritten:
 the walls keep what they fetched, so a new recording is a new NAME (TimeMachineVoice.VOICE).
+
+    python3 -I publish_voice.py --fixed PREFIX DIR [--dry-run]
+
+DIR = {ro,en}/<name>.ogg, ready as they are (the app sets their level): the lines of agent FixedVoice, for example
+PREFIX = sound/voice/kore1 (the speakers' names). The two languages must hold the same number of lines.
 """
 import os
 import re
@@ -24,7 +29,24 @@ def loudness(f):
     return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", e)[-1])
 
 
+def fixed(prefix, d, dry):
+    names = {l: sorted(n for n in os.listdir(os.path.join(d, l)) if re.fullmatch(r"[A-Za-z0-9]+\.ogg", n)) for l in ("ro", "en")}
+    if len(names["ro"]) != len(names["en"]):
+        raise SystemExit(f"{len(names['ro'])} Romanian lines, {len(names['en'])} English: every line needs both")
+    put = 0
+    for lang, ns in names.items():
+        for n in ns:
+            data, key = open(os.path.join(d, lang, n), "rb").read(), f"{prefix}/{lang}/{n}"
+            if not r2.public_exists(key, len(data)):
+                put += 1
+                if not dry:
+                    r2.put(key, data, "audio/ogg")
+    print(f"{prefix}: {len(names['ro'])} lines in two languages, {put} files {'to put' if dry else 'put'}")
+
+
 def main():
+    if sys.argv[1] == "--fixed":
+        return fixed(sys.argv[2].strip("/"), sys.argv[3], "--dry-run" in sys.argv)
     name, dirs, dry = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:] if "=" in a], "--dry-run" in sys.argv
     total = 0
     with tempfile.TemporaryDirectory() as tmp:

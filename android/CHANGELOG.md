@@ -10,6 +10,10 @@ and in Romanian:
 the update (the wall shows them when it asks, the web UI under System); the GitHub release uses
 the same text. Fixes nobody would notice don't need a line.
 
+## 2026-12-28
+- en: Speaker test: each speaker says its name in every home, in English or Romanian, without fono
+  ro: Testul boxelor: fiecare boxă își spune numele în orice casă, în română sau engleză, fără fono
+
 ## 2026-12-27
 - en: Phone app: in a home with several rooms, tap the room's name on Home to change the room. It no longer drifts to another room or home when a projector stops answering
   ro: Aplicația de telefon: într-o casă cu mai multe camere, atinge numele camerei din Acasă ca să schimbi camera. Nu mai trece singură în altă cameră sau altă casă când un proiector nu răspunde
