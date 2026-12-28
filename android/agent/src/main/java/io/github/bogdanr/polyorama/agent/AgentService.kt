@@ -599,6 +599,7 @@ class AgentService : Service() {
         Hardening.start(this) // silent root, the family's debloat profile, factory backdoors off (every start, root only)
         FocusGuard.start(this) // HY450: the projector's own autofocus off, and a lens move nobody asked for logged (focus-v2 FX7)
         Port80.start() // http://<projector>/ with no port: the kernel hands port 80 to the API port (every start, root only)
+        SetupHotspot.clean() // a crash with the Wi-Fi screen open
         WifiJoin.start(this) // a network saved as WPA3 only also reaches WPA2-only access points (Android 11, root only)
         WifiWatchdog.start(this) // offline with a saved network in range: Wi-Fi restarted, as a power-cycle would (root only)
         bootMark("audio.LowLatencyAudio.start(this)")

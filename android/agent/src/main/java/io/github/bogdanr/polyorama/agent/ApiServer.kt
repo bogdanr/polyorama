@@ -438,6 +438,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
      */
     private fun uploadTarget(remote: String, path: String, headers: Map<String, String>,
                              args: Map<String, String>): java.io.File? {
+        if (SetupHotspot.guest(remote)) return null
         if (path == "/api/dev/restore") {
             // The one-time data restore after the move to the release key (plan updates-v1).
             if (!io.github.bogdanr.polyorama.agent.update.Restore.allowed(svc)) return null
@@ -476,6 +477,10 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         io.github.bogdanr.polyorama.core.api.PhonePolicy.may(scope, method, path)
 
     private fun route(r: Request): Reply {
+        // A phone on the projector's own setup hotspot: the Wi-Fi page and nothing else.
+        if (SetupHotspot.guest(r.remote)) return SetupHotspot.answer(r.method, r.path, r.args, r.header("host").orEmpty()) {
+            svc.assets.open("setup/index.html").bufferedReader().use { it.readText() }
+        }.let { a -> Reply(a.status, a.body.toByteArray(), a.type, headers = if (a.to != null) listOf("Location" to a.to) else emptyList()) }
         // A change to any projector's clips (here or relayed) makes the room list ask again.
         if (r.method == "POST" && "/api/video" in r.path) roomVideo = null
         val caller0 = svc.security.caller(r)
@@ -486,6 +491,12 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         // surface (S1.6). A `manage` phone also changes settings and runs the narrow group actions
         // (settings-ia plan v1, P1) — still never the cluster, tokens, pairing or the admin surface.
         val scope = svc.security.tokenScope(r)
+        // The developer's calls (a root shell among them) are open on a development build only. On a released one they
+        // take a full token, which needs the code on the wall; a home without a PIN trusts its network, not this far.
+        if (!Sys.devBuild(svc) && io.github.bogdanr.polyorama.core.api.PhonePolicy.inner(r.path).startsWith("/api/dev/") &&
+            !svc.security.isLocal(r) && scope != io.github.bogdanr.polyorama.core.api.Credentials.SCOPE_FULL) {
+            return err("403 Forbidden", "developer calls need a full token on a released build (POST /api/pair/start, then finish with the code on the wall)")
+        }
         if (!phoneMay(scope, r.method, r.path)) {
             return err("403 Forbidden", "this token is a phone remote; ${r.path} is not a phone control")
         }

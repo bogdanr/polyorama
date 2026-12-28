@@ -3264,15 +3264,9 @@
     <string name="key_delete">șterge</string>
     <string name="key_connect">Conectează</string>
     <string name="first_wifi_title">Conectează-te la Wi-Fi</string>
-    <string name="first_wifi_sub">Pentru filme, poze și actualizări. Faci asta o singură dată</string>
-    <string name="first_wifi_hint">Sus și jos ca să alegi, OK ca să te conectezi</string>
+    <string name="wifi_scan">Scanează cu camera telefonului</string>
+    <string name="wifi_tap">Acum apasă pe telefon notificarea de conectare la rețea</string>
     <string name="first_skip">Continuă fără Wi-Fi</string>
-    <string name="first_no_wifi">Fără Wi-Fi deocamdată. Mai târziu: Sistem, Conexiuni, Rețele Wi-Fi</string>
-    <string name="first_ready">Gata</string>
-    <string name="first_tip_remote">Săgețile ca să te plimbi prin meniu, OK ca să pornești ceva, Înapoi ca să ieși</string>
-    <string name="first_tip_power">Stinge-l din butonul Power al telecomenzii, nu din priză: se actualizează singur cât timp e stins</string>
-    <string name="first_tip_phone">De pe un telefon din același Wi-Fi: scanează codul sau deschide %1$s</string>
-    <string name="first_start">Începe</string>
     <!-- The test card for red-blue glasses (plan stereo-test-card v1) -->
     <string name="scene_stereo">Test ochelari 3D</string>
     <string name="scene_solids">Anaglif</string>

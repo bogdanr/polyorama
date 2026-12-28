@@ -24,6 +24,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.FirstRun
 import io.github.bogdanr.polyorama.agent.KeyBus
 import io.github.bogdanr.polyorama.agent.R
+import io.github.bogdanr.polyorama.agent.SetupHotspot
 import io.github.bogdanr.polyorama.agent.WifiJoin
 import io.github.bogdanr.polyorama.agent.gamepad.PadKeys
 import io.github.bogdanr.polyorama.core.remote.Key
@@ -36,14 +37,20 @@ import kotlin.concurrent.thread
  * keyboard ([WallKeyboard]), joined so that one join covers all of that name's access points ([WifiJoin]).
  *
  * Two ways in: Settings › Connection › Wi-Fi networks (without root it hands over to the firmware's own screen), and
- * with [FIRST] the first start of a projector nobody has set up ([FirstRun]): language, Wi-Fi, ready.
+ * by itself: the first start of a projector nobody has set up ([FIRST]) and a start in another home ([MOVED], [FirstRun]).
+ * By itself it is one screen: a code for a phone's camera ([SetupHotspot]) beside the list for the remote. Connected, it
+ * leaves for the menu without a word; Back goes on without Wi-Fi.
  */
 class WifiActivity : Activity() {
-    private enum class Mode { LANGUAGE, LIST, PASSWORD, JOINING, FAILED, READY }
+    private enum class Mode { LIST, PASSWORD, JOINING, FAILED, READY }
 
     companion object {
-        /** Extra: the first start (language first, a way on without Wi-Fi, a last page with what to know). */
+        /** Extra: the first start (Left and Right change the language on the list). */
         const val FIRST = "first"
+        /** Extra: it was set up, in another home. */
+        const val MOVED = "moved"
+        /** The hotspot closes for a new look around when nobody used it for so long. */
+        private const val LOOK_AGAIN_MS = 4 * 60_000L
         /** The list's last row: Android's own Wi-Fi screen (p7, 2026-11-14: a way out when our join can't connect), or at the first start going on without Wi-Fi. */
         private const val LAST_ROW = "\u0000last"
         private const val MIN_PASSWORD = 8
@@ -56,9 +63,19 @@ class WifiActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
 
     private var first = false
+    /** It came by itself ([FIRST] or [MOVED]): the phone's code, and a way on without Wi-Fi. */
+    private var auto = false
+    /** A development build only: the screen stays although the projector is on a network, to look at it. */
+    private var stay = false
+    /** The phone's choice, or its network that didn't connect: said on the list. */
+    private var byPhone = false
+    private var problem: String? = null
+    private var hotspotAt = 0L
+    private var opening = false
+    private var onScreen = false
     private var mode = Mode.LIST
     private var modeAt = 0L
-    /** The focused button on [Mode.LANGUAGE] and [Mode.FAILED]. */
+    /** The focused button on [Mode.FAILED]. */
     private var pick = 0
     private var sel = 0
     private var nets: List<WifiJoin.Net> = emptyList()
@@ -69,11 +86,21 @@ class WifiActivity : Activity() {
     /** "ok" or why not; written by the join's thread through [handler]. */
     private var result: String? = null
     private var internet = true
-    /** This projector's address, for the last page. */
-    private var address: String? = null
     private var scannedAt = 0L
     private var listAt = 0L
     private var askedAt = 0L
+
+    private val phone = object : SetupHotspot.Screen {
+        override fun networks() = nets.filter { it.ssid != LAST_ROW }
+        override fun chosen(ssid: String, password: String, lang: String) = handler.post {
+            val n = nets.firstOrNull { it.ssid == ssid && it.security != null && it.ssid != LAST_ROW }
+            if (n == null || mode == Mode.JOINING || (n.security != "open" && password.length < MIN_PASSWORD)) { if (mode != Mode.JOINING) SetupHotspot.state = "failed"; return@post }
+            if (first) (if (lang == "ro") Lang.RO else Lang.EN).let { if (prefs.lang.resolved() != it) prefs.lang = it }
+            AgentService.instance?.lamp?.touch("wifi setup")
+            target = n; byPhone = true
+            join(password)
+        }.let {}
+    }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(L10n.wrap(base))
 
@@ -83,21 +110,18 @@ class WifiActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = AgentService.instance?.cluster?.prefs ?: LauncherPrefs(this)
         first = intent.getBooleanExtra(FIRST, false)
+        auto = first || intent.getBooleanExtra(MOVED, false)
+        stay = io.github.bogdanr.polyorama.agent.Sys.devBuild(this) && intent.getBooleanExtra("stay", false)
         view = WifiView(this)
         setContentView(view)
-        if (first) pick = if (prefs.lang.resolved() == Lang.RO) 1 else 0
-        go(if (first) Mode.LANGUAGE else Mode.LIST)
-        if (io.github.bogdanr.polyorama.agent.Sys.devBuild(this) && intent.getBooleanExtra("ready", false)) { // to look at the last page without joining
-            target = WifiJoin.Net("Wi-Fi", -50, "open", true); go(Mode.READY)
-        }
-        if (first) thread(name = "wifi-on", isDaemon = true) { WifiJoin.root("cmd wifi set-wifi-enabled enabled") }
+        go(Mode.LIST)
+        if (auto) thread(name = "wifi-on", isDaemon = true) { WifiJoin.root("cmd wifi set-wifi-enabled enabled") }
     }
 
     private fun go(m: Mode) {
         mode = m
         modeAt = SystemClock.uptimeMillis()
         if (m == Mode.LIST) listAt = modeAt
-        if (m == Mode.READY) address = AgentService.instance?.ipv4()
         PadKeys.digitsTaken = m == Mode.PASSWORD // a keyboard's 1-9 type here instead of picking a wall
         view.jump()
         view.invalidate()
@@ -106,8 +130,8 @@ class WifiActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val now = SystemClock.uptimeMillis()
-            // From the language page on, so the list is full when it opens.
-            if (mode == Mode.LIST || mode == Mode.LANGUAGE) {
+            // (An H713 can't look around while its hotspot is open: the list stays as it was.)
+            if (mode == Mode.LIST && (!SetupHotspot.isUp() || SetupHotspot.both)) {
                 if (now - scannedAt > 10_000 || scannedAt == 0L) { scannedAt = now; WifiJoin.scan(this@WifiActivity) }
                 val at = nets.getOrNull(sel)?.ssid
                 val shown = nets.filter { it.ssid != LAST_ROW }
@@ -117,11 +141,12 @@ class WifiActivity : Activity() {
                 sel = if (shown.isEmpty()) 0 else nets.indexOfFirst { it.ssid == at }.coerceAtLeast(0)
                 view.invalidate()
             }
+            if (auto) { hotspot(now); view.invalidate() }
             // The network was there after all (a slow start, a cable): the screen leaves by itself, nobody has to answer it.
-            if (first && (mode == Mode.LIST || mode == Mode.LANGUAGE || mode == Mode.PASSWORD) && now - askedAt > 4_000) {
+            if (auto && !stay && (mode == Mode.LIST || mode == Mode.PASSWORD) && now - askedAt > 4_000) {
                 askedAt = now
                 thread(name = "first-start-check", isDaemon = true) {
-                    if (FirstRun.answer(applicationContext) == FirstStart.Answer.DONE) handler.post {
+                    if (if (first) FirstRun.answer(applicationContext) == FirstStart.Answer.DONE else FirstRun.online(applicationContext)) handler.post {
                         if (mode == Mode.JOINING || mode == Mode.READY || isFinishing) return@post
                         FirstRun.done(this@WifiActivity, "found its network by itself"); finish()
                     }
@@ -131,11 +156,30 @@ class WifiActivity : Activity() {
         }
     }
 
+    /** The phone's way in opens once there is a list to give it, and closes now and then to look around again. */
+    private fun hotspot(now: Long) {
+        if (mode != Mode.LIST && mode != Mode.PASSWORD) return
+        if (!SetupHotspot.isUp()) {
+            if (!opening && nets.size > 1 && now - listAt > 6_000 && now >= hotspotAt) {
+                opening = true
+                hotspotAt = now + 30_000 // not up by then: once more
+                SetupHotspot.open(applicationContext, phone, AgentService.instance?.store?.unitId.orEmpty()) { handler.post { opening = false; hotspotAt = SystemClock.uptimeMillis(); view.invalidate() } }
+                handler.postDelayed({ opening = false }, 30_000)
+            }
+        } else if (!SetupHotspot.both && mode == Mode.LIST && now - hotspotAt > LOOK_AGAIN_MS &&
+            (SetupHotspot.visitedAt == 0L || SystemClock.elapsedRealtime() - SetupHotspot.visitedAt > LOOK_AGAIN_MS)) {
+            hotspotAt = now + 20_000
+            scannedAt = 0L
+            SetupHotspot.shut(forGood = false)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        onScreen = true
         KeyBus.attach(this)
         if (!WifiJoin.canJoin()) { openSystemScreen(); return }
-        if (first) FirstRun.showing = true
+        if (auto) FirstRun.showing = true
         PadKeys.digitsTaken = mode == Mode.PASSWORD
         scannedAt = 0L
         handler.removeCallbacks(tick)
@@ -146,6 +190,8 @@ class WifiActivity : Activity() {
         handler.removeCallbacks(tick)
         PadKeys.digitsTaken = false
         KeyBus.detach(this)
+        onScreen = false
+        if (auto && (mode != Mode.JOINING || isFinishing)) SetupHotspot.shut(forGood = true)
         WifiJoin.done(this)
         super.onPause()
     }
@@ -163,9 +209,10 @@ class WifiActivity : Activity() {
 
     private fun choose(n: WifiJoin.Net) {
         if (n.ssid == LAST_ROW) {
-            if (first) { target = null; go(Mode.READY) } else openSystemScreen()
+            if (auto) skip() else openSystemScreen()
             return
         }
+        problem = null; byPhone = false
         if (n.connected) return  // already on it: nothing to type (owner 2026-11-13)
         if (n.ssid != target?.ssid) kb = WallKeyboard() // the same network again: what was typed is still there to mend
         target = n
@@ -176,11 +223,25 @@ class WifiActivity : Activity() {
         }
     }
 
-    private fun join() {
+    /** On without Wi-Fi, and not asked again here. */
+    private fun skip() {
+        FirstRun.skipped(this, nets.map { it.ssid }.filter { it != LAST_ROW })
+        if (first) FirstRun.done(this, "left without Wi-Fi")
+        finish()
+    }
+
+    private fun join(pw: String = kb.text) {
         val n = target ?: return
-        val pw = kb.text
         if (n.security != "open" && pw.length < MIN_PASSWORD) return  // WPA needs 8+ characters; keep typing
+        problem = null
+        SetupHotspot.target = n.ssid; SetupHotspot.state = "joining"
         go(Mode.JOINING)
+        // The phone hears that it was heard before its hotspot goes.
+        if (auto && !SetupHotspot.both) handler.postDelayed({ SetupHotspot.shut(forGood = false) { connect(n, pw) } }, if (byPhone) 1_200 else 0)
+        else connect(n, pw)
+    }
+
+    private fun connect(n: WifiJoin.Net, pw: String) {
         val app = applicationContext
         thread(name = "wifi-join", isDaemon = true) {
             val r = try { WifiJoin.join(app, n, pw) ?: "ok" } catch (e: Exception) { "failed: ${e.message}" }
@@ -190,18 +251,19 @@ class WifiActivity : Activity() {
                 while (!WifiJoin.internet(app) && SystemClock.uptimeMillis() < until) Thread.sleep(500)
                 net = WifiJoin.internet(app)
                 if (first) FirstRun.done(app, "joined a network")
-            } else if (first) WifiJoin.forget(n.ssid) // never leave a wrong password saved: the next start would take it for set up
+            } else if (auto) WifiJoin.forget(n.ssid) // never leave a wrong password saved: the next start would take it for its own network
+            SetupHotspot.state = if (r == "ok") "ok" else "failed"
             handler.post {
-                result = r; internet = net; pick = 0
-                go(if (r == "ok") Mode.READY else Mode.FAILED)
+                result = r; internet = net; pick = 0; hotspotAt = 0L
+                when {
+                    r == "ok" && auto && net -> { if (byPhone && SetupHotspot.both) handler.postDelayed({ finish() }, 3_000) else finish() } // the phone still reads "Connected"
+                    r == "ok" -> go(Mode.READY)
+                    byPhone -> { problem = n.ssid; go(Mode.LIST); listAt -= 6_000 }
+                    else -> go(Mode.FAILED)
+                }
+                if (auto && !onScreen) SetupHotspot.shut(forGood = true) // left while it was joining
             }
         }
-    }
-
-    /** The last page's button. */
-    private fun finishUp() {
-        if (first) FirstRun.done(this, if (target == null) "left without Wi-Fi" else "set up")
-        finish()
     }
 
     /** The buttons of the failed page: mend the password (only when there is one to mend), another network. */
@@ -210,6 +272,11 @@ class WifiActivity : Activity() {
         else listOf(R.string.wifi_check_password, R.string.wifi_other_network)
 
     private fun failedPick() = if (failedButtons()[pick] == R.string.wifi_check_password) { realKeys = false; go(Mode.PASSWORD) } else go(Mode.LIST)
+
+    override fun onDestroy() {
+        if (auto) SetupHotspot.shut(forGood = true)
+        super.onDestroy()
+    }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -237,13 +304,14 @@ class WifiActivity : Activity() {
     private fun arrow(dx: Int, dy: Int) {
         realKeys = false
         when (mode) {
-            Mode.LANGUAGE -> pick = Math.floorMod(pick + dx + dy, 2)
             Mode.FAILED -> pick = Math.floorMod(pick + dx + dy, failedButtons().size)
-            Mode.LIST -> if (nets.isNotEmpty()) sel = Math.floorMod(sel + dy, nets.size)
+            Mode.LIST -> if (dx != 0) { if (first) { prefs.lang = other(); AgentLog.add("first start: language ${prefs.lang}") } } else if (nets.isNotEmpty()) sel = Math.floorMod(sel + dy, nets.size)
             Mode.PASSWORD -> kb.move(dx, dy)
             else -> {}
         }
     }
+
+    private fun other() = if (prefs.lang.resolved() == Lang.RO) Lang.EN else Lang.RO
 
     private fun ok(repeat: Int) {
         if (mode == Mode.PASSWORD) {
@@ -252,31 +320,29 @@ class WifiActivity : Activity() {
         }
         if (repeat > 0) return // a held OK never walks through the pages
         when (mode) {
-            Mode.LANGUAGE -> { prefs.lang = if (pick == 1) Lang.RO else Lang.EN; AgentLog.add("first start: language ${prefs.lang}"); go(Mode.LIST) }
             Mode.LIST -> nets.getOrNull(sel)?.let { choose(it) }
             Mode.FAILED -> failedPick()
-            Mode.READY -> finishUp()
+            Mode.READY -> finish()
             else -> {}
         }
     }
 
     private fun back() {
         when (mode) {
-            Mode.LIST -> if (first) go(Mode.LANGUAGE) else finish()
+            Mode.LIST -> if (auto) skip() else finish()
             Mode.PASSWORD, Mode.FAILED -> go(Mode.LIST)
-            Mode.READY -> if (!first) finish() else if (target == null) go(Mode.LIST)
+            Mode.READY -> finish()
             else -> {}
         }
     }
 
     /** What the remote is on, for Android's accessibility services (the screen is one drawn view). */
     private fun spoken(): String = when (mode) {
-        Mode.LANGUAGE -> getString(if (pick == 1) R.string.lang_name_ro else R.string.lang_name_en)
-        Mode.LIST -> nets.getOrNull(sel)?.let { if (it.ssid == LAST_ROW) s(if (first) R.string.first_skip else R.string.wifi_system_screen) else it.ssid }.orEmpty()
+        Mode.LIST -> nets.getOrNull(sel)?.let { if (it.ssid == LAST_ROW) s(if (auto) R.string.first_skip else R.string.wifi_system_screen) else it.ssid }.orEmpty()
         Mode.PASSWORD -> kb.key.ch?.toString() ?: kb.key.act?.name?.lowercase().orEmpty()
         Mode.JOINING -> s(R.string.wifi_joining, target?.ssid.orEmpty())
         Mode.FAILED -> s(failedButtons()[pick])
-        Mode.READY -> s(R.string.first_ready)
+        Mode.READY -> s(if (internet) R.string.wifi_connected_to else R.string.wifi_no_internet, target?.ssid.orEmpty())
     }
 
     private inner class WifiView(ctx: Context) : View(ctx) {
@@ -306,6 +372,7 @@ class WifiActivity : Activity() {
         private val want = RectF()
         private var placed = false
         private val qr = QrArt()
+        private val CODE = 336f
 
         init { setBackgroundColor(Color.BLACK); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
@@ -375,7 +442,6 @@ class WifiActivity : Activity() {
             val k = ((SystemClock.uptimeMillis() - modeAt) / Design.FOCUS_MS.toFloat()).coerceIn(0f, 1f)
             val fade = if (k < 1f) c.saveLayerAlpha(0f, 0f, Design.W, Design.H, (255 * (1 - (1 - k) * (1 - k))).toInt()) else -1
             when (mode) {
-                Mode.LANGUAGE -> language(c)
                 Mode.LIST -> list(c)
                 Mode.PASSWORD -> password(c)
                 Mode.JOINING -> {
@@ -391,21 +457,26 @@ class WifiActivity : Activity() {
 
         private fun fit(t: String, p: TextPaint) = TextUtils.ellipsize(t, p, right - left, TextUtils.TruncateAt.END).toString()
 
-        private fun language(c: Canvas) {
-            c.drawText("Polyorama", Design.W / 2, 210f, pBig)
-            c.drawText(getString(R.string.first_language), Design.W / 2, 300f, pMid)
-            buttons(c, listOf(getString(R.string.lang_name_en), getString(R.string.lang_name_ro)), 356f)
-            c.drawText(getString(R.string.first_blurry), Design.W / 2, 556f, pHint)
-            hint(c, getString(R.string.first_language_hint))
-        }
-
         private fun list(c: Canvas) {
-            header(c, s(if (first) R.string.first_wifi_title else R.string.wifi_title), s(if (first) R.string.first_wifi_sub else R.string.wifi_sub))
+            header(c, s(if (auto) R.string.first_wifi_title else R.string.wifi_title), if (auto) null else s(R.string.wifi_sub))
+            problem?.let {
+                pBody.color = Design.ALERT
+                c.drawText(fit(s(R.string.wifi_failed_password, it), pBody), left, 178f, pBody)
+                pBody.color = Design.TEXT
+            }
+            // By itself: the phone's code on the left, the remote's list beside it.
+            val left = if (auto) left + CODE + 88f else left
+            if (auto) {
+                val code = SetupHotspot.code
+                if (code != null) qr.draw(c, code, this.left, 216f, CODE)
+                else if (nets.isNotEmpty()) pulse(c, this.left + CODE / 2, 216f + CODE / 2)
+                if (code != null) { wrapped(c, s(if (SetupHotspot.waitsForTap) R.string.wifi_tap else R.string.wifi_scan), this.left, 216f + CODE + 18f, CODE, Layout.Alignment.ALIGN_CENTER) }
+            }
             if (nets.isEmpty()) return
             if (nets.size == 1) { // only the last row: nothing found yet
                 val late = SystemClock.uptimeMillis() - listAt > 20_000
                 pulse(c, left + 10f, 280f)
-                c.drawText(s(if (late) R.string.wifi_none_found else R.string.wifi_searching), left + 40f, 290f, pBody)
+                wrapped(c, s(if (late) R.string.wifi_none_found else R.string.wifi_searching), left + 40f, 262f, right - left - 40f)
             }
             val from = (sel - ROWS / 2).coerceIn(0, (nets.size - ROWS).coerceAtLeast(0))
             fun rowY(i: Int) = if (nets.size == 1) 376f else 260f + (i - from) * 64f
@@ -416,7 +487,7 @@ class WifiActivity : Activity() {
                 val y = rowY(i)
                 val ink = if (i == sel) on(accent) else Design.TEXT
                 pLabel.color = ink; pRight.color = ink; line.color = ink
-                if (n.ssid == LAST_ROW) { c.drawText(s(if (first) R.string.first_skip else R.string.wifi_system_screen), left, y, pLabel); continue }
+                if (n.ssid == LAST_ROW) { c.drawText(s(if (auto) R.string.first_skip else R.string.wifi_system_screen), left, y, pLabel); continue }
                 val state = when {
                     n.connected -> s(R.string.wifi_connected)
                     n.security == null -> s(R.string.wifi_enterprise)
@@ -431,10 +502,14 @@ class WifiActivity : Activity() {
             }
             pLabel.color = Design.TEXT
             fill.color = Design.TEXT
-            if (from > 0) arrowMark(c, 212f - 8f, up = true)
-            if (from + ROWS < nets.size) arrowMark(c, 260f + (ROWS - 1) * 64f + 34f, up = false)
+            if (from > 0) arrowMark(c, (left + right) / 2, 212f - 8f, up = true)
+            if (from + ROWS < nets.size) arrowMark(c, (left + right) / 2, 260f + (ROWS - 1) * 64f + 34f, up = false)
             val weak = nets.getOrNull(sel)?.let { it.ssid != LAST_ROW && it.rssi < -75 } == true
-            hint(c, s(if (weak) R.string.wifi_weak else if (first) R.string.first_wifi_hint else R.string.wifi_hint_list))
+            when {
+                weak -> hint(c, s(R.string.wifi_weak))
+                first -> hint(c, "‹  " + getString(if (other() == Lang.RO) R.string.lang_name_ro else R.string.lang_name_en) + "  ›")
+                !auto -> hint(c, s(R.string.wifi_hint_list))
+            }
         }
 
         /** The bars on the lit row: missing ones are outlines, a shade would not show there. */
@@ -445,9 +520,9 @@ class WifiActivity : Activity() {
         }
 
         /** More rows that way. */
-        private fun arrowMark(c: Canvas, y: Float, up: Boolean) {
+        private fun arrowMark(c: Canvas, x: Float, y: Float, up: Boolean) {
             val d = if (up) -12f else 12f
-            c.drawPath(Path().apply { moveTo(Design.W / 2 - 16f, y); lineTo(Design.W / 2 + 16f, y); lineTo(Design.W / 2, y + d); close() }, fill)
+            c.drawPath(Path().apply { moveTo(x - 16f, y); lineTo(x + 16f, y); lineTo(x, y + d); close() }, fill)
         }
 
         private fun password(c: Canvas) {
@@ -511,41 +586,12 @@ class WifiActivity : Activity() {
             buttons(c, failedButtons().map { s(it) }, 400f)
         }
 
+        /** Opened from Settings it says so; by itself only a network without internet is worth a page. */
         private fun ready(c: Canvas) {
-            val ssid = target?.ssid
-            val sub = when {
-                ssid == null -> s(R.string.first_no_wifi)
-                internet -> s(R.string.wifi_connected_to, ssid)
-                else -> s(R.string.wifi_no_internet, ssid)
-            }
-            if (!first) {
-                pMid.color = if (internet) good else Design.TEXT
-                c.drawText(fit(sub, pMid), Design.W / 2, 340f, pMid)
-                pMid.color = Design.TEXT
-                hint(c, s(R.string.wifi_hint_done))
-                return
-            }
-            header(c, s(R.string.first_ready), sub)
-            if (ssid != null && internet) { // the tick after the title
-                line.color = good
-                val x = left + pTitle.measureText(s(R.string.first_ready)) + 28f
-                c.drawPath(Path().apply { moveTo(x, 94f); lineTo(x + 14f, 110f); lineTo(x + 42f, 74f) }, line)
-            }
-            val ip = address
-            val url = if (ssid != null && ip != null) "http://$ip:${AgentService.PORT}" else null
-            if (url != null) qr.draw(c, url, right - 250f, 226f, 250f) // a phone's camera opens the page (HM7)
-            val end = if (url != null) right - 290f else right
-            var y = 236f
-            fun tip(icon: Icon, text: String) {
-                line.color = accent
-                r.set(left, y - 4f, left + 56f, y + 52f)
-                icon.draw(c, r, line)
-                y += maxOf(56f, wrapped(c, text, left + 92f, y, end - left - 92f)) + 26f
-            }
-            tip(Icon.REMOTE, s(R.string.first_tip_remote))
-            tip(Icon.POWER, s(R.string.first_tip_power))
-            if (url != null) tip(Icon.GLOBE, s(R.string.first_tip_phone, url))
-            buttons(c, listOf(s(R.string.first_start)), 560f)
+            pMid.color = if (internet) good else Design.TEXT
+            c.drawText(fit(s(if (internet) R.string.wifi_connected_to else R.string.wifi_no_internet, target?.ssid.orEmpty()), pMid), Design.W / 2, 340f, pMid)
+            pMid.color = Design.TEXT
+            hint(c, s(R.string.wifi_hint_done))
         }
     }
 }

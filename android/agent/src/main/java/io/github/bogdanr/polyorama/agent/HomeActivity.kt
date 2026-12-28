@@ -580,6 +580,10 @@ class HomeActivity : Activity(), Cluster.Listener {
         }
     }
 
+    /** Something was started here with OK and still runs: nothing opens over it by itself ([FirstRun]). */
+    fun busy(): Boolean = okPressed && cluster?.view()?.state?.let { it.overlay == Overlay.SCENE && !it.menu } == true
+    @Volatile private var okPressed = false
+
     private fun dispatchKey(e: KeyEvent): Boolean {
         // Dark pause in front of the launcher (no black screen): the first key relights and is used
         // up, as on LampOffActivity. Volume keys pass through.
@@ -601,6 +605,7 @@ class HomeActivity : Activity(), Cluster.Listener {
         if (io.github.bogdanr.polyorama.agent.scene.VarmintsInput.key(e)) { AgentService.instance?.lamp?.touch("key"); return true }
         val k = KeyLog.map(e.keyCode)
         KeyLog.add(e, showMs(), k)
+        if (k == Key.OK) okPressed = true
         if (e.action == KeyEvent.ACTION_DOWN) AgentService.instance?.lamp?.touch("key") // lamp auto-off
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
             // Device triggers in Home Assistant (plan web-ui v2 W11): every first press on this wall.

@@ -1,14 +1,15 @@
 package io.github.bogdanr.polyorama.core.setup
 
 /**
- * A QR code for a short text, a projector's web address (home menu plan HM7): bytes, error correction M,
- * versions 1 to 3 (one block of codewords), so up to [MAX] bytes. ISO/IEC 18004.
+ * A QR code for a short text, a projector's web address (home menu plan HM7) or its setup hotspot: bytes, error
+ * correction M, versions 1 to 4, so up to [MAX] bytes. ISO/IEC 18004.
  */
 object Qr {
-    const val MAX = 42
-    /** Data and error correction codewords of versions 1, 2, 3 at level M. */
-    private val DATA = intArrayOf(16, 28, 44)
-    private val ECC = intArrayOf(10, 16, 26)
+    const val MAX = 62
+    /** Data and error correction codewords of versions 1 to 4 at level M, and in how many blocks. */
+    private val DATA = intArrayOf(16, 28, 44, 64)
+    private val ECC = intArrayOf(10, 16, 26, 36)
+    private val BLOCKS = intArrayOf(1, 1, 1, 2)
 
     /** The modules, `[row][column]`, true = dark, without the quiet zone (4 modules on every side). */
     fun encode(text: String): Array<BooleanArray> {
@@ -16,7 +17,10 @@ object Qr {
         require(b.size <= MAX) { "at most $MAX bytes" }
         val v = DATA.indexOfFirst { b.size <= it - 2 }
         val n = 21 + 4 * v
-        val words = codewords(b, DATA[v]).let { it + remainder(it, ECC[v]) }
+        // Each block has its own correction; the blocks go in codeword by codeword in turn.
+        val blocks = codewords(b, DATA[v]).toList().chunked(DATA[v] / BLOCKS[v]) { it.toIntArray() }
+        val words = (blocks.first().indices.flatMap { i -> blocks.map { it[i] } } +
+            blocks.map { remainder(it, ECC[v] / BLOCKS[v]) }.let { e -> e.first().indices.flatMap { i -> e.map { it[i] } } }).toIntArray()
         val m = Array(n) { BooleanArray(n) }
         val fixed = Array(n) { BooleanArray(n) }
         fun set(x: Int, y: Int, on: Boolean) { m[y][x] = on; fixed[y][x] = true }

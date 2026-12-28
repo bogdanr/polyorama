@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polyorama</title><style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:18px/1.4 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:28px 20px}h1{font-weight:300;font-size:28px;margin:0 0 20px}
+button,input{font:inherit;color:#fff;width:100%;border-radius:14px;border:1px solid #444;background:#111;padding:16px;margin:0 0 10px;text-align:left}
+button span{float:right;color:#aaa}input{font-size:20px;border-color:#3FD8E8}
+.go{background:#3FD8E8;color:#000;border:0;text-align:center;font-weight:600}.go:disabled{opacity:.35}
+.back{border:0;background:none;color:#aaa;text-align:center}p{margin:0 0 16px}.bad{color:#FFB54A}[hidden]{display:none}
+</style></head><body><main><h1 id="t"></h1><p id="m" hidden></p><div id="l"></div>
+<form id="f" hidden><input id="p" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63"><button class="go" id="g"></button><button class="back" type="button" id="b"></button></form>
+</main><script>
+var ro=(navigator.language||'').slice(0,2)=='ro',T=ro?{pick:'Alege rețeaua ta Wi-Fi',pw:'Parola',go:'Conectează',back:'Altă rețea',look:'Caut rețele…',join:'Se conectează la ',see:'Uită-te la proiector: acolo vezi dacă a mers.',ok:'Conectat',done:'Gata, poți închide pagina.',bad:' nu s-a conectat. Verifică parola.'}
+:{pick:'Choose your Wi-Fi',pw:'Password',go:'Connect',back:'Another network',look:'Looking for networks…',join:'Connecting to ',see:'Look at the projector: it shows how it went.',ok:'Connected',done:'Done, you can close this page.',bad:" didn't connect. Check the password."}
+var $=function(i){return document.getElementById(i)},cur=null,mode='',sent=false
+document.documentElement.lang=ro?'ro':'en';$('p').placeholder=T.pw;$('g').textContent=T.go;$('b').textContent=T.back
+function say(t,m,bad){$('t').textContent=t;$('m').textContent=m||'';$('m').hidden=!m;$('m').className=bad?'bad':''}
+function show(x){mode=x;$('l').hidden=x!='list';$('f').hidden=x!='pw'}
+function ok(){$('g').disabled=$('p').value.length<8}
+function pick(n,m){cur=n;if(n.open)return send('');show('pw');say(n.ssid,m,!!m);ok();$('p').focus()}
+function draw(d){var l=$('l');l.textContent='';d.nets.forEach(function(n){var b=document.createElement('button'),s=document.createElement('span');b.textContent=n.ssid;s.textContent=n.rssi>=-60?'▂▄▆':n.rssi>=-72?'▂▄':'▂';b.appendChild(s);b.onclick=function(){if(!cur||cur.ssid!=n.ssid)$('p').value='';pick(n)};l.appendChild(b)});if(mode=='list')say(T.pick,d.nets.length?'':T.look)}
+function take(d){if(d.state=='ok'){show('end');say(T.ok,T.done);return}
+if(sent){if(d.state=='failed'){sent=false;var n=d.nets.filter(function(x){return x.ssid==d.ssid})[0]||cur||{ssid:d.ssid};if(n.open){show('list');draw(d);say(T.pick,d.ssid+T.bad,1)}else pick(n,d.ssid+T.bad)}return}
+if(d.state=='joining'){sent=true;show('wait');say(T.join+d.ssid,d.both?'':T.see);return}
+draw(d)}
+function ask(){var x=new XMLHttpRequest();x.open('GET','/wifi.json');x.timeout=4000;x.onload=function(){try{take(JSON.parse(x.responseText))}catch(e){}};x.onloadend=function(){setTimeout(ask,2000)};x.send()}
+function send(pw){sent=true;show('wait');say(T.join+cur.ssid,T.see);var x=new XMLHttpRequest();x.open('POST','/wifi');x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');x.send('ssid='+encodeURIComponent(cur.ssid)+'&password='+encodeURIComponent(pw)+'&lang='+(ro?'ro':'en'))}
+$('p').oninput=ok;$('f').onsubmit=function(e){e.preventDefault();if(!$('g').disabled)send($('p').value)};$('b').onclick=function(){show('list');say(T.pick)}
+show('list');say(T.pick,T.look);ask()
+</script></body></html>

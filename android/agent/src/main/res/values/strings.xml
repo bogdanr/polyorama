@@ -3278,18 +3278,9 @@
     <string name="key_delete">delete</string>
     <string name="key_connect">Connect</string>
     <string name="first_wifi_title">Connect to your Wi-Fi</string>
-    <string name="first_wifi_sub">For films, photos and updates. You do this only once</string>
-    <string name="first_wifi_hint">Up and down to choose, OK to join</string>
+    <string name="wifi_scan">Scan with your phone\'s camera</string>
+    <string name="wifi_tap">Now tap the \"Sign in\" notification on your phone</string>
     <string name="first_skip">Continue without Wi-Fi</string>
-    <string name="first_no_wifi">Without Wi-Fi for now. Later: System, Connections, Wi-Fi networks</string>
-    <string name="first_ready">Ready</string>
-    <string name="first_tip_remote">Arrows to look around, OK to start something, Back to leave it</string>
-    <string name="first_tip_power">Switch it off with Power on the remote, not from the wall socket: it updates itself while the light is off</string>
-    <string name="first_tip_phone">From a phone on the same Wi-Fi: scan the code or open %1$s</string>
-    <string name="first_start">Start</string>
-    <string name="first_language" translatable="false">Choose your language  ·  Alege limba</string>
-    <string name="first_language_hint" translatable="false">Arrows, then OK  ·  Săgețile, apoi OK</string>
-    <string name="first_blurry" translatable="false">Picture blurry? Focus it now  ·  Imagine neclară? Reglează focalizarea</string>
     <!-- The test card for red-blue glasses (plan stereo-test-card v1) -->
     <string name="scene_stereo">3D glasses test</string>
     <string name="scene_solids">Anaglyph</string>
