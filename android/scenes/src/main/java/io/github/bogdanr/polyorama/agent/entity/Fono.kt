@@ -208,6 +208,12 @@ class Fono(private val urls: () -> List<String>, private val key: () -> String?)
 /** One way to reach fono for a conversation (plan entity-v1): its HTTP API, or Wyoming. */
 interface FonoLink {
     val where: String
+    /** Can it write down what is said? An account without credit cannot. */
+    val listens: Boolean get() = true
+    /** An account of the home's on the internet ([CloudLink]), not fono: a person's own words are not sent there to be read. */
+    val cloud: Boolean get() = false
+    /** Few requests a day: only what is about to be heard is asked for, nothing ahead. */
+    val frugal: Boolean get() = false
     fun transcribe(pcm: ShortArray, n: Int, rate: Int, language: String?): String
     /** The reply to the last user turn of [history]; [onText] gets it as it comes. */
     fun answer(system: String, history: List<Pair<String, String>>, conversationId: String, onText: (String) -> Unit): String

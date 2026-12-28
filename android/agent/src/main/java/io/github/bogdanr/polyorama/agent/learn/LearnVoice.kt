@@ -223,6 +223,9 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
         }
     }
 
+    /** Lines somebody is waiting for now. */
+    private val wanted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /**
      * Starts recording [text] unless it is kept or on its way; null when fono failed it a moment ago. [now]:
      * a line about to be said goes ahead of the round's lines recorded ahead (a prefetch still waiting is
@@ -230,6 +233,7 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
      */
     private fun fetch(text: String, now: Boolean = false, keep: Boolean = true): Future<Clip?>? {
         fetching[text]?.let { f ->
+            if (now && text in running) wanted += text
             if (!now || text in running || f.isDone) return f
             f.cancel(false)
             fetching.remove(text)
@@ -237,9 +241,10 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
         val pool = if (now) urgent else fetcher
         if (keep && VoiceFile.exists(file(text))) return pool.submit<Clip?> { cached(text) ?: record(text) }
         failed[text]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return null }
+        if (now) wanted += text
         val f = pool.submit<Clip?> {
             running += text
-            try { record(text, keep) } finally { running -= text; fetching.remove(text) }
+            try { record(text, keep) } finally { running -= text; fetching.remove(text); wanted -= text }
         }
         fetching[text] = f
         return f
@@ -251,6 +256,9 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
         // A person's own words are never asked for there.
         val fixed = if (keep && cast != null) FixedVoice.fetch("speech/$cast/$said/${hash("$said|$text")}", svc.cacheDir) else null
         val link = if (fixed != null) null else svc.entity.link() ?: run { lastError = "no fono found"; failed[text] = System.currentTimeMillis(); return null }
+        // Nor sent to an account on the internet; and one with few requests a day records nothing ahead.
+        if (link != null && link.cloud && !keep) { lastError = "free text is read by fono only"; return null }
+        if (link != null && link.frugal && text !in wanted) return null
         return try {
             val r = fixed?.let { Fono.Pcm(it.first, it.second) } ?: link!!.speak(text, said)
             val pcm = trim(r.samples)

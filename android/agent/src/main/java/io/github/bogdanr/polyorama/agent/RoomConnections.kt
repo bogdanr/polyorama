@@ -96,7 +96,7 @@ class RoomConnections(private val svc: AgentService) {
             else -> {
                 val e = svc.entity
                 // fono found on the network counts as an address (the setting may stay empty).
-                Local(e.fono.hasAddress || e.link() != null, e.key.isSet || (!e.fono.configured && e.link() != null), e.key.hint, true,
+                Local(e.fono.hasAddress || e.fonoLink() != null, e.key.isSet || (!e.fono.configured && e.fonoLink() != null), e.key.hint, true,
                     url + "|" + e.key.hint + "|" + e.finder.wyoming().firstOrNull().orEmpty())
             }
         }
@@ -123,7 +123,7 @@ class RoomConnections(private val svc: AgentService) {
                 Connections.ASSISTANT -> svc.assistant.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error, trouble = it.trouble) }
                 else -> {
                     val e = svc.entity
-                    val link = e.link()
+                    val link = e.fonoLink()
                     if (!e.fono.configured && link != null) {
                         // Wyoming, found on the network: speech asks for no key, so it is connected whatever
                         // the key is. Whether the key kept here works is asked of fono's own API beside it.

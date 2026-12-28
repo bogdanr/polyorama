@@ -38,6 +38,12 @@ interface EntityHost {
      * from (`kinect`, `builtin`, `phone`…). Closing it stops it.
      */
     fun openMic(sink: (ShortArray, Int) -> Unit, from: (String) -> Unit): AutoCloseable
+    /** The home's own AI account, for when there is no fono; null: none, or not this device's to use. */
+    fun cloud(): Cloud? = null
+    /** [ctx] with the strings of the home's language, not the device's. */
+    fun words(ctx: android.content.Context): android.content.Context = ctx
+    /** False: as in a home without fono (a dev build's test). */
+    val fonoAllowed: Boolean get() = true
 }
 
 class Entity(private val ctx: Context, private val host: EntityHost) {
@@ -50,9 +56,14 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
 
     /**
      * How to reach fono now: the address set in the settings, else fono's HTTP API found on the LAN
-     * (both need the key), else fono over Wyoming found on the LAN (the Home Assistant add-on).
+     * (both need the key), else fono over Wyoming found on the LAN (the Home Assistant add-on); without
+     * fono, the home's AI account.
      */
-    fun link(): FonoLink? = when {
+    fun link(): FonoLink? = fonoLink() ?: host.cloud()?.let(::CloudLink)
+
+    /** fono alone. */
+    fun fonoLink(): FonoLink? = when {
+        !host.fonoAllowed -> null
         fono.configured -> HttpLink(fono)
         else -> finder.wyoming().firstOrNull()?.let { u ->
             val hp = u.removePrefix("tcp://").split(':')
@@ -97,7 +108,7 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
     fun statusJson(): Map<String, Any?> = linkedMapOf(
         "state" to EntityStage.state.id,
         "active" to busy.get(),
-        "configured" to (link() != null),
+        "configured" to (link()?.listens == true),
         "urls" to Fono.urlsOf(host.setting(SETTING)).size,
         // what a phone needs to reach the same fono (an address, never the key) and speak the same
         "fono_url" to host.setting(SETTING),
@@ -124,11 +135,12 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
         var found = link()
         if (found == null) repeat(6) { if (found == null) { Thread.sleep(500); found = link() } }
         val fono = found ?: run { sayError(R.string.entity_err_setup); return }
+        if (first == null && !fono.listens) { sayError(R.string.entity_err_credit); return }
         lastWhere = fono.where
         val conversation = "polyorama-" + host.deviceId + "-" + System.currentTimeMillis()
         voice.hold()
         val history = ArrayList<Pair<String, String>>()
-        val mic = openMic()
+        val mic = if (fono.listens) openMic() else null
         try {
             var request = first
             var follow = false
@@ -156,6 +168,7 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
                 history += "assistant" to reply
                 while (history.size > MAX_TURNS * 2) history.removeAt(0)
                 lastTimings = tm
+                if (!fono.listens) break // a typed question: answered, and there is no ear for the next
                 request = null; follow = true
             }
         } finally {
@@ -256,7 +269,7 @@ class Entity(private val ctx: Context, private val host: EntityHost) {
     // ---- helpers ------------------------------------------------------------------------------------
 
     private fun sayError(id: Int) {
-        val text = ctx.getString(id)
+        val text = host.words(ctx).getString(id)
         EntityStage.think(); EntityStage.says(text)
         Thread.sleep(2600)
     }

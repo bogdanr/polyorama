@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-28
+- en: A home without fono can use its OpenRouter account: the entity answers and the lessons are read aloud; talking to it needs credit in the account
+  ro: O casă fără fono își poate folosi contul OpenRouter: entitatea răspunde și lecțiile sunt citite cu voce; ca să te audă, contul are nevoie de credit
 - en: Learn: encouragements, the times tables and small sums are spoken in every home, in English or Romanian, without fono
   ro: Învățăm: încurajările, tabla înmulțirii și adunările mici se aud în orice casă, în română sau engleză, fără fono
 - en: The Bluetooth remote's two focus buttons open Learn and the gallery on a projector that has no focus motor

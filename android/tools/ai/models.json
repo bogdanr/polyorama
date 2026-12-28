@@ -1,0 +1,83 @@
+{
+ "format": 1,
+ "free": {
+  "talk": [
+   {
+    "id": "nvidia/nemotron-3.5-super-vl:free",
+    "think": false
+   },
+   {
+    "id": "prime-intellect/intellect-4:free"
+   },
+   {
+    "id": "z-ai/glm-5.3:free"
+   }
+  ],
+  "studio": [
+   {
+    "id": "nvidia/nemotron-3.5-super-vl:free"
+   },
+   {
+    "id": "z-ai/glm-5.3:free"
+   },
+   {
+    "id": "prime-intellect/intellect-4:free"
+   }
+  ],
+  "speak": [
+   {
+    "id": "fish-audio/s3-pro:free",
+    "ref": "ai/voice/ro-1.mp3",
+    "ref_text": "Ana are trei mere și îi dă unul fratelui ei. Câte mere îi rămân?"
+   }
+  ],
+  "listen": []
+ },
+ "credit": {
+  "talk": [
+   {
+    "id": "deepseek/deepseek-v4.1-flash-1214",
+    "think": false,
+    "max_in": 0.15,
+    "max_out": 0.6
+   },
+   {
+    "id": "anthropic/claude-haiku-5.5",
+    "think": false,
+    "max_in": 0.2,
+    "max_out": 1
+   }
+  ],
+  "studio": [
+   {
+    "id": "mistralai/mistral-5-flash",
+    "max_in": 0.2,
+    "max_out": 0.6
+   },
+   {
+    "id": "tencent/hy4.1-flash",
+    "max_in": 0.2,
+    "max_out": 0.6
+   }
+  ],
+  "speak": [
+   {
+    "id": "fish-audio/s3-pro:free",
+    "ref": "ai/voice/ro-1.mp3",
+    "ref_text": "Ana are trei mere și îi dă unul fratelui ei. Câte mere îi rămân?"
+   },
+   {
+    "id": "google/gemini-3.8-flash-lite-tts",
+    "voice": "Kore"
+   }
+  ],
+  "listen": [
+   {
+    "id": "openai/whisper-large-v3-turbo"
+   },
+   {
+    "id": "qwen/qwen-audio-3.1-asr-flash"
+   }
+  ]
+ }
+}

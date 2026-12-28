@@ -7,7 +7,8 @@
     <string name="arch_fetch_failed">%1$s could not be fetched. Trying again in a minute.</string>
     <string name="flora_fetching">Bringing the plants… %1$d%%</string>
     <string name="flora_fetch_failed">The plants could not be fetched. Trying again in a minute.</string>
-    <string name="entity_err_setup">I have no voice yet: set fono\'s address and key.</string>
+    <string name="entity_err_credit">I can\'t hear you: the home\'s AI account needs credit for that.</string>
+    <string name="entity_err_setup">I have no voice yet: this home has no fono and no AI account.</string>
     <string name="entity_err_fono">I can\'t reach fono right now.</string>
     <string name="entity_err_heard">I didn\'t catch that.</string>
     <string name="solids_hint_glasses">Put on the red-blue glasses</string>

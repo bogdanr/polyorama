@@ -83,7 +83,7 @@ object TimeMachineVoice {
                     srcRate = kept.rate
                     pcm = kept.pcm
                 } else {
-                    val link = svc.entity.link() ?: run { clips[text] = FloatArray(0); return@execute }
+                    val link = svc.entity.link()?.takeIf { !it.frugal } ?: run { clips[text] = FloatArray(0); return@execute }
                     val t0 = System.nanoTime()
                     val r = link.speak(text)
                     pcm = r.samples; srcRate = r.rate

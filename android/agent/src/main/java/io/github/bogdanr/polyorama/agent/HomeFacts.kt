@@ -40,7 +40,7 @@ class HomeFacts(private val svc: AgentService) {
 
     private fun look() {
         photos()
-        if (!entity && svc.entity.link() != null) { entity = true; AgentLog.add("home facts: fono is here, the entity is in the menu") }
+        if (!entity && svc.entity.link()?.listens == true) { entity = true; AgentLog.add("home facts: there is a voice to talk to (${svc.entity.link()?.where}), the entity is in the menu") }
         val now = System.currentTimeMillis()
         note(HomeHas.What.KINECT, svc.cluster.kinectSource(), now)
         note(HomeHas.What.HEADBAND, bandHere(), now)

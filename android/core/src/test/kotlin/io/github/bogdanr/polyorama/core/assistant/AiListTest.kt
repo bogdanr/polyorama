@@ -47,6 +47,13 @@ class AiListTest {
         assertEquals(ServiceState.NO_CREDIT, Connections.room(listOf(ServiceState.CONNECTED, ServiceState.NO_CREDIT)).state)
     }
 
-    /** The file as it is published: `AI_LIST=file`. */
+    /** What `tools/ai/publish.py` puts in the bucket can be read by the walls. */
+    @Test fun thePublishedFileCanBeFollowed() {
+        val f = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "tools/ai/models.json") }.first { it.isFile }
+        val p = assertNotNull(AiList.parse(f.readText()))
+        for (u in Use.entries) assertEquals(l.of(u, true).isEmpty(), p.of(u, true).isEmpty(), u.id)
+    }
+
+    /** The built-in list as a file: `AI_LIST=file`. */
     @Test fun dump() { System.getenv("AI_LIST")?.let { java.io.File(it).writeText(AiList.write(l) + "\n") } }
 }

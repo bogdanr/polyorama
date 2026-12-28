@@ -12,6 +12,9 @@ import io.github.bogdanr.polyorama.agent.kinect.RoomSound
 class AgentEntityHost(private val svc: AgentService) : EntityHost {
     override fun setting(key: String): String? = svc.store.effectiveCluster(key)
     override val deviceId: String get() = svc.store.unitId
+    override fun words(ctx: android.content.Context) = io.github.bogdanr.polyorama.agent.launcher.L10n.wrap(ctx)
+    override fun cloud(): Cloud? = svc.homeAi.cloud()
+    override val fonoAllowed get() = !(io.github.bogdanr.polyorama.agent.Sys.devBuild(svc) && io.github.bogdanr.polyorama.agent.Sys.getprop("debug.polyorama.no_fono") in setOf("1", "free"))
     override fun openMic(sink: (ShortArray, Int) -> Unit, from: (String) -> Unit): AutoCloseable =
         RoomSound.stream(svc, sink) { st, f ->
             from(when (f) { is RoomSound.From.Own -> "kinect"; is RoomSound.From.Member -> "kinect:${f.name}"
