@@ -601,6 +601,7 @@ class AgentService : Service() {
         bootMark("}, pad-model).start()")
         io.github.bogdanr.polyorama.agent.audio.LowLatencyAudio.start(this)
         io.github.bogdanr.polyorama.agent.brand.BootAnim.start(this) // Polyorama boot splash + power-on logo over the vendor's (every panel we know, root not needed)
+        RemoteKeys.start() // the Bluetooth remote's focus buttons, where there is no focus motor
         HY450Radio.start(this) // snappy plan v1: Bluetooth-remote apps off, once per start (HY450, root only if needed)
         ColourTestOverlay.onKey = ::colourKey
         LightPicture.refresh(this) // a room light's picture left on by a crash or restart goes back

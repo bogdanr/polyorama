@@ -63,7 +63,7 @@ class PadKeys : AccessibilityService() {
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && fromKeyboard(e)) synchronized(typed) { typed[e.downTime] = true }
-        val taken = ((!passThrough || e.keyCode in VOLUME) && key(this, e)) || remote(e)
+        val taken = io.github.bogdanr.polyorama.agent.RemoteKeys.key(e) || ((!passThrough || e.keyCode in VOLUME) && key(this, e)) || remote(e)
         // A release goes where its press went, whatever changed in between. A press that went on and
         // lost its release repeats for ever (Cross on p3 kept "down" for 7 minutes, 2026-11-02, when
         // the remote's wall changed between press and release); a release whose press was kept still

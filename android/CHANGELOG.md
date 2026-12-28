@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-28
+- en: The Bluetooth remote's two focus buttons open Learn and the gallery on a projector that has no focus motor
+  ro: Cele două butoane de focalizare ale telecomenzii Bluetooth deschid Învață și galeria pe un proiector fără motor de focalizare
 - en: Learn: sums, times tables, the number line and word problems are in English too, in a home that is not in Romanian
   ro: Învățăm: adunările, tabla înmulțirii, axa numerelor și problemele sunt și în engleză, în casele care nu sunt în română
 - en: Lessons for the Romanian national exam (Evaluarea Națională 2027), maths, subjects I and II: a child in the 8th grade gets a starting test, then practises what they don't know, from the exam's level up; the parent's page shows the points so far. In Romanian or English, as the projector is set
