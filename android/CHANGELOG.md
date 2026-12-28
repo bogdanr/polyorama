@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-28
+- en: The alignment grid no longer stays on a projector that starts without Wi-Fi, and Back closes it
+  ro: Grila de aliniere nu mai rămâne pe un proiector pornit fără Wi-Fi, iar Înapoi o închide
 - en: Speaker test: each speaker says its name in every home, in English or Romanian, without fono
   ro: Testul boxelor: fiecare boxă își spune numele în orice casă, în română sau engleză, fără fono
 

@@ -608,6 +608,14 @@ class HomeActivity : Activity(), Cluster.Listener {
                 "code" to e.keyCode, "mapped" to (k != null))))
         }
         if (netDismissKey(e)) return true
+        // Back closes the setup tags or the alignment grid: they hide the menu, and the phone that opened them may be gone.
+        if (setupOn && e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) AgentService.instance?.let { svc ->
+                AgentLog.add("room: setup closed with Back")
+                thread(name = "setup-close") { svc.roomOrNull?.setup(false, null) }
+            }
+            return true
+        }
         // Back stops a running Kinect calibration (the boot check says so on the wall).
         AgentService.instance?.kinectFx?.let { fx ->
             if (fx.calibrating && e.keyCode == KeyEvent.KEYCODE_BACK) {

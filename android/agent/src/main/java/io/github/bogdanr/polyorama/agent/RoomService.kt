@@ -78,6 +78,7 @@ class RoomService(private val svc: AgentService) {
     fun offChange(l: () -> Unit) { listeners -= l }
 
     fun start() {
+        for (r in rooms()) setupFocus(r) // what is there now is left over from before the start ([SetupSession])
         svc.store.onChange { es ->
             val my = myRoom()
             // History holds rooms that were kept: not every step inside a live tuning session (the owner
@@ -1230,11 +1231,9 @@ class RoomService(private val svc: AgentService) {
 
     /** The open setup session: the unit being moved ("" = none), or null when closed. */
     fun setupFocus(room: String = myRoom()): String? {
-        val f = svc.store.doc.get(Keys.roomSetup(room))?.split(' ') ?: return null
-        val until = f.getOrNull(0)?.toLongOrNull() ?: return null
-        if (svc.showMs() > until) return null
-        return f.getOrNull(1)?.takeIf { it != "-" }.orEmpty()
+        return setups.focus(room, svc.store.doc.get(Keys.roomSetup(room)), android.os.SystemClock.elapsedRealtime(), svc.showMs())
     }
+    private val setups = io.github.bogdanr.polyorama.core.room.SetupSession(SETUP_MS)
 
     /** Projector number -> its own colour in [room] (wall projectors by number, ceiling/floor white). */
     fun colors(room: String = myRoom()): Map<Int, Int> = ProjectorColors.byNumber(geometry(room).room, numbers(room))
