@@ -30,6 +30,7 @@ class HomeFacts(private val svc: AgentService) {
         thread(name = "home-facts", isDaemon = true) {
             Thread.sleep(START_MS) // fono is looked for off the boot path
             while (true) {
+                runCatching { svc.keyShare.look() }.onFailure { AgentLog.add("key share: ${it.javaClass.simpleName}: ${it.message}") }
                 runCatching { look() }.onFailure { AgentLog.add("home facts: ${it.javaClass.simpleName}: ${it.message}") }
                 Thread.sleep(EVERY_MS)
             }

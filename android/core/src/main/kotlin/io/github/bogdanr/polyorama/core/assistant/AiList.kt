@@ -14,6 +14,7 @@ class AiList(private val free: Map<Use, List<Model>>, private val credit: Map<Us
         /** Building a mood: tools, long answers. */ STUDIO("studio"),
         /** Text to speech. */ SPEAK("speak"),
         /** Speech to text. */ LISTEN("listen"),
+        /** A lesson read aloud, in the voice of the recorded lines where the account can pay for it (owner 2026-12-28); a list without it: [SPEAK]. */ LESSON("lesson"),
     }
 
     /**
@@ -22,10 +23,17 @@ class AiList(private val free: Map<Use, List<Model>>, private val credit: Map<Us
      * where the model has named ones; [ref] and [refText]: else the recording in the bucket whose voice it takes, and what is
      * said in it (without one every line comes in another voice: heard by the owner, 2026-12-28).
      */
-    data class Model(val id: String, val think: Boolean = true, val maxIn: Double = 0.0, val maxOut: Double = 0.0, val voice: String = "", val ref: String = "", val refText: String = "")
+    data class Model(val id: String, val think: Boolean = true, val maxIn: Double = 0.0, val maxOut: Double = 0.0, val voice: String = "", val ref: String = "", val refText: String = "",
+        /** How it is to be said, for a voice that takes directions. */ val how: String = "")
 
     /** The models to try for [use], best first; empty: this account cannot do it. A free account never gets a paid model. */
-    fun of(use: Use, hasCredit: Boolean): List<Model> = if (!hasCredit) free[use].orEmpty() else (credit[use].orEmpty() + free[use].orEmpty()).distinctBy { it.id }
+    fun of(use: Use, hasCredit: Boolean): List<Model> {
+        val l = if (!hasCredit) free[use].orEmpty() else (credit[use].orEmpty() + free[use].orEmpty()).distinctBy { it.id }
+        return if (l.isEmpty() && use == Use.LESSON) of(Use.SPEAK, hasCredit) else l
+    }
+
+    /** Is [id] one of this list's for [use]: so the list's choice, not a person's? */
+    fun knows(use: Use, id: String): Boolean = (free[use].orEmpty() + credit[use].orEmpty()).any { it.id == id }
 
     companion object {
         const val FORMAT = 1
@@ -43,6 +51,8 @@ class AiList(private val free: Map<Use, List<Model>>, private val credit: Map<Us
                 Use.TALK to listOf(Model("deepseek/deepseek-v4.1-flash-1214", think = false, maxIn = 0.15, maxOut = 0.6), Model("anthropic/claude-haiku-5.5", think = false, maxIn = 0.2, maxOut = 1.0)),
                 Use.STUDIO to listOf(Model("mistralai/mistral-5-flash", maxIn = 0.2, maxOut = 0.6), Model("tencent/hy4.1-flash", maxIn = 0.2, maxOut = 0.6)),
                 Use.SPEAK to listOf(FISH, Model("google/gemini-3.8-flash-lite-tts", voice = "Kore")),
+                Use.LESSON to listOf(Model("google/gemini-3.8-flash-lite-tts", voice = "Kore",
+                    how = "Native, natural standard pronunciation of the text's language, no foreign accent. A warm, clear, encouraging teacher speaking to a child of eight, unhurried and friendly"), FISH),
                 Use.LISTEN to listOf(Model("openai/whisper-large-v3-turbo"), Model("qwen/qwen-audio-3.1-asr-flash")),
             ),
         )
@@ -63,7 +73,7 @@ class AiList(private val free: Map<Use, List<Model>>, private val credit: Map<Us
                         val m = x as Map<*, *>
                         fun num(k: String) = (m[k] as? Number)?.toDouble()?.takeIf { it > 0 } ?: 0.0
                         Model((m["id"] as String).also { require(ID.matches(it)) }, m["think"] != false, num("max_in"), num("max_out"), m["voice"] as? String ?: "",
-                            (m["ref"] as? String ?: "").also { require(it.isEmpty() || REF.matches(it)) }, m["ref_text"] as? String ?: "")
+                            (m["ref"] as? String ?: "").also { require(it.isEmpty() || REF.matches(it)) }, m["ref_text"] as? String ?: "", (m["how"] as? String ?: "").take(400))
                             // The one rule a mistake in the file must not break: a home without credit is never sent to a paid model.
                             .takeIf { name != "free" || it.id.endsWith(":free") }
                     }
@@ -75,7 +85,7 @@ class AiList(private val free: Map<Use, List<Model>>, private val credit: Map<Us
         /** [l] as the file is written. */
         fun write(l: AiList): String {
             fun side(m: Map<Use, List<Model>>) = Use.entries.associate { u -> u.id to m[u].orEmpty().map { x ->
-                linkedMapOf<String, Any?>("id" to x.id).apply { if (!x.think) put("think", false); if (x.maxIn > 0) put("max_in", x.maxIn); if (x.maxOut > 0) put("max_out", x.maxOut); if (x.voice.isNotEmpty()) put("voice", x.voice); if (x.ref.isNotEmpty()) { put("ref", x.ref); put("ref_text", x.refText) } } } }
+                linkedMapOf<String, Any?>("id" to x.id).apply { if (!x.think) put("think", false); if (x.maxIn > 0) put("max_in", x.maxIn); if (x.maxOut > 0) put("max_out", x.maxOut); if (x.voice.isNotEmpty()) put("voice", x.voice); if (x.ref.isNotEmpty()) { put("ref", x.ref); put("ref_text", x.refText) }; if (x.how.isNotEmpty()) put("how", x.how) } } }
             return MiniJson.write(linkedMapOf("format" to FORMAT, "free" to side(l.free), "credit" to side(l.credit)))
         }
     }

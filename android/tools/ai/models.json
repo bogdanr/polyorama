@@ -31,7 +31,8 @@
     "ref_text": "Ana are trei mere și îi dă unul fratelui ei. Câte mere îi rămân?"
    }
   ],
-  "listen": []
+  "listen": [],
+  "lesson": []
  },
  "credit": {
   "talk": [
@@ -77,6 +78,18 @@
    },
    {
     "id": "qwen/qwen-audio-3.1-asr-flash"
+   }
+  ],
+  "lesson": [
+   {
+    "id": "google/gemini-3.8-flash-lite-tts",
+    "voice": "Kore",
+    "how": "Native, natural standard pronunciation of the text's language, no foreign accent. A warm, clear, encouraging teacher speaking to a child of eight, unhurried and friendly"
+   },
+   {
+    "id": "fish-audio/s3-pro:free",
+    "ref": "ai/voice/ro-1.mp3",
+    "ref_text": "Ana are trei mere și îi dă unul fratelui ei. Câte mere îi rămân?"
    }
   ]
  }

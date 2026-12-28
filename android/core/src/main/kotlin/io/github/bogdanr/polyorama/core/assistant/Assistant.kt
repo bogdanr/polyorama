@@ -61,6 +61,7 @@ object Assistant {
     val FONO = Provider("fono", "fono", Format.OPENAI, Auth.BEARER, null, "/v1/chat/completions", "/v1/models", ownKey = false, picks = false)
     val OPENROUTER = Provider("openrouter", "OpenRouter", Format.OPENAI, Auth.BEARER, "openrouter.ai",
         "https://openrouter.ai/api/v1/chat/completions", "https://openrouter.ai/api/v1/key", ownKey = true,
+        // The usual one is AiList's for the Studio; this is asked for only by a page that kept it.
         model = "deepseek/deepseek-v4.1-flash-1017")
     /**
      * Groq, with a key of its own (owner 2026-12-05: "separately allow connecting a groq key ...

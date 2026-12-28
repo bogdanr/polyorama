@@ -25,7 +25,8 @@ class Cloud(
     val said: (Int) -> Unit,
 )
 
-class CloudLink(private val c: Cloud) : FonoLink {
+class CloudLink(private val c: Cloud, private val voice: Use = Use.SPEAK) : FonoLink {
+    override val teacher get() = CloudLink(c, Use.LESSON)
     override val where get() = "openrouter.ai"
     override val listens get() = c.list.of(Use.LISTEN, c.credit).isNotEmpty()
     override val cloud get() = true
@@ -96,9 +97,10 @@ class CloudLink(private val c: Cloud) : FonoLink {
         } finally { h.disconnect() }
     }
 
-    override fun speak(text: String): Fono.Pcm = each(Use.SPEAK, "speech") { m ->
+    override fun speak(text: String): Fono.Pcm = each(voice, "speech") { m ->
         val o = JSONObject().put("model", m.id).put("input", text).put("response_format", "pcm")
         if (m.voice.isNotEmpty()) o.put("voice", m.voice)
+        if (m.how.isNotEmpty()) o.put("instructions", m.how)
         if (m.ref.isNotEmpty()) {
             val b = c.refFile(m.ref) ?: throw IOException("the reference voice did not come")
             o.put("input_references", JSONArray().put(JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", Base64.encodeToString(b, Base64.NO_WRAP)).put("format", "mp3")))

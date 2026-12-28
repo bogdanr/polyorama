@@ -246,6 +246,7 @@ class AgentService : Service() {
     val connections by lazy { RoomConnections(this) }
     /** The room's assistant: the one AI connection of the home (plan studio-inputs v1, A). */
     val assistant by lazy { io.github.bogdanr.polyorama.agent.assistant.RoomAssistant(this) }
+    val keyShare by lazy { io.github.bogdanr.polyorama.agent.assistant.KeySharing(this) }
     val homeAi by lazy { io.github.bogdanr.polyorama.agent.assistant.HomeAi(this) }
     /** The Muse S headband's streams for screens and toys (Muse plan v1). */
     val muse by lazy { io.github.bogdanr.polyorama.agent.muse.MuseHub(this) }

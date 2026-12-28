@@ -348,7 +348,7 @@ class RoomConnections(private val svc: AgentService) {
         "providers" to Assistant.PROVIDERS.map { p ->
             // model_setting: where its model is kept (null: nothing to choose); model: the home's choice for it
             Json.obj("id" to p.id, "name" to p.name, "key" to p.ownKey, "address" to (p === Assistant.OLLAMA),
-                "model_setting" to p.modelSetting, "model" to svc.assistant.modelOf(p), "model_default" to p.model)
+                "model_setting" to p.modelSetting, "model" to svc.assistant.modelOf(p), "model_default" to svc.assistant.usualModel(p))
         },
     )
 
@@ -398,11 +398,13 @@ class RoomConnections(private val svc: AgentService) {
                 Connections.PHOTOS -> svc.immich.handle("POST", "/api/immich/key",
                     (if (clear) mapOf("clear" to "1") else mapOf("key" to k)) + ("target" to "self"), caller)?.code == 200
                 Connections.CAMERAS -> if (clear) svc.kinect.frigate.clearKey() else svc.kinect.frigate.setKey(k)
-                Connections.ASSISTANT -> if (clear) { svc.assistant.keyFor(pid!!).clear(); true } else svc.assistant.keyFor(pid!!).set(k)
+                // Sent by a projector that found this one without it: only the key the home has now.
+                Connections.ASSISTANT -> if (q["share"] == "1" && !svc.keyShare.wanted(pid!!, k)) return bad("not the home's key") else if (clear) { svc.assistant.keyFor(pid!!).clear(); true } else svc.assistant.keyFor(pid!!).set(k)
                 else -> if (clear) { svc.entity.key.clear(); true } else svc.entity.key.set(k)
             }
         } catch (e: Exception) { false }
         if (!here) return bad("this does not look like a ${product(s)} key")
+        if (pid != null) svc.keyShare.changed(pid, byPerson = q["local"] != "1" && !caller.startsWith("peer"), cleared = clear)
         AgentLog.add("connections: ${product(s)} key ${if (clear) "cleared" else "set"} by $caller")
         probes.remove(s.id)
         changed()

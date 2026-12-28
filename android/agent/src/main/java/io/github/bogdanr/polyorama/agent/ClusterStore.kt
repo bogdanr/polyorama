@@ -509,7 +509,8 @@ class ClusterStore(private val svc: AgentService, val unitId: String) {
     fun leave(why: String, block: Boolean = false): Identity {
         val left = identity.clusterId
         val keep = doc.entries().filter { !it.deleted && !it.key.startsWith(Keys.MEMBER) && it.key != Keys.FOUNDED &&
-            !it.key.startsWith(io.github.bogdanr.polyorama.core.catalog.HomeHas.PREFIX) }
+            !it.key.startsWith(io.github.bogdanr.polyorama.core.catalog.HomeHas.PREFIX) &&
+            !it.key.startsWith(io.github.bogdanr.polyorama.core.assistant.KeyShare.PREFIX) }
         identity = Identity.create(rnd)
         saveIdentity()
         doc.clear()

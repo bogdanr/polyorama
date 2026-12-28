@@ -828,7 +828,7 @@ export async function roomCan(projector, signal, again = false) {
   if (!r) return null
   if (r.can && !again) return r.can
   const can = await probeBrain(projector, r, signal)
-  await projector.json('/api/settings', { method: 'POST', body: { assistant_can: [r.provider, r.model || '', can.tools ? 1 : 0, can.sees === true ? 1 : can.sees === false ? 0 : '?'].join('|') } }).catch(() => {})
+  await projector.json('/api/settings', { method: 'POST', body: { assistant_can: [r.provider, r.model || r.model_default || '', can.tools ? 1 : 0, can.sees === true ? 1 : can.sees === false ? 0 : '?'].join('|') } }).catch(() => {})
   r = await loadRoom(projector)
   return r?.can || can
 }

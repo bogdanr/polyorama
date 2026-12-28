@@ -214,6 +214,8 @@ interface FonoLink {
     val cloud: Boolean get() = false
     /** Few requests a day: only what is about to be heard is asked for, nothing ahead. */
     val frugal: Boolean get() = false
+    /** The same, for a lesson read aloud ([CloudLink] has another voice for it; fono has one). */
+    val teacher: FonoLink get() = this
     fun transcribe(pcm: ShortArray, n: Int, rate: Int, language: String?): String
     /** The reply to the last user turn of [history]; [onText] gets it as it comes. */
     fun answer(system: String, history: List<Pair<String, String>>, conversationId: String, onText: (String) -> Unit): String

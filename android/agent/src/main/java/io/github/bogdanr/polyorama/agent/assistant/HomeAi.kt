@@ -34,12 +34,27 @@ class HomeAi(private val svc: AgentService) {
 
     private fun key(): String? = svc.assistant.keyFor(Assistant.OPENROUTER.id).get()
 
+    private val rich get() = account?.credit == true && SystemClock.elapsedRealtime() >= poorUntil &&
+        !(Sys.devBuild(svc) && Sys.getprop("debug.polyorama.no_fono") == "free")
+
+    /** An answer's code, from whoever asked with the home's account. */
+    fun said(code: Int) {
+        if (code == 402) { poorUntil = SystemClock.elapsedRealtime() + POOR_MS; AgentLog.add("home ai: no credit, free models for a while") }
+    }
+
+    /** The Studio's models, best first. [wait]: a moment for the account to be known (blocking), so a home with credit is not given a free model just after start. */
+    fun studio(wait: Boolean): List<AiList.Model> {
+        key()?.let(::look)
+        if (wait) { var n = 0; while (asking.get() && account == null && n++ < 40) Thread.sleep(150) }
+        return list.of(AiList.Use.STUDIO, rich || (!wait && account == null))
+    }
+    fun studioKnows(id: String) = list.knows(AiList.Use.STUDIO, id)
+
     /** Null without a key. An account not asked about yet counts as a free one: nothing is spent on a guess. */
     fun cloud(): Cloud? {
         val k = key() ?: return null
         look(k)
-        val now = SystemClock.elapsedRealtime()
-        return Cloud(k, account?.credit == true && now >= poorUntil && !(Sys.devBuild(svc) && Sys.getprop("debug.polyorama.no_fono") == "free"), list, ::ref) { code -> if (code == 402) { poorUntil = SystemClock.elapsedRealtime() + POOR_MS; AgentLog.add("home ai: no credit, free models for a while") } }
+        return Cloud(k, rich, list, ::ref, ::said)
     }
 
     /** Asks about the account and the list, apart, when it is time (at once for a new key). */

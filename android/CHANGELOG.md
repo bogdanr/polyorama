@@ -13,6 +13,8 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-28
 - en: A projector on the floor or ceiling stays lit while you set its corners, and Back on another projector no longer takes the grid away
   ro: Un proiector pe podea sau pe tavan rămâne aprins cât îi pui colțurile, iar Înapoi pe alt proiector nu mai ascunde grila
+- en: A projector that was off when the assistant's key was set gets it from the others when it comes back; the Studio picks a good model by itself when none was chosen
+  ro: Un proiector care era oprit când s-a pus cheia asistentului o primește de la celelalte când revine; Studioul alege singur un model bun când nu ai ales tu unul
 - en: A home without fono can use its OpenRouter account: the entity answers and the lessons are read aloud; talking to it needs credit in the account
   ro: O casă fără fono își poate folosi contul OpenRouter: entitatea răspunde și lecțiile sunt citite cu voce; ca să te audă, contul are nevoie de credit
 - en: Learn: encouragements, the times tables and small sums are spoken in every home, in English or Romanian, without fono

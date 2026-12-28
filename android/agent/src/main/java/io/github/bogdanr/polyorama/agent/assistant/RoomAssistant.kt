@@ -52,7 +52,8 @@ class AssistantKey(ctx: Context, id: String) {
  *
  *   GET  /api/assistant                 which service, its model (the home's choice and the usual one),
  *                                       whether it is ready (no secrets)
- *   POST /api/assistant/chat[?model=]   the body = the provider's chat request; the answer is streamed
+ *   POST /api/assistant/chat[?model=]   the body = the provider's chat request; the answer is streamed (OpenRouter
+ *                                       with no model chosen by the home, or model=auto: the list's, [listed])
  *   POST /api/assistant/relay           {"url", "method", "headers", "body" | "body_base64"}: another call
  *                                       to the SAME provider's host with the room's key (the Studio's
  *                                       image and voice tools use the same account)
@@ -65,6 +66,8 @@ class RoomAssistant(private val svc: AgentService) {
         val stream: (OutputStream.() -> Unit)? = null,
         /** Headers of the provider's answer a caller needs: how long to wait when it is busy. */
         val headers: List<Pair<String, String>> = emptyList(),
+        /** Lets go of an answer nobody will read. */
+        val drop: () -> Unit = {},
     ) {
         constructor(code: Int, json: String) : this(code, json.toByteArray())
     }
@@ -80,6 +83,13 @@ class RoomAssistant(private val svc: AgentService) {
     /** The model the home chose for the provider in use (each provider keeps its own); empty: its usual one. */
     fun model(): String = modelOf(provider())
     fun modelOf(p: Assistant.Provider?): String = p?.modelSetting?.let { svc.store.effectiveCluster(it) }.orEmpty().trim()
+
+    /** The model asked for when the home chose none: OpenRouter's comes from the bucket's list ([HomeAi]). */
+    fun usualModel(p: Assistant.Provider?): String = when {
+        p == null -> ""
+        p === Assistant.OPENROUTER -> svc.homeAi.studio(wait = false).firstOrNull()?.id ?: p.model
+        else -> p.model
+    }
 
     /** The home's addresses of a local provider, the one to try first in front; empty for a cloud one. */
     private fun bases(p: Assistant.Provider): List<String> = when {
@@ -144,7 +154,7 @@ class RoomAssistant(private val svc: AgentService) {
     }
 
     /** What the chosen provider and model were found able to do; null: nobody found out yet. */
-    fun can(): Assistant.Can? = provider()?.let { Assistant.can(svc.store.effectiveCluster(Assistant.CAN), it.id, model()) }
+    fun can(): Assistant.Can? = provider()?.let { Assistant.can(svc.store.effectiveCluster(Assistant.CAN), it.id, model().ifEmpty { usualModel(it) }) }
 
     fun statusJson(): Json.Obj {
         val l = local()
@@ -155,7 +165,7 @@ class RoomAssistant(private val svc: AgentService) {
             "can" to can?.let { Json.obj("tools" to it.tools, "sees" to it.sees) },
             "provider" to (p?.id ?: Assistant.NONE), "name" to p?.name, "format" to p?.format?.id,
             // model: what the home chose ("" = the usual one, model_default)
-            "model" to model(), "model_default" to p?.model.orEmpty(),
+            "model" to model(), "model_default" to usualModel(p),
             "ready" to ready, "key_needed" to l.keyNeeded, "key_set" to l.keySet,
             // the same host a page may reach with the room's key through /relay
             "host" to p?.host,
@@ -182,6 +192,7 @@ class RoomAssistant(private val svc: AgentService) {
         if (!p.keyless && k == null) return err(409, "the ${p.name} key is missing: add it in Settings › Connections")
         if (body.isEmpty()) return err(400, "the body is the chat request in ${p.name}'s format")
         val model = q["model"]?.trim()?.takeIf { it.isNotEmpty() } ?: model().ifEmpty { p.model }
+        if (p === Assistant.OPENROUTER && (model().isEmpty() || q["model"] == "auto")) listed(p, k!!, body)?.let { return it }
         val list = bases(p)
         if (p.host == null && list.isEmpty()) return err(409, "no address for ${p.name}: add it in Settings › Connections")
         var last: IOException? = null
@@ -194,6 +205,33 @@ class RoomAssistant(private val svc: AgentService) {
             }
         }
         return err(502, "${p.name} did not answer: ${last?.javaClass?.simpleName}: ${last?.message}")
+    }
+
+    /**
+     * OpenRouter for a home that chose no model: the list's, best first, the next one when one is busy, gone or the
+     * account has no credit for it, each with its price ceiling. Null: the page asks for a model of its own choice.
+     */
+    private fun listed(p: Assistant.Provider, k: String, body: ByteArray): Out? {
+        val o = try { JSONObject(String(body, Charsets.UTF_8)) } catch (e: org.json.JSONException) { return err(400, "the body is not JSON") }
+        val asked = o.optString("model")
+        if (asked !in setOf("", "auto", p.model) && !svc.homeAi.studioKnows(asked)) return null
+        val given = o.optJSONObject("provider")
+        var last: Out? = null
+        var gone: IOException? = null
+        for (m in svc.homeAi.studio(wait = true)) {
+            o.put("model", m.id)
+            val pr = JSONObject(given?.toString() ?: "{}")
+            if (m.maxIn > 0 || m.maxOut > 0) pr.put("max_price", JSONObject().apply { if (m.maxIn > 0) put("prompt", m.maxIn); if (m.maxOut > 0) put("completion", m.maxOut) })
+            if (pr.length() > 0) o.put("provider", pr) else o.remove("provider")
+            val a = try {
+                forward(p, Assistant.chat(p, k, null, m.id)!!, "POST", listOf("Content-Type" to "application/json"), o.toString().toByteArray(), "chat ${m.id}")
+            } catch (e: IOException) { gone = e; continue }
+            last?.drop?.invoke()
+            last = a
+            svc.homeAi.said(a.code)
+            if (a.code != 402 && a.code != 404 && Assistant.trouble(a.code) == null) return a
+        }
+        return last ?: err(502, "${p.name} did not answer: ${gone?.javaClass?.simpleName}: ${gone?.message}")
     }
 
     private fun relay(body: ByteArray): Out {
@@ -249,7 +287,7 @@ class RoomAssistant(private val svc: AgentService) {
         val pass = listOfNotNull(c.getHeaderField("Retry-After")?.trim()?.takeIf { it.length in 1..40 && it.all { ch -> ch.code in 32..126 } }?.let { "Retry-After" to it })
         // The path only: never a query, a header or a body.
         AgentLog.add("assistant: $what ${p.id} ${url.host}${url.path} -> $code")
-        return Out(code, ByteArray(0), type, headers = pass, stream = {
+        return Out(code, ByteArray(0), type, headers = pass, drop = { c.disconnect() }, stream = {
             try {
                 val inp = if (code < 400) c.inputStream else c.errorStream
                 val buf = ByteArray(16 * 1024)

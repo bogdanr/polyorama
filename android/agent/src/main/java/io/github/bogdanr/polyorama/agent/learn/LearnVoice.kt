@@ -255,7 +255,7 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
         val said = lang()
         // A person's own words are never asked for there.
         val fixed = if (keep && cast != null) FixedVoice.fetch("speech/$cast/$said/${hash("$said|$text")}", svc.cacheDir) else null
-        val link = if (fixed != null) null else svc.entity.link() ?: run { lastError = "no fono found"; failed[text] = System.currentTimeMillis(); return null }
+        val link = if (fixed != null) null else svc.entity.link()?.teacher ?: run { lastError = "no fono found"; failed[text] = System.currentTimeMillis(); return null }
         // Nor sent to an account on the internet; and one with few requests a day records nothing ahead.
         if (link != null && link.cloud && !keep) { lastError = "free text is read by fono only"; return null }
         if (link != null && link.frugal && text !in wanted) return null
