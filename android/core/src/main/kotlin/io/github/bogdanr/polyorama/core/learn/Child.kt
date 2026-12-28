@@ -1,5 +1,6 @@
 package io.github.bogdanr.polyorama.core.learn
 
+import io.github.bogdanr.polyorama.core.learn.exam.Program
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -26,6 +27,10 @@ data class Child(
     val preview: Boolean = false,
     /** Confirmed heights, oldest first. */
     val stature: List<Sample> = emptyList(),
+    /** What they learn for, chosen by the parent. */
+    val program: Program = Program.GENERAL,
+    /** The random code this child's answers are shared under ([Share]); "" = the parent has not agreed. */
+    val share: String = "",
 ) {
     /** A confirmed height: [cm] at wall-clock [tMs]. */
     data class Sample(val tMs: Long, val cm: Int)
@@ -34,7 +39,8 @@ data class Child(
         "name" to name, "grade" to "$grade", "accent" to "$accent", "daily" to "$dailyMin", "cap" to "$capMin",
         "preview" to if (preview) "1" else "0",
         "h" to stature.takeLast(MAX_STATURE).joinToString(",") { "${it.tMs / 1000}:${it.cm}" },
-    ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        "program" to program.id, "share" to share,
+    ).filter { (k, v) -> v.isNotEmpty() || k !in LATER }.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
 
     /** With a new confirmed height; keeps the last [MAX_STATURE], at most one per day. */
     fun withStature(tMs: Long, cm: Int): Child {
@@ -49,6 +55,8 @@ data class Child(
         const val DAILY_MIN = 15
         const val CAP_MIN = 40
         const val NAME_MAX = 24
+        /** Left out while empty: most children have neither. */
+        private val LATER = setOf("program", "share")
         private const val DAY_MS = 86_400_000L
         private val ID = Regex("[a-z0-9]{4,16}")
 
@@ -77,6 +85,8 @@ data class Child(
                     val cm = s.substringAfter(':', "").toIntOrNull()
                     if (t == null || cm == null || cm !in 60..230) null else Sample(t * 1000, cm)
                 }.sortedBy { it.tMs }.takeLast(MAX_STATURE),
+                program = Program.of(m["program"]),
+                share = m["share"]?.takeIf(Share::isCode).orEmpty(),
             )
         } catch (e: IllegalArgumentException) {
             null

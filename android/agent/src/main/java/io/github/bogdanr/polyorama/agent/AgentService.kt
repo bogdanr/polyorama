@@ -188,6 +188,18 @@ class AgentService : Service() {
     /** Archaeology packs on this unit (plan archeology v1). */
     lateinit var arch: io.github.bogdanr.polyorama.agent.archeology.AgentArchStore
     lateinit var updater: io.github.bogdanr.polyorama.agent.update.Updater
+    /**
+     * Tastez is in Romanian: while the launcher speaks another language and nobody here learns yet, its card stays out of the
+     * menu. Learn is always there: its exam lessons are in English too.
+     */
+    private fun lessonsHidden(): Set<String> {
+        if (io.github.bogdanr.polyorama.agent.launcher.LauncherPrefs(this).lang.resolved() == io.github.bogdanr.polyorama.agent.launcher.Lang.RO) return emptySet()
+        val learns = store.doc.live(io.github.bogdanr.polyorama.core.learn.Child.KEY).any {
+            io.github.bogdanr.polyorama.core.learn.Child.decode(it.key.removePrefix(io.github.bogdanr.polyorama.core.learn.Child.KEY), it.value)?.preview == false
+        } || store.doc.live(io.github.bogdanr.polyorama.core.learn.Guest.KEY).any()
+        return if (learns) emptySet() else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)
+    }
+
     lateinit var stats: io.github.bogdanr.polyorama.agent.stats.Stats
     val statsIfStarted get() = if (::stats.isInitialized) stats else null
     val updaterIfStarted get() = if (::updater.isInitialized) updater else null
@@ -521,7 +533,7 @@ class AgentService : Service() {
         cluster.hidden = {
             val rel = runCatching { io.github.bogdanr.polyorama.core.learn.Releases.decode(store.doc.get(io.github.bogdanr.polyorama.core.learn.Releases.KEY)) }.getOrNull()
             (if (rel?.state(io.github.bogdanr.polyorama.core.learn.Pack.TYPING) == io.github.bogdanr.polyorama.core.learn.Release.RELEASED) emptySet()
-            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)) + homeFacts.hidden()
+            else setOf(io.github.bogdanr.polyorama.core.catalog.Catalog.TYPING)) + homeFacts.hidden() + lessonsHidden()
         }
         homeFacts.start()
         room.onChange(roomToRemote)

@@ -10,6 +10,11 @@ import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.photos.ImmichService.Out
 import io.github.bogdanr.polyorama.core.learn.Answer
 import io.github.bogdanr.polyorama.core.learn.Child
+import io.github.bogdanr.polyorama.core.learn.exam.Bilingual
+import io.github.bogdanr.polyorama.core.learn.exam.ExamComposer
+import io.github.bogdanr.polyorama.core.learn.exam.ExamReport
+import io.github.bogdanr.polyorama.core.learn.exam.ExamSkill
+import io.github.bogdanr.polyorama.core.learn.exam.Program
 import io.github.bogdanr.polyorama.core.learn.Composer
 import io.github.bogdanr.polyorama.core.learn.Guest
 import io.github.bogdanr.polyorama.core.learn.Pack
@@ -34,7 +39,7 @@ import kotlin.random.Random
  *   POST /api/learn/child?[id=]&name=&grade=&accent=[&daily=&cap=&preview=0|1]   add (no id) or change a child;
  *                                      preview=1: the adult test profile, which sees what is not released yet
  *   POST /api/learn/forget?id=         drop a child's profile (their answers stay in the log)
- *   POST /api/learn/open[?child=][&skill=]   open Învățăm on this wall, for that child if given; skill= (a test
+ *   POST /api/learn/open[?child=][&skill=][&lang=en|ro]   open Învățăm on this wall, for that child if given; skill= (a test
  *                                      profile only): straight into a round of that skill, to try something new
  *   POST /api/learn/release?pack=voice|read|problems|typing&state=released|preview   release a pack to the children, or take it back
  *   POST /api/learn/say?text=          the wall's voice reads a line (an adult checking fono from here)
@@ -76,12 +81,18 @@ class LearnService(private val svc: AgentService) {
         svc.store.onChange { es ->
             if (es.any { it.key.startsWith(Child.KEY) || it.key.startsWith(Guest.KEY) || it.key == Releases.KEY }) publish()
             // Tastez's menu card shows once its pack is released (plan typing-v1), Learn's with the first child.
-            if (es.any { it.key == Releases.KEY || it.key.startsWith(Child.KEY) }) runCatching { svc.cluster.relayout() }
+            if (es.any { it.key == Releases.KEY || it.key.startsWith(Child.KEY) || it.key.startsWith(Guest.KEY) || it.key.endsWith("lang") }) runCatching { svc.cluster.relayout() }
         }
         // Replay the log now, off the main thread, so the wall never waits for it.
         Thread({ try { log } catch (e: Exception) { AgentLog.add("learn: log not read (${e.message})") } }, "learn-log").start()
         sync.start()
+        share.start()
     }
+
+    /** What the parents agreed to send ([LearnShare]). */
+    private val share = LearnShare(svc, { log }, ::children)
+
+    private fun romanian() = trainersLang(svc) == Lang.RO
 
     /** Another wall's answers arrived ([LearnSync]): the parent page reads again. */
     fun changed() = publish()
@@ -160,6 +171,7 @@ class LearnService(private val svc: AgentService) {
     fun roundEnd(child: String, skill: String, points: Int, steps: Int, done: Boolean) {
         log.add { Rec.RoundEnd(it, System.currentTimeMillis(), child, skill, points, steps, done) }
         publish()
+        share.poke()
     }
 
     fun signal(child: String, kind: String, value: Long) { log.add { Rec.Signal(it, System.currentTimeMillis(), child, kind, value) } }
@@ -192,6 +204,7 @@ class LearnService(private val svc: AgentService) {
                 method == "POST" && path == "/api/learn/forget" -> {
                     val c = child(q["id"]) ?: return err(404, "no such child")
                     svc.store.put(Child.key(c.id), null, "learn forget by $caller")
+                    if (c.share.isNotEmpty()) share.forget(c.share)
                     ok(overview())
                 }
                 method == "POST" && path == "/api/learn/open" -> {
@@ -201,6 +214,8 @@ class LearnService(private val svc: AgentService) {
                     // A round of one skill straight away: only for the adult test profile (the children follow the sky).
                     val skill = q["skill"]?.takeIf { it.isNotEmpty() }
                     if (skill != null && (c?.preview != true || Skills.of(skill) == null)) return err(400, "skill= is for a test profile and a known skill")
+                    // The lesson in one language, whatever the home's: a test profile too.
+                    testLang = if (c?.preview == true) Lang.entries.firstOrNull { it.tag != null && it.tag == q["lang"] } else null
                     svc.catalog.openLearn(id, skill)
                     AgentLog.add("learn: open by $caller")
                     ok(Json.obj("ok" to true))
@@ -270,10 +285,18 @@ class LearnService(private val svc: AgentService) {
         val preview = q["preview"]?.let { it == "1" || it == "true" } ?: old?.preview ?: false
         // Said by a parent: it stands for everything the camera read before.
         val height = q["height"]?.takeIf { it.isNotEmpty() }?.let { h -> h.toIntOrNull()?.takeIf { it in 80..200 } ?: return err(400, "height=80..200") }
+        // A child in the 8th grade starts with it (owner 2026-12-28); the parent may choose the general lessons.
+        val was = old?.program ?: Program.GENERAL
+        val offer = if (grade == ExamSkill.GRADES.last && old?.grade != grade) Program.RO_EN8_2027 else was
+        val program = (q["program"]?.let { Program.of(it) } ?: offer).takeIf { grade in ExamSkill.GRADES } ?: Program.GENERAL
+        val agreed = q["share"]?.let { it == "1" || it == "true" } ?: old?.share?.isNotEmpty() ?: false
+        val code = if (!agreed || preview) "" else old?.share?.ifEmpty { null } ?: LearnShare.newCode()
         val c = (old ?: Child(newId(), name, grade, accent))
-            .copy(name = name, grade = grade, accent = accent, dailyMin = daily, capMin = cap, preview = preview)
+            .copy(name = name, grade = grade, accent = accent, dailyMin = daily, capMin = cap, preview = preview, program = program, share = code)
             .let { if (height == null) it else it.copy(stature = listOf(Child.Sample(System.currentTimeMillis(), height))) }
+        old?.share?.takeIf { it.isNotEmpty() && it != code }?.let(share::forget)
         save(c, if (old == null) "learn add child by $caller" else "learn change child by $caller")
+        if (code.isNotEmpty()) share.poke()
         return ok(overview())
     }
 
@@ -304,6 +327,9 @@ class LearnService(private val svc: AgentService) {
             "children" to list,
             "guests" to guestList,
             "packs" to Pack.entries.filter { it.changeable }.map { Json.obj("id" to it.id, "state" to rel.state(it).id) },
+            "programs" to Program.entries.filter { it != Program.GENERAL }.map { it.id },
+            // The general lessons are in Romanian whatever the language here: the page says so before a child is added.
+            "romanian" to romanian(),
             "voice" to voice.status(),
             "wall" to Json.obj("open" to w.open, "child" to w.child, "screen" to w.screen),
             "accents" to (0..5).map { "#%06X".format(Locale.US, Design.accent(it) and 0xFFFFFF) },
@@ -318,12 +344,13 @@ class LearnService(private val svc: AgentService) {
             val st = kid?.skill(s.id)
             val state = when {
                 st == null || st.firstTotal == 0 -> "new"
+                s is ExamSkill -> if (!st.mastered) "learning" else if (kid.exam[s]?.dueOn(today) == true) "due" else "mastered"
                 st.mastered && now - st.lastMs > DUE_MS -> "due"
                 st.mastered -> "mastered"
                 else -> "learning"
             }
             Json.obj(
-                "id" to s.id, "title" to s.title, "format" to s.format.id, "track" to s.track.id, "pack" to s.pack.id, "state" to state,
+                "id" to s.id, "title" to Bilingual.title(s, !romanian()), "format" to s.format.id, "track" to s.track.id, "pack" to s.pack.id, "state" to state,
                 "answers" to (st?.firstTotal ?: 0), "right" to (st?.firstRight ?: 0),
                 "recent" to st?.recentAccuracy()?.takeIf { !it.isNaN() },
                 // Facts: fast yet? (null = no speed goal). Drumul: the typical miss, share of the line.
@@ -348,8 +375,24 @@ class LearnService(private val svc: AgentService) {
             "today" to Json.obj("minutes" to ((t?.activeMs ?: 0L) / 60_000), "lesson_minutes" to ((t?.lessonMs ?: 0L) / 60_000), "rounds" to (t?.rounds ?: 0), "points" to (t?.points ?: 0)),
             "next" to Composer.suggest(kid, c.grade, today, sees).map { it.id },
             "skills" to skills,
+            "program" to c.program.id, "shares" to c.share.isNotEmpty(),
+            "exam" to if (c.program != Program.GENERAL && sees(Pack.EXAM)) examJson(kid, today) else null,
             "days" to days,
             "typing" to if (sees(Pack.TYPING)) typingJson(p, c.id, c.grade, guest = false, now) else null,
+        )
+    }
+
+    /** Where a child stands with the exam: the starting test, the points on what can be checked, the weeks, the slips that repeat. */
+    private fun examJson(kid: Progress.Kid?, today: Long): Json.Obj {
+        val topics = kid?.exam.orEmpty()
+        val (at, of) = ExamComposer.step(kid)
+        val pts = ExamReport.points(topics)
+        return Json.obj(
+            "test" to if (ExamComposer.probing(kid)) Json.obj("round" to at, "of" to of) else null,
+            "points" to pts?.let { Json.obj("value" to it.value, "lo" to it.lo, "hi" to it.hi, "of" to 2 * ExamReport.PART_POINTS, "numbers" to it.numbers, "geometry" to it.geometry) },
+            "known" to topics.values.count { it.known }, "topics" to ExamSkill.entries.size,
+            "weeks" to ExamReport.weeks(topics.values, today).map { (d, right, all) -> Json.obj("week" to LocalDate.ofEpochDay(d).toString(), "right" to right, "answers" to all) },
+            "mistakes" to ExamReport.mistakes(topics).map { Json.obj("name" to it.kind.name(!romanian()), "topic" to Bilingual.title(it.topic, !romanian()), "missed" to it.missed, "of" to it.of) },
         )
     }
 
@@ -382,6 +425,10 @@ class LearnService(private val svc: AgentService) {
     private fun publish() {
         try { Events.publish("learn", Json.write(Json.obj("wall" to wall.screen, "child" to wall.child))) } catch (_: Exception) {}
     }
+
+    /** The language a test profile's lesson was opened in; null = the home's. */
+    @Volatile var testLang: Lang? = null
+        private set
 
     companion object {
         /** The language Sport and the coach speak and write: the home's (setting `lang`). */

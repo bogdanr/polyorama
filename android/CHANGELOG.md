@@ -11,6 +11,12 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-28
+- en: Lessons for the Romanian national exam (Evaluarea Națională 2027), maths, subjects I and II: a child in the 8th grade gets a starting test, then practises what they don't know, from the exam's level up; the parent's page shows the points so far. In Romanian or English, as the projector is set
+  ro: Lecții pentru Evaluarea Națională 2027, matematică, Subiectele I și II: copilul de clasa a VIII-a primește un test inițial, apoi exersează ce nu știe, de la nivelul examenului în sus; pagina părintelui arată punctele de până acum. În română sau în engleză, după limba proiectorului
+- en: Lessons: one switch on a child's page sends the lesson answers, without the name, so we can improve the lessons; it is off until a parent turns it on, and turning it off deletes them
+  ro: Lecții: un comutator pe pagina copilului trimite răspunsurile, fără nume, ca să îmbunătățim lecțiile; e oprit până îl pornește părintele, iar oprirea le șterge
+- en: The other lessons and typing stay in Romanian: with another language set, the typing card shows only once a child is added
+  ro: Celelalte lecții și „Tastez” rămân în română: cu altă limbă setată, cardul „Tastez” apare doar după ce adaugi un copil
 - en: Pairing: the projector shows only the code, big and in its colour, and it has 4 digits instead of 6. After five wrong codes pairing waits a minute
   ro: Asociere: proiectorul arată doar codul, mare și în culoarea lui, cu 4 cifre în loc de 6. După cinci coduri greșite, asocierea așteaptă un minut
 - en: Sport and the basketball coach have their own voices, in the language of the home, also without fono

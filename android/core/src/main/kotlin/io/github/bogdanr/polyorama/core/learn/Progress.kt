@@ -179,6 +179,9 @@ class Progress(
         /** Tastez (plan typing-v1): keys, games, the best races. */
         val typing = io.github.bogdanr.polyorama.core.learn.typing.TypingState()
 
+        /** The exam's topics ([io.github.bogdanr.polyorama.core.learn.exam.ExamTopic]). */
+        val exam = HashMap<io.github.bogdanr.polyorama.core.learn.exam.ExamSkill, io.github.bogdanr.polyorama.core.learn.exam.ExamTopic>()
+
         /** The writers whose open session is Tastez. */
         internal val typingOn = HashSet<String>()
 
@@ -293,6 +296,7 @@ class Progress(
             }
         }
         if (a.attempt == Attempt.GUIDED) s.guidedRun = if (a.ok) s.guidedRun + 1 else 0
+        if (a.attempt == Attempt.RETEST) (s.def as? io.github.bogdanr.polyorama.core.learn.exam.ExamSkill)?.let { kid.exam[it]?.settle(a.item, a.ok) }
         if (a.attempt != Attempt.FIRST) return
         if (s.def is ProblemSkill) { s.missedWhole = !a.ok; s.guidedRun = 0 }
         s.firstTotal++
@@ -313,6 +317,13 @@ class Progress(
         s.days += d
         s.countDay(d)
         kid.day(d).apply { firstTotal++; if (a.ok) firstRight++ }
+        // An exam topic is known only while it is remembered.
+        (s.def as? io.github.bogdanr.polyorama.core.learn.exam.ExamSkill)?.let { topic ->
+            val t = kid.exam.getOrPut(topic) { io.github.bogdanr.polyorama.core.learn.exam.ExamTopic() }
+            t.first(a.item, a.ok, d)
+            s.masteredMs = if (!t.known) 0L else if (s.masteredMs > 0) s.masteredMs else a.tMs
+            return
+        }
         // A table stage: known when every one of its facts is automatic (owner: "he knows it when he is quick").
         val table = s.def as? TableSkill
         if (table != null) {

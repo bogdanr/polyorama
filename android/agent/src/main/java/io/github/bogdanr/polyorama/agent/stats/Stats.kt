@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * [Telemetry][io.github.bogdanr.polyorama.agent.Telemetry]'s sampler looks at the wall every 15 s while it is lit
  * ([look]); what counts and when it is sent is core's [UsageStats] and [ReportPace]. Never told: anything labelled 18+,
  * names (projector, room, Wi-Fi, devices), the unit's id, installed moods (they count as `mood`) or apps we do not
- * know (`app:other`), and nothing from lessons or the headband.
+ * know (`app:other`), and nothing from lessons (a parent may share those apart: LearnShare) or the headband.
  *
  *   GET  /api/stats           on, the id, the last day sent, and the report exactly as it would go out now
  *   POST /api/stats/forget    turns it off in the whole home and deletes what its projectors sent
@@ -136,7 +136,8 @@ class Stats(private val svc: AgentService) {
         synchronized(s) { pace.failed(mono, calm) }
     }
 
-    private fun post(path: String, body: String): Pair<Int, String> {
+    /** Off the main thread. Also carries what [io.github.bogdanr.polyorama.agent.learn.LearnShare] sends, to its own address and table. */
+    internal fun post(path: String, body: String): Pair<Int, String> {
         val c = URL((Sys.getprop("debug.polyorama.stats_url").trim().ifEmpty { SERVER }) + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"; c.doOutput = true

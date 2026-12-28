@@ -1,8 +1,11 @@
 // Polyorama's usage statistics (README.md here).
 //   POST /v1/report   a projector's totals, day by day; sending a day again replaces it
 //   POST /v1/forget   {"id"}: deletes everything that projector sent
+//   POST /v1/lessons  a child's lesson answers, when the parent turned that on (lessons.js); /v1/lessons/forget {"code"}
 //   /admin            the dashboard, behind Cloudflare Access
 import page from './admin.html'
+import lessonsPage from './lessons.html'
+import * as lessons from './lessons.js'
 import { check, isId, netOf, MAX_BODY } from './report.js'
 import { firsts, projector, projectors, span, usage, RANGES } from './queries.js'
 
@@ -11,10 +14,10 @@ const json = (o, status = 200) => new Response(JSON.stringify(o) + '\n', {
 })
 const no = (status, error) => json({ ok: false, error }, status)
 
-async function body(request) {
-  if (Number(request.headers.get('content-length')) > MAX_BODY) return null
+async function body(request, max = MAX_BODY) {
+  if (Number(request.headers.get('content-length')) > max) return null
   const text = await request.text()
-  if (text.length > MAX_BODY) return null
+  if (text.length > max) return null
   try { return JSON.parse(text) } catch { return null }
 }
 
@@ -63,16 +66,35 @@ async function forget(request, env, ip) {
   return json({ ok: true })
 }
 
+/** The address is only counted against the minute's limit, never kept. */
+async function lesson(request, env, ip, path) {
+  const forget = path === '/v1/lessons/forget'
+  if (!(await env[forget ? 'FORGETS' : 'REPORTS'].limit({ key: `lessons ${netOf(ip)}` })).success) return no(429, 'too many')
+  const raw = await body(request, lessons.MAX_LESSONS), now = Date.now()
+  if (forget) {
+    if (!lessons.isCode(raw?.code)) return no(400, 'code')
+    await env.DB.batch(lessons.forgetting(env.DB, raw.code, now))
+    return json({ ok: true })
+  }
+  const r = lessons.check(raw, now)
+  if (typeof r === 'string') return no(400, r)
+  const why = await lessons.store(env.DB, r, now, Number(env.NEW_PER_DAY))
+  // Deleted: taken and thrown away, so the projector doesn't try for ever.
+  return why === 'tomorrow' ? no(429, why) : json({ ok: true })
+}
+
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+const html = text => new Response(text, { headers: {
+  'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': CSP,
+} })
+
 async function admin(request, env, path) {
   if (request.method === 'GET') {
     const q = new URL(request.url).searchParams
-    if (path === '/admin') {
-      return new Response(page, { headers: {
-        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
-      } })
-    }
+    if (path === '/admin') return html(page)
+    if (path === '/admin/lessons') return html(lessonsPage)
     const now = Date.now(), today = new Date(now).toISOString().slice(0, 10)
+    if (path === '/admin/api/lessons') return cached('lessons', 600, q.has('fresh'), () => lessons.summary(env.DB))
     if (path === '/admin/api/projectors') return json(await projectors(env.DB))
     if (path === '/admin/api/projector') return isId(q.get('id')) ? json(await projector(env.DB, q.get('id'), now)) : no(400, 'id')
     if (path === '/admin/api/firsts') return cached(`firsts/${today}`, 6 * 3600, q.has('fresh'), () => firsts(env.DB, now))
@@ -115,7 +137,7 @@ async function admin(request, env, path) {
   return no(404, 'not found')
 }
 
-/** What one kind of answer (there are six) may read in a day, of the 5 million rows that are free. */
+/** What one kind of answer (there are seven) may read in a day, of the 5 million rows that are free. */
 const ROWS_A_DAY = 800_000
 
 /** An answer is kept for [keepS], and the longer the more rows it read, so reloading the page stays free at any size. */
@@ -136,6 +158,7 @@ export default {
     const ip = request.headers.get('cf-connecting-ip') ?? '?'
     try {
       if (request.method === 'POST' && path === '/v1/report') return await report(request, env, ip)
+      if (request.method === 'POST' && (path === '/v1/lessons' || path === '/v1/lessons/forget')) return await lesson(request, env, ip, path)
       if (request.method === 'POST' && path === '/v1/forget') return await forget(request, env, ip)
       if (path === '/admin' || path.startsWith('/admin/')) return ctx.access ? await admin(request, env, path) : no(403, 'login')
     } catch (e) {

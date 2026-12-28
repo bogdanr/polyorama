@@ -1,5 +1,8 @@
 package io.github.bogdanr.polyorama.core.learn
 
+import io.github.bogdanr.polyorama.core.learn.exam.ExamComposer
+import io.github.bogdanr.polyorama.core.learn.exam.ExamMath
+import io.github.bogdanr.polyorama.core.learn.exam.ExamSkill
 import io.github.bogdanr.polyorama.core.photos.Rng
 import kotlin.math.abs
 
@@ -94,6 +97,8 @@ object Composer {
         val st = kid?.skill(skill.id)
         if (skill is TableSkill) return Tables.round(skill, kid, grade, rng, size)
         if (skill == MethodSkill) return methods(st, rng, size)
+        if (skill == ExamMath) return ExamComposer.round(kid, progress.dayOf(nowMs), rng)
+        if (skill is ExamSkill) return ExamComposer.topic(kid, skill, rng)
         val theta = st?.theta?.value ?: Elo.TARGET_DELTA
         fun p(it: Item, th: Double = theta) = Elo.pRight(th - progress.beta(it.key, it.beta))
 

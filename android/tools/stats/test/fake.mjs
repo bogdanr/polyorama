@@ -40,7 +40,7 @@ const limiter = limit => {
 
 export function server() {
   const db = new DatabaseSync(':memory:')
-  db.exec(file('migrations/0001_init.sql') + file('migrations/0002_mine.sql') + file('migrations/0003_health.sql'))
+  db.exec(file('migrations/0001_init.sql') + file('migrations/0002_mine.sql') + file('migrations/0003_health.sql') + file('migrations/0004_lessons.sql'))
   const env = {
     DB: {
       prepare: sql => new Statement(db, sql),

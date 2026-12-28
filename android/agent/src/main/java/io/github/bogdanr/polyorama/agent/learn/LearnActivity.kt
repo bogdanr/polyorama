@@ -42,6 +42,12 @@ import io.github.bogdanr.polyorama.core.learn.Round
 import io.github.bogdanr.polyorama.core.learn.Skill
 import io.github.bogdanr.polyorama.core.learn.Skills
 import io.github.bogdanr.polyorama.core.learn.Track
+import io.github.bogdanr.polyorama.core.learn.exam.Bilingual
+import io.github.bogdanr.polyorama.core.learn.exam.Exam
+import io.github.bogdanr.polyorama.core.learn.exam.ExamComposer
+import io.github.bogdanr.polyorama.core.learn.exam.ExamMath
+import io.github.bogdanr.polyorama.core.learn.exam.MathText
+import io.github.bogdanr.polyorama.core.learn.exam.Program
 import io.github.bogdanr.polyorama.core.learn.body.Lanes
 import io.github.bogdanr.polyorama.core.learn.body.Line
 import io.github.bogdanr.polyorama.core.photos.Rng
@@ -52,7 +58,8 @@ import kotlin.math.sin
 
 /**
  * Învățăm on the wall (plan learn-v1 §1.3, learn-v2): who is learning → their sky → a round → its end →
- * the sky. In Romanian whatever the wall's language: the children and every question are Romanian.
+ * the sky. The general lessons are in Romanian whatever the wall's language; a child who learns for the exam gets the
+ * wall's own language, Romanian or English (owner 2026-12-28), and so do the screens before a child is chosen.
  *
  * One way to play everywhere (§1.1 rule 1): walk under what you choose and jump (Kinect), or ← → OK
  * (remote); both work at once, standing still never answers. Masa (word problems) is seated: the remote.
@@ -135,6 +142,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     /** A word problem's step was put to the child: the idle exit counts from here too (the worked example and the
      *  wall's own steps take a minute or more without a key, which left a child thinking under two minutes). */
     private var askedAt = 0L
+    /** An exam question is being worked out, on paper too: the time counts as learning until then. */
+    private var thinkUntil = 0L
     private var lastTick = 0L
     private var activeMs = 0L
     private var rounds = 0
@@ -143,7 +152,10 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     /** The wall speaks for this child (the voice pack released, or the preview profile). */
     private var voiceOn = false
 
-    init { setBackgroundColor(Color.BLACK) }
+    init { setBackgroundColor(Color.BLACK); isFocusable = true; isFocusableInTouchMode = true }
+
+    /** While an answer is written, a keyboard's digits and Backspace are ours (as in Tastez); otherwise they stay the room's. */
+    override fun onCheckIsTextEditor(): Boolean = (stage as? ExamRound)?.writing == true
 
     private val learn get() = svc?.learn
 
@@ -190,7 +202,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         val skill = askedSkill
         asked = null; askedSkill = null
         // Before anyone is chosen only a released voice speaks.
-        voiceOn = l.releases().state(Pack.VOICE) == Release.RELEASED
+        english = LearnService.trainersLang(context) != Lang.RO
+        voiceOn = !english && l.releases().state(Pack.VOICE) == Release.RELEASED
         when {
             a != null -> choose(a, "web", skill)
             kids.isEmpty() -> go(Empty())
@@ -219,7 +232,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             minutesBefore = learn?.lessonMinutesToday(c.id) ?: 0
             learn?.sessionStart(c.id, source)
         }
-        voiceOn = learn?.releases()?.sees(c, Pack.VOICE) == true
+        english = c.program != Program.GENERAL && learn?.releases()?.sees(c, Pack.EXAM) == true &&
+            (learn?.testLang?.takeIf { c.preview } ?: LearnService.trainersLang(context)) != Lang.RO
+        voiceOn = !english && learn?.releases()?.sees(c, Pack.VOICE) == true
         // Only the lesson's wall stays lit (owner 2026-12-09); the adult preview profile is a test and leaves the room be.
         svc?.let { if (c.preview) LessonRoom.end(it) else LessonRoom.begin(it) }
         val sky = Sky(c)
@@ -239,6 +254,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         stage = s
         stageAt = SystemClock.elapsedRealtime()
         lanes = null; lanesFor = null; lastLane = -1
+        thinkUntil = 0
         learn?.showing(child?.id, s.name)
         // After the old screen's voice stopped: what the new one says first.
         s.enter(stageAt)
@@ -265,7 +281,13 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     /** A round's lines recorded ahead while it starts. */
     private fun prefetch(lines: Collection<String>) { if (voiceOn) learn?.voice?.prefetch(lines.filter { it.isNotBlank() }) }
 
-    private fun str(res: Int, vararg args: Any): String = context.getString(res, *args)
+    /** This child's lessons are in English ([choose]); the voice speaks Romanian only, so it is silent then. */
+    private var english = false
+    private val inEnglish by lazy { L10n.wrap(context, Lang.EN) }
+
+    private fun str(res: Int, vararg args: Any): String = (if (english) inEnglish else context).getString(res, *args)
+
+    private fun title(s: Skill): String = Bilingual.title(s, english)
 
     // ---- Drawing ----------------------------------------------------------------------------------
 
@@ -284,7 +306,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     private fun frame(c: Canvas) {
         val now = SystemClock.elapsedRealtime()
         attach()
-        if (child != null && now - lastTouch < ACTIVE_GAP_MS && lastTick > 0) activeMs += now - lastTick
+        if (child != null && (now - lastTouch < ACTIVE_GAP_MS || now < thinkUntil) && lastTick > 0) activeMs += now - lastTick
         lastTick = now
         kinect(now)
         c.save()
@@ -397,6 +419,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         val now = SystemClock.elapsedRealtime()
         touched(now)
         val st = stage
+        if (st is ExamRound && st.typed(code, e, now)) return true
         return when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> { st.step(-1, e.repeatCount > 0); true }
             KeyEvent.KEYCODE_DPAD_RIGHT -> { st.step(1, e.repeatCount > 0); true }
@@ -597,6 +620,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 val st = k?.skill(s.id)
                 s to when {
                     st == null || st.firstTotal == 0 -> "new"
+                    s.track == Track.EXAM -> if (st.mastered) "mastered" else "learning"
                     st.mastered && now - st.lastMs > LearnService.DUE_MS -> "due"
                     st.mastered -> "mastered"
                     else -> "learning"
@@ -652,7 +676,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             // The voice names the card the child rests on (a 7-year-old reads its name slowly).
             if (focus != spokenFocus && now - stageAt > 500 && now - focusAt > 350) {
                 spokenFocus = focus
-                say(if (focus == 0) "${str(R.string.learn_continue)}: ${f.title}" else f.title)
+                say(if (focus == 0) "${str(R.string.learn_continue)}: ${title(f)}" else title(f))
             }
             cardMeter(c, CARD_Y, accent)
             if (focus == 0 && ringFrom > 0 && now >= ringFrom) {
@@ -662,13 +686,13 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             }
             kit.label.color = Design.TEXT
             // Under the focused card, kept inside the safe margin (an end card's long title would run off the wall).
-            val label = if (focus == 0) str(R.string.learn_continue) else f.title
+            val label = if (focus == 0) str(R.string.learn_continue) else title(f)
             val lx = centres[focus].coerceIn(Design.SAFE + kit.label.measureText(label) / 2, Design.W - Design.SAFE - kit.label.measureText(label) / 2)
             c.drawText(label, lx, LABEL_Y, kit.label)
             if (focus == 0) {
                 kit.hint.color = Design.DIM
-                val hx = centres[focus].coerceIn(Design.SAFE + kit.hint.measureText(f.title) / 2, Design.W - Design.SAFE - kit.hint.measureText(f.title) / 2)
-                c.drawText(f.title, hx, LABEL_Y + 44f, kit.hint)
+                val hx = centres[focus].coerceIn(Design.SAFE + kit.hint.measureText(title(f)) / 2, Design.W - Design.SAFE - kit.hint.measureText(title(f)) / 2)
+                c.drawText(title(f), hx, LABEL_Y + 44f, kit.hint)
             }
             if (minutesToday() >= kid.dailyMin) {
                 kit.hint.color = accent
@@ -707,6 +731,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 .filter(::drawable)
             if (items.isEmpty()) return
             go(when (s.track) {
+                Track.EXAM -> ExamRound(kid, s, items, s == ExamMath && l.log.read { p -> ExamComposer.probing(p.kids[kid.id]) })
                 Track.LINE -> Walk(kid, s, items)
                 Track.BUILD -> Build(kid, s, items)
                 Track.PROBLEMS, Track.METHODS -> Desk(kid, s, items, l.log.read { p -> Fading.plan(s, p.kids[kid.id]?.skill(s.id)) })
@@ -759,6 +784,17 @@ class LearnView(private val act: Activity, private var asked: String?, private v
                 c.drawLine(cx - 52f * s, cy - 16f * s, cx + 4f * s, cy - 16f * s, kit.line)
                 c.drawLine(cx - 52f * s, cy + 16f * s, cx + 36f * s, cy + 16f * s, kit.line)
                 c.drawLine(cx + 52f * s, cy - 24f * s, cx + 52f * s, cy + 24f * s, kit.line)
+            }
+            Track.EXAM -> kit.run {
+                line.strokeWidth = Design.STROKE
+                c.drawLine(cx - 46f * s, cy + 2f * s, cx - 34f * s, cy - 4f * s, line)
+                c.drawLine(cx - 34f * s, cy - 4f * s, cx - 20f * s, cy + 28f * s, line)
+                c.drawLine(cx - 20f * s, cy + 28f * s, cx - 2f * s, cy - 30f * s, line)
+                c.drawLine(cx - 2f * s, cy - 30f * s, cx + 48f * s, cy - 30f * s, line)
+                reading.color = line.color
+                reading.textSize = 50f * s
+                c.drawText("x", cx + 22f * s, cy + 24f * s, reading)
+                reading.textSize = WallKit.WORD
             }
             Track.TABLE -> {
                 kit.reading.color = kit.line.color
@@ -1865,6 +1901,218 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         }
     }
 
+    /**
+     * An exam question: its text at the left, its figure at the right, A to D and "Nu știu" below; ← → OK, or the letter on
+     * a keyboard. With a keyboard a whole number is written instead, so it can't be guessed; an arrow brings the options.
+     * After a miss the way stays until OK: at this age they read at their own pace. A missed kind comes back three
+     * questions later with other numbers, except in the starting test, which only finds out.
+     */
+    private inner class ExamRound(val kid: Child, val skill: Skill, val items: List<Item>, val test: Boolean) : Stage() {
+        override val name = "round"
+        val accent = Design.accent(kid.accent)
+        val round = Round(items.size, redo = false, retest = !test)
+        val step = if (test) learn?.log?.read { ExamComposer.step(it.kids[kid.id]) } else null
+        var item = shown(items[0])
+        val q get() = item.exam!!
+        var focus = -1
+        var picked = -1
+        var ok = false
+        var since = SystemClock.elapsedRealtime()
+        /** The way is on the wall, waiting for OK. */
+        var way = false
+        var nextAt = 0L
+        var why = ""
+        var text = ""
+        var options = !keyboardHere()
+        val writing get() = !way && nextAt == 0L && !options && q.whole != null
+        val glow = Glow(Exam.OPTIONS + 1)
+        private fun shown(i: Item) = if (english) Exam.inEnglish(i) else i
+
+        override fun enter(now: Long) { asked(now); requestFocus() }
+
+        private fun asked(now: Long) {
+            val st = round.step
+            item = items[st.item].let { if (st.retest) Exam.byKey(Exam.sibling(it.key)) ?: it else it }.let(::shown)
+            focus = -1; picked = -1; way = false; nextAt = 0; why = ""; text = ""
+            options = !keyboardHere()
+            since = now
+            askedAt = now + THINK_MS
+            thinkUntil = now + THINK_MS
+        }
+
+        override fun draw(c: Canvas, now: Long) {
+            if (nextAt in 1..now) { nextAt = 0; next(now); return }
+            glow.step(now) { k -> if (way) item.choices.getOrNull(k) == item.answer else if (picked >= 0) k == picked else k == focus }
+            header(c, kid, round, round.step.item, -1)
+            kit.hint.color = Design.DIM
+            val top = if (step != null) str(R.string.learn_exam_test, step.first, step.second) else Skills.of(item.skill)?.let(::title).orEmpty()
+            kit.hint.textAlign = android.graphics.Paint.Align.RIGHT
+            c.drawText(top, Design.W - Design.SAFE, 72f, kit.hint)
+            kit.hint.textAlign = android.graphics.Paint.Align.CENTER
+            val a = WallKit.ease((now - since) / 180f)
+            val w = if (q.figure.isEmpty()) Design.W - 2 * Design.SAFE else 700f
+            // A fraction's parts stay readable: its line is drawn larger.
+            val size = if ('{' in item.prompt || item.prompt.length < 90) 42f else Design.LABEL
+            kit.para.color = Design.withAlpha(Design.TEXT, a)
+            if (q.figure.isNotEmpty()) kit.figure(c, q.figure, accent, a)
+            if (way) {
+                var y = 160f
+                kit.para.color = Design.TEXT
+                y = kit.mathPara(c, str(R.string.learn_exam_right, item.answer), Design.SAFE, y, kit.para, 42f, w) + 14f
+                if (why.isNotEmpty()) {
+                    kit.para.color = accent
+                    y = kit.mathPara(c, why, Design.SAFE, y, kit.para, Design.LABEL, w) + 14f
+                }
+                kit.para.color = Design.TEXT
+                for (s in q.steps) y = kit.mathPara(c, s, Design.SAFE, y, kit.para, 38f, w) + 6f
+            } else kit.mathPara(c, item.prompt, Design.SAFE, 160f, kit.para, size, w)
+            if (writing || (picked < 0 && nextAt > 0 && text.isNotEmpty())) write(c, now) else cards(c)
+            if (way) {
+                kit.hint.color = Design.TEXT
+                c.drawText(str(R.string.learn_exam_next), Design.W / 2, 690f, kit.hint)
+            } else if (!writing) hint(c, now, R.string.learn_hint_remote, 690f)
+        }
+
+        private fun cards(c: Canvas) {
+            val rect = RectF()
+            var x = Design.SAFE
+            for (k in 0..Exam.OPTIONS) {
+                val last = k == Exam.OPTIONS
+                val cw = if (last) 172f else 237f
+                val p = glow.v[k]
+                rect.set(x + 4f - 4f * p, EXAM_Y - 48f - 4f * p, x + cw - 4f + 4f * p, EXAM_Y + 48f + 4f * p)
+                if ((way || nextAt > 0) && k == picked && !ok) {
+                    kit.line.strokeWidth = 3f; kit.line.color = Design.DIM
+                    c.drawRoundRect(rect, Design.CARD_RADIUS, Design.CARD_RADIUS, kit.line)
+                } else kit.look.draw(c, rect, accent, p)
+                val s = if (last) str(R.string.learn_exam_dont_know) else item.choices[k]
+                val ns = MathText.parse(s)
+                // The menu's weight: the light face is lost on a lit card.
+                val ink = kit.label
+                ink.color = Design.mix(if (last) Design.DIM else Design.TEXT, CardLook.ON_LIT, p)
+                var size = if (last) 30f else 40f
+                val room = cw - 28f
+                val tw = kit.mathWidth(ns, ink, size)
+                if (tw > room) size = (size * room / tw).coerceAtLeast(Design.BODY)
+                kit.math(c, ns, x + (cw - kit.mathWidth(ns, ink, size)) / 2, EXAM_Y + size * 0.34f, ink, size)
+                if (!last) {
+                    kit.hint.color = if (k == focus && picked < 0) Design.TEXT else Design.DIM
+                    c.drawText("${'A' + k}", x + cw / 2, EXAM_Y - 66f, kit.hint)
+                }
+                x += cw + EXAM_GAP
+            }
+        }
+
+        private fun write(c: Canvas, now: Long) {
+            val unit = item.answer.removePrefix(io.github.bogdanr.polyorama.core.learn.exam.num(q.whole ?: 0))
+            kit.hint.color = Design.DIM
+            c.drawText(str(R.string.learn_exam_write), Design.W / 2, EXAM_Y - 74f, kit.hint)
+            val rect = RectF(Design.W / 2 - 170f, EXAM_Y - 50f, Design.W / 2 + 170f, EXAM_Y + 50f)
+            kit.look.draw(c, rect, accent, if (nextAt > 0) 1f else 0f)
+            kit.para.color = if (nextAt > 0) CardLook.ON_LIT else Design.TEXT
+            val shown = text.replace('-', '−') + (if (nextAt == 0L && now / 500 % 2 == 0L) "|" else "")
+            val tw = kit.mathWidth(MathText.parse(text.replace('-', '−') + unit), kit.para, 48f)
+            kit.math(c, MathText.parse(shown), Design.W / 2 - tw / 2, EXAM_Y + 17f, kit.para, 48f)
+            if (unit.isNotEmpty()) kit.math(c, MathText.parse(unit), Design.W / 2 + tw / 2 - kit.mathWidth(MathText.parse(unit), kit.para, 48f), EXAM_Y + 17f, kit.para, 48f)
+            kit.hint.color = Design.DIM
+            c.drawText(str(R.string.learn_exam_write_hint), Design.W / 2, 690f, kit.hint)
+        }
+
+        /** A keyboard's key: a digit while writing, A to D while choosing. */
+        fun typed(code: Int, e: KeyEvent, now: Long): Boolean {
+            if (way || nextAt > 0) return false
+            if (writing) {
+                val ch = when (code) {
+                    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> '0' + (code - KeyEvent.KEYCODE_0)
+                    in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> '0' + (code - KeyEvent.KEYCODE_NUMPAD_0)
+                    KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> '-'
+                    KeyEvent.KEYCODE_DEL -> { text = text.dropLast(1); return true }
+                    else -> return false
+                }
+                if (ch == '-' && text.isNotEmpty() || text.length >= 6) return true
+                text += ch
+                return true
+            }
+            val k = code - KeyEvent.KEYCODE_A
+            if (k !in 0 until Exam.OPTIONS || e.repeatCount > 0) return false
+            commit(k, Input.REMOTE, now)
+            return true
+        }
+
+        override fun step(dir: Int, fast: Boolean) {
+            if (way || nextAt > 0) return
+            // The remote in hand: the options, for this question.
+            if (writing) { options = true; return }
+            val n = Exam.OPTIONS + 1
+            focus = if (focus < 0) (if (dir > 0) 0 else n - 1) else (focus + dir).coerceIn(0, n - 1)
+            sfx.focus()
+        }
+
+        override fun ok(now: Long) {
+            when {
+                way -> { way = false; next(now) }
+                nextAt > 0 -> {}
+                writing -> {
+                    val v = text.toIntOrNull()
+                    if (text.isNotEmpty() && v == null) return
+                    answer(if (v == null) Exam.DONT_KNOW else if (v == q.whole) item.answer else text.replace('-', '−'), now)
+                }
+                focus < 0 -> step(1, false)
+                else -> commit(focus, Input.REMOTE, now)
+            }
+        }
+
+        override fun commit(k: Int, input: Input, now: Long) {
+            picked = k; focus = k
+            answer(item.choices.getOrNull(k) ?: Exam.DONT_KNOW, now)
+        }
+
+        private fun answer(given: String, now: Long) {
+            ok = item.right(given)
+            // Logged in Romanian whatever was shown: one question, one set of answers.
+            val said = item.choices.indexOf(given).takeIf { english && it >= 0 }?.let { Exam.byKey(item.key)?.choices?.get(it) } ?: given
+            log(kid, skill, item, said, ok, since, round.attempt, Input.REMOTE)
+            thinkUntil = 0
+            round.answer(ok)
+            if (ok) { sfx.right(); nextAt = now + 1000; return }
+            sfx.look()
+            // A written slip that is one of the options has a reason too.
+            why = Exam.why(item, given).ifEmpty { q.options.firstOrNull { o -> o.text.startsWith(given) && !o.text.drop(given.length).take(1).any { it.isDigit() || it == ',' } }?.why.orEmpty() }.takeIf { given != Exam.DONT_KNOW }.orEmpty()
+            if (why.isNotEmpty()) why = "$given: $why"
+            way = true
+            // Reading the way is learning too.
+            thinkUntil = now + 90_000
+        }
+
+        private fun next(now: Long) {
+            if (round.advance()) { asked(now); return }
+            rounds++
+            learn?.roundEnd(kid.id, skill.id, round.points, round.steps, true)
+            sfx.end()
+            go(End(kid, skill, round, items, false))
+        }
+
+        override fun back(): Boolean {
+            learn?.roundEnd(kid.id, skill.id, round.points, round.pos, false)
+            go(Sky(kid))
+            return true
+        }
+    }
+
+    private var kbAt = 0L
+    private var kbHere = false
+    /** Is a real keyboard connected? */
+    private fun keyboardHere(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (kbAt > 0 && now - kbAt < 2000) return kbHere
+        kbAt = now
+        kbHere = android.view.InputDevice.getDeviceIds().any { id ->
+            val d = android.view.InputDevice.getDevice(id) ?: return@any false
+            d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC && !d.isVirtual && (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || d.isExternal)
+        }
+        return kbHere
+    }
+
     private enum class DeskState { READ, WORK_ASK, WORK_SHOW, ASK, RIGHT, WRONG, SOLVED }
 
     /** The end of a round: the points, what was learnt, then the sky again. */
@@ -1885,6 +2133,9 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             fun join(xs: List<String>) = if (xs.size < 2) xs.joinToString("") else xs.dropLast(1).joinToString(", ") + and + xs.last()
             val walk = skill.format == Format.WALK
             when {
+                // The topics to come back to, not the questions.
+                skill.track == Track.EXAM -> items.filterIndexed { i, _ -> round.mark(i) == Round.Mark.MISS }.mapNotNull { Skills.of(it.skill)?.let(::title) }.distinct().take(3)
+                    .let { if (it.isEmpty()) "" else str(R.string.learn_exam_more, join(it)) }
                 // A word problem is too long for one line: the points say it.
                 skill.track == Track.PROBLEMS -> ""
                 round.learned.isNotEmpty() && walk -> str(
@@ -1905,7 +2156,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         }
 
         override fun enter(now: Long) {
-            say(if (newStar) "${str(R.string.learn_new_star)} ${skill.title}." else points)
+            say(if (newStar) "${str(R.string.learn_new_star)} ${title(skill)}." else points)
             if (!newStar && line.isNotEmpty()) sayNext(line)
         }
 
@@ -1913,7 +2164,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             header(c, kid, round, -1, -1)
             kit.title.color = Design.TEXT
             c.drawText(if (newStar) str(R.string.learn_new_star) else points, Design.W / 2, 220f, kit.title)
-            val sub = if (newStar) skill.title else line
+            val sub = if (newStar) title(skill) else line
             if (sub.isNotEmpty()) {
                 kit.msg.color = Design.TEXT
                 kit.fitted(c, sub, Design.W / 2, 290f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
@@ -2006,6 +2257,11 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         const val END_MS = 4500L
         const val HINT_AFTER_MS = 7000L
         const val ACTIVE_GAP_MS = 60_000L
+        /** An exam question may be worked out on paper this long before the wall takes the child for gone. */
+        const val THINK_MS = 300_000L
+        /** The exam's answers: the middle of their row, the space between them. */
+        const val EXAM_Y = 592f
+        const val EXAM_GAP = 16f
         const val IDLE_EXIT_MS = 180_000L
         /** A screen waits this long at most past its time for a sentence to end. */
         const val MAX_WAIT_MS = 15_000L

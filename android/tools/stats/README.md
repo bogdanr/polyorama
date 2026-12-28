@@ -17,7 +17,7 @@ It is on unless the home turns it off: Settings > System > Maintenance.
   this version in 7 days, free space, Wi-Fi signal. Only the latest is kept, on the projector's own row.
 - **Use**: for each day not sent yet, `{"travellers": [2, 30]}` = started twice, on the wall for 30 minutes. The day's
   totals are sent whole each time, so a report that is lost or repeated changes nothing.
-- **Never**: names, the unit's own ID, serial numbers, MAC addresses, anything labelled 18+, lesson results, headband signals.
+- **Never**: names, the unit's own ID, serial numbers, MAC addresses, anything labelled 18+, headband signals, or lesson results (see "Lessons").
 - The server stores the address and country the report came from; the projector does not send them.
 
 A projector sends after a minute of light, every 5 minutes for the first hour, every 15 after that, and when the lamp goes
@@ -36,6 +36,16 @@ under "How this is counted" there):
 
 Against made-up data: strict format, limits per network (reports a minute, new installs a day) and overall, and
 hiding or deleting on the dashboard. There is no key: the app is open source, so a determined person can still invent reports.
+
+## Lessons
+
+A parent can turn on "Send progress, to improve the lessons" for one child (off until then; its own agreement, apart from the
+statistics). `POST /v1/lessons` then takes the answers after each round: the question, what was given, right or not, the time,
+with the grade, the programme and the app's version, under a random code. Never the name, the height, the projector, the address or
+the country. Checked by `src/lessons.js`; `test/lessons.json` is a page of them, written by the app's own test. Turning it off
+sends `POST /v1/lessons/forget` with `{"code": …}`, which deletes them; nothing is kept longer than a year.
+
+`/admin/lessons` shows which questions are missed most and which wrong answers come again and again: those are the ones to look at.
 
 ## Work on it
 

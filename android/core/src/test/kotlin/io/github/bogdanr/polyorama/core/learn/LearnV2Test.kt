@@ -256,6 +256,7 @@ class LearnV2Test {
             for (done in 0..it.steps.size) {
                 val marks = Figure.of(p, done)
                 for (m in marks) when (m) {
+                    is Figure.Mark.Dash, is Figure.Mark.Arc -> error("a bar model has none")
                     is Figure.Mark.Bar -> {
                         assertTrue(m.l >= Figure.LEFT && m.r <= Figure.RIGHT && m.t >= Figure.TOP && m.b <= Figure.BOTTOM, "${it.key} $done $m")
                         assertTrue(m.r - m.l >= 40f, "a part too thin to see: ${it.key} $m")

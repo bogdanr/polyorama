@@ -13,7 +13,11 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
 const gradeName = g => g === 0 ? t('ln_grade_0') : g === 1 ? t('ln_grade_1') : t('ln_grade_n', ROMAN[g - 1], g)
 const STATES = { mastered: 'on', learning: '', due: 'alert', new: '' }
 
-function ChildForm({ child, accents, onSave, onCancel }) {
+/** The grades an exam's programme can be chosen in. */
+const EXAM_GRADES = [7, 8]
+const EXAM_DAILY = 30, EXAM_CAP = 60
+
+function ChildForm({ child, accents, programs, released, onSave, onCancel }) {
   const [name, setName] = useState(child?.name || '')
   const [grade, setGrade] = useState(child?.grade ?? 1)
   const [accent, setAccent] = useState(child?.accent ?? -1)
@@ -21,13 +25,27 @@ function ChildForm({ child, accents, onSave, onCancel }) {
   const [cap, setCap] = useState(child?.cap ?? 40)
   const [height, setHeight] = useState(child?.height ?? '')
   const [preview, setPreview] = useState(!!child?.preview)
+  const [program, setProgram] = useState(child?.program || '')
+  const [share, setShare] = useState(!!child?.shares)
   const [busy, setBusy] = useState(false)
+  // A child who has a programme keeps it, even one no longer offered.
+  const offered = [...new Set([...(programs || []), child?.program].filter(Boolean))]
+  const pickProgram = p => {
+    setProgram(p)
+    if (p && daily < EXAM_DAILY) { setDaily(EXAM_DAILY); if (cap < EXAM_CAP) setCap(EXAM_CAP) }
+  }
+  // The 8th grade starts with the exam; the parent can take the general lessons instead.
+  const pickGrade = g => {
+    setGrade(g)
+    if (g === EXAM_GRADES.at(-1) && !program && programs?.length) pickProgram(programs[0])
+  }
   const save = async e => {
     e.preventDefault()
     if (!name.trim()) return
     setBusy(true)
     try {
       await onSave({ ...(child ? { id: child.id } : {}), name: name.trim(), grade, ...(accent >= 0 ? { accent } : {}), daily, cap: Math.max(cap, daily), preview: preview ? 1 : 0,
+        program: EXAM_GRADES.includes(grade) ? program : '', share: share && !preview ? 1 : 0,
         ...(height && +height !== child?.height ? { height: +height } : {}) })
     } finally { setBusy(false) }
   }
@@ -36,8 +54,13 @@ function ChildForm({ child, accents, onSave, onCancel }) {
     <label class="f">${t('ln_name')}
       <input class="txt" maxlength="24" autocomplete="off" value=${name} onInput=${e => setName(e.target.value)} placeholder=${t('ln_name_hint')} /></label>
     <label class="f">${t('ln_grade')}
-      <select class="txt" value=${grade} onChange=${e => setGrade(+e.target.value)}>
+      <select class="txt" value=${grade} onChange=${e => pickGrade(+e.target.value)}>
         ${GRADES.map(g => html`<option value=${g}>${gradeName(g)}</option>`)}</select></label>
+    ${offered.length > 0 && EXAM_GRADES.includes(grade) && html`<label class="f">${t('ln_program')}
+      <select class="txt" name="program" value=${program} onChange=${e => pickProgram(e.target.value)}>
+        <option value="">${t('ln_program_general')}</option>
+        ${offered.map(p => html`<option value=${p}>${t('ln_program_' + p.replaceAll('-', '_'))}</option>`)}</select>
+      ${program && html`<span class="muted" style="font-size:13px">${t(released || preview ? 'ln_program_hint' : 'ln_program_test')}</span>`}</label>`}
     <div class="f">${t('ln_colour')}
       <div class="row" style="gap:10px;margin-top:6px">
         ${(accents || []).map((c, i) => html`<button type="button" aria-label=${t('ln_colour') + ' ' + (i + 1)} aria-pressed=${accent === i}
@@ -55,6 +78,9 @@ function ChildForm({ child, accents, onSave, onCancel }) {
     <label class="f" style="flex-direction:row;align-items:flex-start;gap:10px;margin-top:8px">
       <input type="checkbox" checked=${preview} onChange=${e => setPreview(e.target.checked)} style="margin-top:4px" />
       <span>${t('ln_preview')}<br /><span class="muted" style="font-size:13px">${t('ln_preview_hint')}</span></span></label>
+    ${!preview && html`<label class="f" style="flex-direction:row;align-items:flex-start;gap:10px;margin-top:8px">
+      <input type="checkbox" name="share" checked=${share} onChange=${e => setShare(e.target.checked)} style="margin-top:4px" />
+      <span>${t('ln_share')}<br /><span class="muted" style="font-size:13px">${t('ln_share_hint')}</span></span></label>`}
     <div class="row" style="justify-content:flex-end;margin-top:12px">
       ${onCancel && html`<button type="button" class="btn small" onClick=${onCancel}>${t('ln_cancel')}</button>`}
       <button class="btn small primary" disabled=${busy || !name.trim()}>${t('ln_save')}</button></div>
@@ -104,6 +130,27 @@ function Typing({ who, ty, colour, onOpen, onTry, preview }) {
   </div>`
 }
 
+/** The exam: the points on what the wall can check, the last weeks, the kinds of question missed again and again. */
+function Exam({ x, colour }) {
+  const weeks = x.weeks.some(w => w.answers)
+  return html`<div style="margin-top:12px;border-top:1px solid var(--faint,#2e2e2e);padding-top:10px">
+    ${x.test ? html`<div style="font-size:18px">${t('ln_exam_test', x.test.round, x.test.of)}</div>
+        <div class="muted" style="font-size:13px">${t('ln_exam_test_hint')}</div>`
+      : x.points && html`<div style="font-size:18px">${t('ln_exam_points', x.points.value, x.points.of)}</div>
+        <div style="font-size:14px;margin-top:2px">${t('ln_exam_parts', x.points.numbers, x.points.geometry)}</div>
+        <div class="muted" style="font-size:13px;margin-top:2px">${t('ln_exam_range', x.points.lo, x.points.hi)}</div>`}
+    ${!x.test && html`<div style="font-size:14px;margin-top:6px">${t('ln_exam_known', x.known, x.topics)}</div>`}
+    ${weeks && html`<div class="muted" style="font-size:13px;margin-top:10px">${t('ln_exam_weeks')}</div>
+      <div class="row" style="align-items:flex-end;gap:8px;height:84px;margin-top:4px">
+        ${x.weeks.map(w => { const p = w.answers ? Math.round(100 * w.right / w.answers) : 0
+          return html`<div style="flex:1;text-align:center;font-size:12px" title=${t('ln_exam_week_tip', new Date(w.week).toLocaleDateString(), w.right, w.answers)}>
+            ${w.answers ? p + '%' : ''}<div style=${`height:${Math.max(3, 0.6 * p)}px;border-radius:3px;background:${w.answers ? colour : 'var(--faint,#2e2e2e)'}`}></div></div>` })}
+      </div>`}
+    ${x.mistakes.length > 0 && html`<div style="font-size:14px;margin-top:10px">${t('ln_exam_mistakes')}</div>
+      <ul style="margin:4px 0 0;padding-left:20px;font-size:14px">${x.mistakes.map(m => html`<li title=${m.topic}>${t('ln_exam_missed', m.name, m.missed, m.of)}</li>`)}</ul>`}
+  </div>`
+}
+
 function GuestCard({ g, accents, onOpen, onForget }) {
   const colour = accents?.[g.accent] || '#3FD8E8'
   return html`<div class="card wide">
@@ -137,6 +184,7 @@ function ChildCard({ c, accents, onEdit, onForget, onOpen, onTry, onType, onType
         <button class="btn small danger" onClick=${() => onForget(c)}>${t('ln_forget')}</button></div>
     </div>
     <${Days} days=${c.days} colour=${colour} daily=${c.daily} />
+    ${c.exam && html`<${Exam} x=${c.exam} colour=${colour} />`}
     ${c.preview && html`<div class="muted" style="font-size:13px;margin-top:10px">${t('ln_try_hint')}</div>`}
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
       ${c.skills.map(s => {
@@ -153,7 +201,7 @@ function ChildCard({ c, accents, onEdit, onForget, onOpen, onTry, onType, onType
 
 const PACKS = {
   voice: ['ln_pack_voice', 'ln_pack_voice_hint'], read: ['ln_pack_read', 'ln_pack_read_hint'], problems: ['ln_pack_problems', 'ln_pack_problems_hint'],
-  typing: ['ln_pack_typing', 'ln_pack_typing_hint'], table: ['ln_pack_table', 'ln_pack_table_hint'],
+  typing: ['ln_pack_typing', 'ln_pack_typing_hint'], table: ['ln_pack_table', 'ln_pack_table_hint'], exam: ['ln_pack_exam', 'ln_pack_exam_hint'],
 }
 
 /** What the children get: each new pack in test until the parent releases it (plan v1 §1.5). */
@@ -221,17 +269,19 @@ export function Learn({ toast }) {
   }
   const kids = ov?.children || []
   const guests = ov?.guests || []
+  const examOut = ov?.packs?.some(p => p.id === 'exam' && p.state === 'released')
   return html`
     <div class="top"><h1>${t('ux_learn')}</h1></div>
     <p class="muted">${t('ln_hint')}</p>
+    ${ov && ov.romanian === false && html`<p>${t('ln_only_ro')}</p>`}
     <${Sec} icon="SPARK" title=${t('ln_children')} sub=${t('ln_children_hint')} />
     <div class="grid setgrid">
       ${kids.map(c => editing === c.id
-        ? html`<${ChildForm} key=${c.id} child=${c} accents=${ov.accents} onSave=${save} onCancel=${() => setEditing(null)} />`
+        ? html`<${ChildForm} key=${c.id} child=${c} accents=${ov.accents} programs=${ov.programs} released=${examOut} onSave=${save} onCancel=${() => setEditing(null)} />`
         : html`<${ChildCard} key=${c.id} c=${c} accents=${ov.accents} wall=${ov.wall} onEdit=${x => setEditing(x.id)} onForget=${forget} onOpen=${open} onTry=${tryOn}
             onType=${type} onTypeTry=${typeTry} />`)}
       ${(adding || (ov && !kids.length))
-        ? html`<${ChildForm} accents=${ov?.accents} onSave=${save} onCancel=${kids.length ? () => setAdding(false) : null} />`
+        ? html`<${ChildForm} accents=${ov?.accents} programs=${ov?.programs} released=${examOut} onSave=${save} onCancel=${kids.length ? () => setAdding(false) : null} />`
         : html`<div class="card wide"><button class="btn small" onClick=${() => setAdding(true)}>${t('ln_add')}</button></div>`}
     </div>
     ${guests.length > 0 && html`

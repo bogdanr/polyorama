@@ -1,5 +1,8 @@
 package io.github.bogdanr.polyorama.core.learn
 
+import io.github.bogdanr.polyorama.core.learn.exam.Exam
+import io.github.bogdanr.polyorama.core.learn.exam.ExamMath
+import io.github.bogdanr.polyorama.core.learn.exam.ExamSkill
 import io.github.bogdanr.polyorama.core.photos.Rng
 
 /**
@@ -38,7 +41,9 @@ enum class Track(val id: String) {
     /** Tabla înmulțirii, stage by stage ([TableSkill], 2026-12-12). */
     TABLE("table"),
     /** "Care metodă?": which method a word problem needs, and its first step ([MethodSkill], 2026-12-12). */
-    METHODS("methods");
+    METHODS("methods"),
+    /** One exam's questions, for a child whose parent chose its programme ([io.github.bogdanr.polyorama.core.learn.exam.Program]). */
+    EXAM("exam");
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
@@ -131,7 +136,7 @@ object MethodSkill : Skill {
 
 /** Every skill, by id; the tracks a child has; the items of any skill. */
 object Skills {
-    val all: List<Skill> = MathSkill.entries + ReadSkill.entries + ProblemSkill.entries + TableSkill.entries + MethodSkill
+    val all: List<Skill> = MathSkill.entries + ReadSkill.entries + ProblemSkill.entries + TableSkill.entries + MethodSkill + ExamSkill.entries + ExamMath
     private val byId: Map<String, Skill> = all.associateBy { it.id }
 
     fun of(id: String): Skill? = byId[id]
@@ -145,6 +150,7 @@ object Skills {
         Track.PROBLEMS -> if (grade in ProblemSkill.GRADES) ProblemSkill.entries.toList() else emptyList()
         Track.TABLE -> TableSkill.path(grade)
         Track.METHODS -> if (grade in ProblemSkill.GRADES) listOf(MethodSkill) else emptyList()
+        Track.EXAM -> if (grade in ExamSkill.GRADES) listOf(ExamMath) else emptyList()
     }
 
     /** The tracks a child in [grade] has, those whose pack they see. */
@@ -154,7 +160,7 @@ object Skills {
     /** The sky's stars: the maths path as before (its curriculum order), then reading and word problems. */
     fun stars(grade: Int, sees: (Pack) -> Boolean): List<Skill> =
         (MathSkill.path(grade).filter { it != MathSkill.MUL } + path(grade, Track.TABLE) + path(grade, Track.READ) + path(grade, Track.BUILD) +
-            path(grade, Track.PROBLEMS) + path(grade, Track.METHODS)).filter { sees(it.pack) }
+            path(grade, Track.PROBLEMS) + path(grade, Track.METHODS) + (if (grade in ExamSkill.GRADES) ExamSkill.entries else emptyList())).filter { sees(it.pack) }
 
     /** Every item of [skill] (cards freshly shuffled), or a fresh batch of a skill too large to list. */
     fun candidates(skill: Skill, rng: Rng): List<Item> = when (skill) {
@@ -173,6 +179,7 @@ object Skills {
         is ProblemSkill -> WordProblems.byKey(key)
         is TableSkill -> Tables.byKey(key, rng)
         MethodSkill -> WordProblems.method(key.substringAfter(':'))
+        is ExamSkill -> Exam.byKey(key)
         else -> null
     }
 

@@ -162,6 +162,8 @@ data class Item(
     val problem: Problem? = null,
     /** A new fact: the wall shows it (and its "Uite cum") before asking it; that first answer is not counted. */
     val intro: Boolean = false,
+    /** An exam question: its options, its way, its figure. */
+    val exam: io.github.bogdanr.polyorama.core.learn.exam.ExamQ? = null,
 ) {
     /** The cards in the order shown after [shift] rotations ([Round.shift]): each shift moves the right card. */
     fun shown(shift: Int): List<String> = rotate(choices, shift)

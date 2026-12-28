@@ -54,9 +54,10 @@ FIX = {
                                             {'id': 'line20', 'title': 'Drumul până la 20', 'format': 'walk', 'state': 'new', 'answers': 0, 'right': 0, 'recent': None}],
                                  'days': [{'day': '2026-11-%02d' % d, 'minutes': d % 4 * 5, 'rounds': d % 3, 'answers': 8, 'right': 6} for d in range(1, 15)],
                                  'typing': None}],
+                   'programs': ['ro-en8-2027'], 'romanian': False,
                    # Tastez (plan typing-v1): a guest who typed their name on a wall
                    'guests': [{'id': 'gst1abcd', 'name': 'Mara', 'accent': 2, 'since': 1765400000000, 'last': 1765450000000, 'typing': None}],
-                   'packs': [{'id': 'voice', 'state': 'preview'}, {'id': 'read', 'state': 'preview'}, {'id': 'problems', 'state': 'preview'}, {'id': 'typing', 'state': 'preview'}],
+                   'packs': [{'id': 'voice', 'state': 'preview'}, {'id': 'read', 'state': 'preview'}, {'id': 'problems', 'state': 'preview'}, {'id': 'typing', 'state': 'preview'}, {'id': 'exam', 'state': 'preview'}],
                    'voice': {'kept': 12, 'kept_kb': 900, 'spoken': 3, 'fono': None, 'last_error': None},
                    'wall': {'open': False, 'child': None, 'screen': ''},
                    'accents': ['#3FD8E8', '#FFB54A', '#FF5CA8', '#A6E86B', '#A88BFF', '#5A9BFF']},
@@ -368,6 +369,10 @@ def _typing(known, placed):
                       'accuracy': (0.97 - (i % 4) * 0.03) if i < known else None, 'ms': 900 if i < known else None} for i, k in enumerate(keys)],
             'days': [{'day': '2026-11-%02d' % d, 'runs': d % 3, 'chars': 120, 'best_cpm': d * 3 % 50, 'accuracy': 0.94} for d in range(1, 15)],
             'best_cpm': 48, 'races': []}
+# An 8th-grader learning for the exam, past the starting test.
+_EXAM = {'test': None, 'points': {'value': 43, 'lo': 35, 'hi': 50, 'of': 60, 'numbers': 24, 'geometry': 19}, 'known': 9, 'topics': 22,
+         'weeks': [{'week': '2027-01-%02d' % d, 'right': r, 'answers': n} for d, r, n in ((4, 0, 0), (11, 30, 60), (18, 41, 64), (25, 50, 66))],
+         'mistakes': [{'name': 'Teorema lui Thales', 'topic': 'Thales și asemănare', 'missed': 3, 'of': 5}]}
 FIX['/api/learn']['children'][0]['typing'] = _typing(9, False)
 FIX['/api/learn']['guests'][0]['typing'] = _typing(22, True)
 
@@ -763,7 +768,10 @@ class Unit(http.server.BaseHTTPRequestHandler):
                     if pk['id'] == params.get('pack'): pk['state'] = params.get('state', pk['state'])
             else:
                 for ch in learn['children']:
-                    if ch['id'] == params.get('id'): ch['preview'] = params.get('preview') == '1'
+                    if ch['id'] != params.get('id'): continue
+                    ch['preview'] = params.get('preview') == '1'
+                    ch['grade'] = int(params.get('grade', ch['grade'])); ch['program'] = params.get('program', ''); ch['shares'] = params.get('share') == '1'
+                    ch['exam'] = _EXAM if ch['program'] else None
             self.state['/api/learn'] = learn
             return self._json(learn)
         if p == '/api/presets':

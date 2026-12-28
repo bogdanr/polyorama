@@ -340,3 +340,38 @@ test('compacting a month changes no total', async () => {
   assert.deepEqual(await read(), late)
   assert.deepEqual(late.find(u => u.id === id(4)).items.find(i => i[0] === 'late'), ['late', 1, 7])
 })
+
+test('lessons: what the app sends is taken once, holds no address, and goes when the parent says so', async () => {
+  setNow('2026-12-29T10:00:00Z'); const s = server()
+  const page = JSON.parse(readFileSync(new URL('./lessons.json', import.meta.url), 'utf8')), send = (o, over) => s.call('POST', '/v1/lessons', { ...page, ...over }, o)
+  assert.deepEqual((await send()).body, { ok: true })
+  assert.equal((await send({ ip: '198.51.100.9' })).status, 200)
+  assert.equal(rows(s, 'SELECT * FROM lesson_answer').length, 2)
+  assert.deepEqual(rows(s, 'SELECT * FROM lesson_child').map(c => [c.grade, c.program, c.gone]), [[8, 'ro-en8-2027', 0]])
+  assert.ok(!/203\.0|198\.51|RO"/.test(JSON.stringify([rows(s, 'SELECT * FROM lesson_child'), rows(s, 'SELECT * FROM lesson_answer')])))
+  assert.equal(rows(s, 'SELECT * FROM install').length, 0)
+  const sum = (await s.admin('/api/lessons')).body
+  assert.deepEqual(sum.kinds, [{ kind: 'ex_eq:eqsub', n: 2, right: 0, kids: 1, ms: 9000 }])
+  assert.deepEqual([sum.wrong[0].given, sum.wrong[0].n, sum.kids[0].code], ['−4', 2, page.code.slice(0, 8)])
+  assert.match((await s.admin('/lessons')).body, /<title>Lessons/)
+  assert.equal((await s.call('GET', '/admin/api/lessons')).status, 403)
+  assert.equal((await s.call('POST', '/v1/lessons/forget', { code: page.code })).status, 200)
+  await send()
+  assert.equal(rows(s, 'SELECT * FROM lesson_answer').length, 0, 'answers still on their way are thrown away')
+  assert.deepEqual(rows(s, 'SELECT grade, program, version, gone FROM lesson_child'), [{ grade: 0, program: '', version: '', gone: 1 }])
+})
+
+test('lessons: what does not fit is refused, a wrong clock loses only its own, a year is the most kept', async () => {
+  setNow('2026-12-29T10:00:00Z'); const s = server()
+  const page = JSON.parse(readFileSync(new URL('./lessons.json', import.meta.url), 'utf8')), a = page.answers[0]
+  const w = (i, v) => ({ answers: [a.with(i, v)] })
+  for (const over of [{ code: 'x' }, { source: 'p3' }, { grade: 9 }, { program: '<b>' }, { version: '' }, { answers: [] }, { answers: Array(201).fill(a) }, w(2, 'A B'), w(4, 'x'.repeat(81)), w(5, true), w(7, 'zz'), { v: 2 }])
+    assert.equal((await s.call('POST', '/v1/lessons', { ...page, ...over })).status, 400, JSON.stringify(over).slice(0, 60))
+  setNow(now() + 60_000)
+  assert.equal((await s.call('POST', '/v1/lessons', { ...page, answers: [a, a.with(0, 9).with(1, 5)] })).status, 200)
+  assert.equal(rows(s, 'SELECT * FROM lesson_answer').length, 1)
+  setNow(now() + 370 * DAY)
+  await s.call('POST', '/v1/lessons', { ...page, code: 'f'.repeat(32), answers: [a.with(1, Math.floor(now() / 1000))] })
+  assert.deepEqual(rows(s, 'SELECT code FROM lesson_child').map(c => c.code[0]), ['f'])
+  assert.equal(rows(s, 'SELECT * FROM lesson_answer').length, 1)
+})

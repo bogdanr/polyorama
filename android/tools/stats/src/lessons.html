@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lessons</title>
+<style>
+:root { color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif }
+body { max-width: 1100px; margin: 0 auto; padding: 20px }
+h2 { margin-top: 32px; font-size: 17px }
+p, .dim { color: light-dark(#5b6470, #9aa3ad) }
+.wide { overflow-x: auto }
+table { border-collapse: collapse; width: 100% }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid light-dark(#e3e6ea, #2a2f36) }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums }
+</style></head><body>
+<a href="/admin">Statistics</a>
+<h1>Lessons</h1>
+<p>Answers from children whose parent agreed to send them. First tries only. A question many children miss may be a wrong or unclear question.</p>
+<h2>Questions, the most missed first</h2><div class="wide"><table id="kinds"></table></div>
+<h2>Wrong answers given more than once</h2><div class="wide"><table id="wrong"></table></div>
+<h2>Children</h2><div class="wide"><table id="kids"></table></div>
+<script>
+const fill = (id, head, rows) => {
+  const t = document.getElementById(id)
+  const row = (cells, tag) => { const tr = t.insertRow(); cells.forEach((c, i) => { const td = document.createElement(tag); td.textContent = c; if (typeof rows[0]?.[i] === 'number' || /%$/.test(rows[0]?.[i])) td.className = 'n'; tr.append(td) }) }
+  row(head, 'th'); rows.length ? rows.forEach(r => row(r, 'td')) : row(['Nothing yet'], 'td')
+}
+const share = (a, b) => b ? Math.round(100 * a / b) + '%' : ''
+fetch('/admin/api/lessons').then(r => r.json()).then(o => {
+  fill('kinds', ['Question', 'Right', 'Answers', 'Children', 'Seconds'], o.kinds.map(k => [k.kind, share(k.right, k.n), k.n, k.kids, Math.round(k.ms / 1000)]))
+  fill('wrong', ['Question', 'Answer given', 'Times', 'Children'], o.wrong.map(w => [w.item, w.given, w.n, w.kids]))
+  fill('kids', ['Code', 'Grade', 'Programme', 'Version', 'Last', 'Right', 'Answers'], o.kids.map(k => [k.code, k.grade, k.program || 'general', k.version, new Date(k.last_at * 1000).toLocaleString(), share(k.right, k.n), k.n]))
+})
+</script></body></html>

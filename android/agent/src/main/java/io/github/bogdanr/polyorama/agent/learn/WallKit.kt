@@ -9,6 +9,7 @@ import io.github.bogdanr.polyorama.agent.launcher.CardLook
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.core.learn.Figure
 import io.github.bogdanr.polyorama.core.learn.Round
+import io.github.bogdanr.polyorama.core.learn.exam.MathText
 
 /**
  * Drawing for Învățăm on the 1280×720 design canvas (plan learn-v1 §1.2): the launcher's cards
@@ -140,6 +141,24 @@ class WallKit {
                 line.color = ink(m.ink)
                 c.drawLine(m.x0, m.y0, m.x1, m.y1, line)
             }
+            is Figure.Mark.Dash -> {
+                // Drawn dash by dash: a path effect takes the slow way on these GPUs.
+                line.strokeWidth = 3f
+                line.color = ink(m.ink)
+                val len = kotlin.math.hypot(m.x1 - m.x0, m.y1 - m.y0).coerceAtLeast(1f)
+                var d = 0f
+                while (d < len) {
+                    val e = minOf(d + 11f, len)
+                    c.drawLine(m.x0 + (m.x1 - m.x0) * d / len, m.y0 + (m.y1 - m.y0) * d / len, m.x0 + (m.x1 - m.x0) * e / len, m.y0 + (m.y1 - m.y0) * e / len, line)
+                    d += 21f
+                }
+            }
+            is Figure.Mark.Arc -> {
+                line.strokeWidth = 3f
+                line.color = ink(m.ink)
+                r.set(m.cx - m.r, m.cy - m.r, m.cx + m.r, m.cy + m.r)
+                c.drawArc(r, m.from, m.sweep, false, line)
+            }
             is Figure.Mark.Label -> {
                 val p = if (m.align == Figure.Align.LEFT) markLeft else mark
                 p.textSize = m.size
@@ -147,6 +166,81 @@ class WallKit {
                 c.drawText(m.text, m.x, m.y, p)
             }
         }
+    }
+
+    // ---- Maths as printed ([MathText]) ------------------------------------------------------------
+
+    /** How wide [ns] is in [p] at [size]. */
+    fun mathWidth(ns: List<MathText.Node>, p: Paint, size: Float): Float = ns.sumOf { n -> mathWidth(n, p, size).toDouble() }.toFloat()
+
+    private fun mathWidth(n: MathText.Node, p: Paint, size: Float): Float = when (n) {
+        is MathText.Node.Txt -> { p.textSize = size; p.measureText(n.s) }
+        is MathText.Node.Frac -> maxOf(mathWidth(n.top, p, size * PART), mathWidth(n.bottom, p, size * PART)) + 14f
+        is MathText.Node.Root -> size * 0.55f + mathWidth(n.body, p, size) + 6f
+        is MathText.Node.Sup -> mathWidth(n.body, p, size * PART) + 2f
+    }
+
+    /** [ns] from [x], its baseline at [y]: fractions stacked, roots with their bar, powers raised. [p] keeps its colour; left-aligned here. */
+    fun math(c: Canvas, ns: List<MathText.Node>, x: Float, y: Float, p: Paint, size: Float) {
+        val align = p.textAlign; val was = p.textSize
+        p.textAlign = Paint.Align.LEFT
+        var at = x
+        for (n in ns) {
+            val w = mathWidth(n, p, size)
+            line.color = p.color
+            line.strokeWidth = 3f
+            when (n) {
+                is MathText.Node.Txt -> { p.textSize = size; c.drawText(n.s, at, y, p) }
+                is MathText.Node.Frac -> {
+                    val small = size * PART
+                    val mid = y - size * 0.33f
+                    math(c, n.top, at + (w - mathWidth(n.top, p, small)) / 2, mid - size * 0.16f, p, small)
+                    math(c, n.bottom, at + (w - mathWidth(n.bottom, p, small)) / 2, mid + size * 0.16f + small * 0.72f, p, small)
+                    line.color = p.color
+                    c.drawLine(at + 3f, mid, at + w - 3f, mid, line)
+                }
+                is MathText.Node.Root -> {
+                    val top = y - size * (if (n.body.any { it is MathText.Node.Sup }) 1.08f else 0.9f)
+                    c.drawLine(at + 2f, y - size * 0.3f, at + size * 0.16f, y - size * 0.36f, line)
+                    c.drawLine(at + size * 0.16f, y - size * 0.36f, at + size * 0.3f, y + 3f, line)
+                    c.drawLine(at + size * 0.3f, y + 3f, at + size * 0.48f, top, line)
+                    c.drawLine(at + size * 0.48f, top, at + w - 2f, top, line)
+                    math(c, n.body, at + size * 0.55f, y, p, size)
+                }
+                is MathText.Node.Sup -> math(c, n.body, at + 1f, y - size * 0.38f, p, size * PART)
+            }
+            at += w
+        }
+        p.textAlign = align; p.textSize = was
+    }
+
+    /** [s] (markup) in lines of at most [maxW], broken only at spaces outside fractions and roots. */
+    fun mathLines(s: String, p: Paint, size: Float, maxW: Float): List<List<MathText.Node>> {
+        val words = ArrayList<ArrayList<MathText.Node>>().apply { add(ArrayList()) }
+        for (n in MathText.parse(s)) if (n is MathText.Node.Txt) {
+            n.s.split(' ').forEachIndexed { i, w -> if (i > 0) words.add(ArrayList()); if (w.isNotEmpty()) words.last().add(MathText.Node.Txt(w)) }
+        } else words.last().add(n)
+        val out = ArrayList<List<MathText.Node>>()
+        var cur: List<MathText.Node> = emptyList()
+        for (w in words) {
+            if (w.isEmpty()) continue
+            val next = if (cur.isEmpty()) w else cur + MathText.Node.Txt(" ") + w
+            if (cur.isNotEmpty() && mathWidth(next, p, size) > maxW) { out += cur; cur = w } else cur = next
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    /** Lines of [s] from [x], [y] down; returns the baseline after the last one. A line with a fraction stands taller. */
+    fun mathPara(c: Canvas, s: String, x: Float, y: Float, p: Paint, size: Float, maxW: Float): Float {
+        var at = y
+        for (l in mathLines(s, p, size, maxW)) {
+            val tall = l.any { it is MathText.Node.Frac }
+            if (tall) at += size * 0.3f
+            math(c, l, x, at, p, size)
+            at += size * (if (tall) 1.75f else 1.36f)
+        }
+        return at
     }
 
     /** Black over the whole frame at [a] 0..1: a screen fading in or out without a layer. */
@@ -260,6 +354,8 @@ class WallKit {
 
     companion object {
         const val REACH_PX = 60f
+        /** A fraction's parts and powers, against the line they stand in. */
+        const val PART = 0.74f
         private const val REACH_R = 12f
         /** Questions: thin numbers, large but kept in the top band (the mockups' 96 px). */
         const val QUESTION = 96f

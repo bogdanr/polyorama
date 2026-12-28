@@ -37,6 +37,10 @@ object Figure {
         data class Bar(val l: Float, val t: Float, val r: Float, val b: Float, val ink: Ink) : Mark()
         /** A straight line: a brace's side, an arrow's shaft or head. */
         data class Rule(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val ink: Ink) : Mark()
+        /** A solid's hidden edge. */
+        data class Dash(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val ink: Ink) : Mark()
+        /** Part of a circle, degrees clockwise from the right (360 = whole). */
+        data class Arc(val cx: Float, val cy: Float, val r: Float, val from: Float, val sweep: Float, val ink: Ink) : Mark()
         /** Text with its baseline at [y]. */
         data class Label(val x: Float, val y: Float, val text: String, val size: Float, val ink: Ink, val align: Align = Align.CENTER) : Mark()
     }

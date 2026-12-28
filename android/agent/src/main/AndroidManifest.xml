@@ -300,6 +300,7 @@
             android:name=".learn.LearnActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Agentul T (plan hacker v1): Umbra's static and the agent's effects on the walls a mission does not run on. -->
