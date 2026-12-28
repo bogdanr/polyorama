@@ -83,7 +83,7 @@ export function Members({ toast, reload, connectionsOnly = false }) {
           <label class="f">${t('web_add_code')}<input inputmode="numeric" maxlength="6" autofocus value=${code} onInput=${e => setCode(e.target.value.replace(/\D/g, ''))} /></label>
           <label class="f">${t('web_add_pin')}<input type="password" inputmode="numeric" maxlength="8" value=${pin} onInput=${e => setPin(e.target.value.replace(/\D/g, ''))} /></label>
           <div class="row"><button class="btn" onClick=${() => { setStep('ip'); setCode(''); setPin('') }}>${t('web_cancel')}</button>
-            <button class="btn primary" disabled=${busy || (code.length !== 6 && pin.length < 4)} onClick=${join}>${t('web_add')}</button></div>`}
+            <button class="btn primary" disabled=${busy || (code.length < 4 && pin.length < 4)} onClick=${join}>${t('web_add')}</button></div>`}
     </div></div>
 
     ${(m?.legacy_peers || []).length > 0 && html`<p class="muted">${t('web_legacy')}: ${m.legacy_peers.join(', ')}</p>`}

@@ -230,7 +230,7 @@ import kotlin.concurrent.thread
  *   GET  /api/art/img/<key> | search?source=met|commons&q= | resolve?url=
  *
  * Pairing and auth (plan web-ui v2 W12):
- *   POST /api/pair/start?name=                the wall shows a 6-digit code for 60 s
+ *   POST /api/pair/start?name=                the wall shows a 4-digit code for 60 s
  *   POST /api/pair/finish?code=|pin=&name=[&scope=remote]   -> {"token":"pol_…"} (shown once; send as `Authorization: Bearer`)
  *                                             scope=remote: a phone (controls only, no cluster/settings/admin)
  *   POST /api/auth/login?pin=                 -> {"session":"ses_…"} for the web UI (12 h, memory only)
@@ -2956,7 +2956,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         h.runOnUiThread { h.showCode(code, "Polyorama  ·  $who", svc.security.pairing.ttlMs) }
         AgentLog.add("auth: pairing code shown for '$who'")
         Events.publish("pairing", Json.write(Json.obj("state" to "shown", "name" to who)))
-        return ok("ok" to true, "ttl_s" to svc.security.pairing.ttlMs / 1000)
+        return ok("ok" to true, "ttl_s" to svc.security.pairing.ttlMs / 1000, "digits" to Pairing.DIGITS)
     }
 
     private fun pairFinish(q: Map<String, String>): Reply {
@@ -2980,7 +2980,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             !code.isNullOrEmpty() -> when (sec.pairing.check(now, code)) {
                 Pairing.Check.OK -> true
                 Pairing.Check.WRONG -> return err("403 Forbidden", "wrong code")
-                Pairing.Check.LOCKED -> return err("403 Forbidden", "too many wrong codes; start pairing again")
+                Pairing.Check.LOCKED -> return err("403 Forbidden", "too many wrong codes; wait a minute, then ask for a new one")
                 Pairing.Check.EXPIRED -> return err("403 Forbidden", "code expired; start pairing again")
                 Pairing.Check.NONE -> return err("403 Forbidden", "no pairing in progress")
             }

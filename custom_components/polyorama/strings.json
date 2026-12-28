@@ -11,7 +11,7 @@
       },
       "pair": {
         "title": "Pair with {name}",
-        "description": "A 6-digit code is now shown on the wall of {name} for 60 seconds. Type it here. One pairing covers every projector of the cluster.",
+        "description": "A code is now shown on the wall of {name} for 60 seconds. Type it here. One pairing covers every projector of the cluster.",
         "data": {
           "code": "Code on the wall"
         }

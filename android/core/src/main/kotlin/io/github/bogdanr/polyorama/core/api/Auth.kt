@@ -139,35 +139,45 @@ class Credentials(private val rnd: Random = SecureRandom()) {
 }
 
 /**
- * Pairing like a TV (plan v2 W12): the wall shows a 6-digit code for [ttlMs]; the client sends it
- * back to get a token. One code at a time, [maxAttempts] wrong tries burn it. PIN tries share a
- * separate limiter so a PIN can't be brute-forced over the LAN.
+ * Pairing like a TV (plan v2 W12): the wall shows a [DIGITS]-digit code for [ttlMs]; the client sends it
+ * back to get a token. One code at a time. [maxAttempts] wrong tries burn it and nothing pairs for [lockMs]:
+ * the tries count across codes, so asking for new ones doesn't make a short code guessable. PIN tries share
+ * a separate limiter so a PIN can't be brute-forced over the LAN.
  */
-class Pairing(private val rnd: Random = SecureRandom(), val ttlMs: Long = 60_000, val maxAttempts: Int = 5) {
+class Pairing(private val rnd: Random = SecureRandom(), val ttlMs: Long = 60_000, val maxAttempts: Int = 5, val lockMs: Long = 60_000) {
     enum class Check { OK, WRONG, NONE, EXPIRED, LOCKED }
 
     private var code: String? = null
     private var expiresMs = 0L
     private var attempts = 0
+    private var lastWrongMs = 0L
+    private var lockedUntil = 0L
 
     @Synchronized
     fun start(nowMs: Long): String {
-        code = "%06d".format(rnd.nextInt(1_000_000))
+        code = "%0${DIGITS}d".format(rnd.nextInt(10_000))
         expiresMs = nowMs + ttlMs
-        attempts = 0
         return code!!
     }
 
     @Synchronized
     fun check(nowMs: Long, given: String): Check {
+        if (nowMs < lockedUntil) return Check.LOCKED
         val c = code ?: return Check.NONE
         if (nowMs > expiresMs) { code = null; return Check.EXPIRED }
-        if (MessageDigest.isEqual(c.toByteArray(), given.trim().toByteArray())) { code = null; return Check.OK }
-        if (++attempts >= maxAttempts) { code = null; return Check.LOCKED }
+        if (MessageDigest.isEqual(c.toByteArray(), given.trim().toByteArray())) { code = null; attempts = 0; return Check.OK }
+        if (nowMs - lastWrongMs > lockMs) attempts = 0
+        lastWrongMs = nowMs
+        if (++attempts >= maxAttempts) { code = null; attempts = 0; lockedUntil = nowMs + lockMs; return Check.LOCKED }
         return Check.WRONG
     }
 
     @Synchronized fun active(nowMs: Long) = code != null && nowMs <= expiresMs
+
+    companion object {
+        /** Read across a room and typed on a phone (owner 2026-12-28; it was 6). */
+        const val DIGITS = 4
+    }
 }
 
 /** Wrong PINs: after [maxFails] failures, refuse for [lockMs] (per unit, not per client). */

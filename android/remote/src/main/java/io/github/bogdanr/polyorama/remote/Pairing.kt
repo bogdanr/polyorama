@@ -22,9 +22,9 @@ import io.github.bogdanr.polyorama.remote.ui.T
 
 /**
  * Three-tap onboarding (plan S3.3, look from phone UI plan v4): pick the wall the app found, which makes
- * that wall show a 6-digit code ([askCode]), type it, done. The code is what makes it safe: a wrong or foreign unit cannot
- * be driven by accident. Six digit boxes take typing or a paste, and pairing starts by itself on
- * the sixth digit.
+ * that wall show a short code ([askCode]), type it, done. The code is what makes it safe: a wrong or foreign unit cannot
+ * be driven by accident. One box a digit takes typing or a paste, and pairing starts by itself on
+ * the last one. The wall says how many digits it shows: 4, or 6 on a build from before 2026-12-28.
  *
  * There is one kind of phone (owner 2026-12-28): the token has `scope=manage`, so it controls the room and
  * changes its settings, but never the cluster, tokens or the admin surface. Phones paired before with
@@ -42,14 +42,15 @@ class Pairing(
     private val manualBox = K.col(ctx)
     private val code = EditText(ctx).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
-        filters = arrayOf(InputFilter.LengthFilter(6))
         setTextColor(Color.TRANSPARENT)
         setBackgroundColor(Color.TRANSPARENT)
         isCursorVisible = false
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        contentDescription = "6-digit code"
+        contentDescription = "Code"
     }
     private val boxes = ArrayList<TextView>()
+    private val boxRow = K.row(ctx)
+    private var digits = 0
     private val status = K.text(ctx, "", T.LABEL + 1f, T.TEXT2)
     private val spinner = ProgressBar(ctx).apply {
         isIndeterminate = true
@@ -169,32 +170,42 @@ class Pairing(
 
     private fun codeBoxes(): View {
         val frame = FrameLayout(ctx)
-        val row = K.row(ctx)
-        for (i in 0 until 6) {
-            val b = K.text(ctx, "", T.TITLE + 2f, T.TEXT, T.MEDIUM).apply {
-                gravity = Gravity.CENTER
-                background = K.surface(ctx, T.S2, 14f, if (i == 0) T.PRIMARY else 0, 1.5f)
-            }
-            boxes += b
-            row.addView(b, K.margins(K.lp(w = 0, h = T.dp(ctx, 60f), weight = 1f), ctx, r = if (i < 5) 8f else 0f))
-        }
-        frame.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, T.dp(ctx, 60f)))
+        setDigits(4)
+        frame.addView(boxRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, T.dp(ctx, 60f)))
         // The real field lies on top, invisible: typing, paste and the keyboard all go to it.
         frame.addView(code, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, T.dp(ctx, 60f)))
         code.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable) {
-                val digits = s.toString()
-                for (i in 0 until 6) {
-                    boxes[i].text = digits.getOrNull(i)?.toString() ?: ""
-                    val focus = i == digits.length.coerceAtMost(5)
+                val typed = s.toString()
+                for (i in boxes.indices) {
+                    boxes[i].text = typed.getOrNull(i)?.toString() ?: ""
+                    val focus = i == typed.length.coerceAtMost(digits - 1)
                     boxes[i].background = K.surface(ctx, T.S2, 14f, if (focus) T.PRIMARY else 0, 1.5f)
                 }
-                if (digits.length == 6) pair()
+                if (typed.length == digits) pair()
             }
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         return frame
+    }
+
+    /** One box a digit; the code is empty then. */
+    private fun setDigits(n: Int) {
+        if (n == digits) return
+        code.setText("")
+        digits = n
+        code.filters = arrayOf(InputFilter.LengthFilter(n))
+        boxes.clear()
+        boxRow.removeAllViews()
+        for (i in 0 until n) {
+            val b = K.text(ctx, "", T.TITLE + 2f, T.TEXT, T.MEDIUM).apply {
+                gravity = Gravity.CENTER
+                background = K.surface(ctx, T.S2, 14f, if (i == 0) T.PRIMARY else 0, 1.5f)
+            }
+            boxes += b
+            boxRow.addView(b, K.margins(K.lp(w = 0, h = T.dp(ctx, 60f), weight = 1f), ctx, r = if (i < n - 1) 8f else 0f))
+        }
     }
 
     private fun focusCode() {
@@ -218,7 +229,6 @@ class Pairing(
         status.setTextColor(T.ALERT)
         status.text = msg
         if (T.animate(ctx)) {
-            val boxRow = boxes.firstOrNull()?.parent as? View ?: return
             boxRow.animate().translationX(T.dpf(ctx, 8f)).setDuration(50).withEndAction {
                 boxRow.animate().translationX(-T.dpf(ctx, 8f)).setDuration(70).withEndAction {
                     boxRow.animate().translationX(0f).setDuration(50).start()
@@ -252,6 +262,7 @@ class Pairing(
             asking = ""
             when {
                 http in 200..299 -> {
+                    setDigits((r?.optInt("digits", 6) ?: 6).coerceIn(4, 8))
                     status.text = "The code is on the wall for ${r?.optInt("ttl_s", 60) ?: 60} seconds. If the wall is dark, turn the projector on and ask again."
                     focusCode()
                 }
@@ -267,7 +278,7 @@ class Pairing(
         val at = target()
         if (at.isEmpty()) { fail("Pick a projector or type its address first."); return }
         val c = code.text.toString().trim()
-        if (c.length < 4) { fail("Type the 6-digit code shown on the projector."); focusCode(); return }
+        if (c.length < digits) { fail("Type the $digits-digit code shown on the projector."); focusCode(); return }
         Net.startOver(at)
         setBusy(true)
         val name = android.os.Build.MODEL ?: "phone"

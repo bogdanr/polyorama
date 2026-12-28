@@ -8,7 +8,7 @@ import android.os.Looper
 
 /**
  * Finds the walls on the LAN (plan S3.2/S3.3): they advertise `_polyorama._tcp` (web-ui plan W6).
- * Discovery only fills the "pick a projector" list; the phone still needs the 6-digit code the
+ * Discovery only fills the "pick a projector" list; the phone still needs the code the
  * wall shows, so a wrong/foreign unit cannot be driven by accident.
  */
 class Discovery(ctx: Context) {

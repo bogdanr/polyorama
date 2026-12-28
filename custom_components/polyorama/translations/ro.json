@@ -11,7 +11,7 @@
       },
       "pair": {
         "title": "Împerechere cu {name}",
-        "description": "Un cod de 6 cifre apare acum pe peretele lui {name} timp de 60 de secunde. Scrie-l aici. O singură asociere e valabilă pentru tot clusterul.",
+        "description": "Un cod apare acum pe peretele lui {name} timp de 60 de secunde. Scrie-l aici. O singură asociere e valabilă pentru tot clusterul.",
         "data": {
           "code": "Codul de pe perete"
         }

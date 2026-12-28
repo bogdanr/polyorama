@@ -162,7 +162,7 @@ class ApiPolicyTest {
         val p = Pairing(Random(4), ttlMs = 60_000, maxAttempts = 3)
         assertEquals(Pairing.Check.NONE, p.check(0, "000000"))
         val code = p.start(0)
-        assertEquals(6, code.length)
+        assertEquals(4, code.length)
         assertEquals(Pairing.Check.OK, p.check(1_000, code))
         assertEquals(Pairing.Check.NONE, p.check(1_000, code))
         val c2 = p.start(10_000)
@@ -172,11 +172,21 @@ class ApiPolicyTest {
     @Test fun pairingLocksAfterWrongTries() {
         val p = Pairing(Random(5), maxAttempts = 3)
         val code = p.start(0)
-        val wrong = if (code == "111111") "222222" else "111111"
+        val wrong = if (code == "1111") "2222" else "1111"
         assertEquals(Pairing.Check.WRONG, p.check(0, wrong))
         assertEquals(Pairing.Check.WRONG, p.check(0, wrong))
         assertEquals(Pairing.Check.LOCKED, p.check(0, wrong))
-        assertEquals(Pairing.Check.NONE, p.check(0, code)) // burnt
+        assertEquals(Pairing.Check.LOCKED, p.check(0, code)) // burnt
+        assertEquals(Pairing.Check.LOCKED, p.check(59_999, p.start(30_000)), "a new code doesn't end the wait")
+        assertEquals(Pairing.Check.OK, p.check(60_000, p.start(60_000)))
+    }
+
+    @Test fun wrongTriesCountAcrossCodes() {
+        val p = Pairing(Random(6), maxAttempts = 3)
+        fun wrong(t: Long) = p.check(t, if (p.start(t) == "1111") "2222" else "1111")
+        assertEquals(listOf(Pairing.Check.WRONG, Pairing.Check.WRONG, Pairing.Check.LOCKED), listOf(wrong(0), wrong(10), wrong(20)))
+        // Slips a while apart are only slips.
+        for (i in 1..9) assertEquals(Pairing.Check.WRONG, wrong(100_000L * i))
     }
 
     @Test fun pinFailuresLockForAWhile() {

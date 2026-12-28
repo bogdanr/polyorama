@@ -1260,69 +1260,37 @@ class HomeActivity : Activity(), Cluster.Listener {
         handler.postDelayed({ render() }, 6100)
     }
 
-    /** Pairing code for a new API client (plan web-ui v2 W12), big on the wall like Identify. */
-    fun showCode(code: String, label: String, ms: Long) {
-        idle.identify(code, label, ms)
-        identifyUntil = SystemClock.uptimeMillis() + ms
-        render()
-        handler.postDelayed({ render() }, ms + 100)
-        // The idle view only draws while it is the visible layer; a running scene covers it. The
-        // phone's first setup reads this code, so it must show over anything (phone-remote S1.6).
-        codeOverlay(code, label, ms)
-    }
-
     private var codeDialog: Dialog? = null
 
     /**
-     * The pairing card must be readable over a running scene. A sub-panel window sits *below* the
-     * parent window and therefore below the scene surface (the scene drew over the card), so this
-     * is a dialog: a separate top-level window, above everything the activity shows.
+     * Pairing code for a new API client (plan web-ui v2 W12), drawn as Identify draws the number: big, in the
+     * projector's colour, nothing else on the wall (owner 2026-12-28). It must be read over anything, and the
+     * idle view is covered by a running scene; a sub-panel window would be too. So it is a dialog: a separate
+     * top-level window, above everything the activity shows, black to its edges.
      */
-    private fun codeOverlay(code: String, label: String, ms: Long) {
+    fun showCode(code: String, label: String, ms: Long) {
         hideCodeOverlay()
-        val v = TextView(this).apply {
-            text = "$code\n$label"
-            setTextColor(Design.TEXT)
-            textSize = 34f
-            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.5f)
-            setPadding(90, 60, 90, 60)
-            // A black card is invisible over a dark scene, so it carries a hairline in the wall's
-            // accent: the card reads as a card on any content.
-            background = GradientDrawable().apply {
-                cornerRadius = 28f
-                // Fully opaque: even 2 % transparency let the scene's own start hint
-                // ("Gathering the photos…") show through the code.
-                setColor(Color.BLACK)
-                setStroke(3, Design.wall(prefs.wall))
-            }
+        val v = IdleView(this).apply {
+            wall = prefs.wall
+            setBackgroundColor(Design.BLACK)
+            identify(code, label, ms)
         }
-        // A fixed width: a wrap-content dialog is as narrow as the platform likes and the label
-        // broke onto a second line ("Polyorama ·" / "Pixel").
-        val cardW = (resources.displayMetrics.widthPixels * 0.62f).toInt()
         try {
-            val d = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+            val d = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
             d.setContentView(v)
             d.setCancelable(false)
             d.window?.apply {
-                setFlags(
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                )
-                setDimAmount(0f)
-                setGravity(Gravity.CENTER)
-                setLayout(cardW, WRAP_CONTENT)
+                val through = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                setFlags(through, through)
+                setLayout(MATCH_PARENT, MATCH_PARENT)
             }
             d.show()
             codeDialog = d
             handler.postDelayed({ if (codeDialog === d) hideCodeOverlay() }, ms)
         } catch (e: Exception) {
-            AgentLog.add("auth: pairing card: ${e.message}")
+            AgentLog.add("auth: pairing code: ${e.message}")
         }
     }
 

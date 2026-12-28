@@ -4,7 +4,7 @@ Polyorama ships a custom integration, installed through HACS — no MQTT broker,
 
 1. **HACS → Integrations → ⋮ → Custom repositories**, add `https://github.com/bogdanr/polyorama` as an *Integration*.
 2. Download **Polyorama**, restart Home Assistant.
-3. The projectors are discovered by themselves over zeroconf (`_polyorama._tcp`). Confirm, then type the 6-digit code shown on that wall (or the PIN if the lamp is off).
+3. The projectors are discovered by themselves over zeroconf (`_polyorama._tcp`). Confirm, then type the code shown on that wall (or the PIN if the lamp is off).
 
 One config entry covers the whole cluster: adding any one projector adds all of them, and projectors that join later appear by themselves. Home Assistant talks to one projector and, if it stops answering, moves to the next one of the cluster; only the entities of a projector that is really off become unavailable. Address changes (DHCP) are followed automatically. Commands for a projector go through the one Home Assistant is talking to. Older setups with one entry per projector are merged into one entry on upgrade, keeping their entity ids and history.
 
