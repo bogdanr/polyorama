@@ -508,6 +508,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             return err("403 Forbidden", "this phone may not run '${r.args["id"].orEmpty()}'; " +
                 "allowed: ${io.github.bogdanr.polyorama.core.api.PhonePolicy.MANAGE_ACTIONS.sorted().joinToString(", ")}")
         }
+        if (r.method == "POST" && io.github.bogdanr.polyorama.core.api.PhonePolicy.inner(r.path) == "/api/rooms" && // relayed too
+            !io.github.bogdanr.polyorama.core.api.PhonePolicy.mayRooms(scope, r.args["op"].orEmpty())
+        ) return err("403 Forbidden", "a phone may only give a projector its number (op=wall)")
         // A call another wall relays for a user: log it as that user.
         val hop = r.header(Security.HOP)
         val caller = if (hop != null && caller0?.startsWith("peer:") == true) "$hop via ${caller0.removePrefix("peer:")}" else caller0

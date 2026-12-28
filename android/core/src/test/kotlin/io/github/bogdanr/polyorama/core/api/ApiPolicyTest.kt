@@ -189,6 +189,18 @@ class ApiPolicyTest {
         for (i in 1..9) assertEquals(Pairing.Check.WRONG, wrong(100_000L * i))
     }
 
+    @Test fun aManagingPhoneFitsAProjectorButNeverMovesItBetweenRooms() {
+        val m = Credentials.SCOPE_MANAGE
+        for (p in listOf("/api/align/auto", "/api/align/compare", "/api/focus/auto", "/api/kinect/calibrate")) {
+            assertTrue(PhonePolicy.may(m, "GET", p) && PhonePolicy.may(m, "POST", p) && PhonePolicy.may(m, "POST", "/api/u/8c30c7daa17f277e$p"), p)
+            assertFalse(PhonePolicy.may(Credentials.SCOPE_REMOTE, "POST", p), p)
+        }
+        assertTrue(PhonePolicy.mayRooms(m, "wall"))
+        for (op in listOf("create", "delete", "move", "rename", "")) assertFalse(PhonePolicy.mayRooms(m, op), op)
+        assertFalse(PhonePolicy.mayRooms(Credentials.SCOPE_REMOTE, "wall"))
+        assertTrue(PhonePolicy.mayRooms(Credentials.SCOPE_FULL, "create") && PhonePolicy.mayRooms(null, "create"))
+    }
+
     @Test fun pinFailuresLockForAWhile() {
         val l = FailLimiter(maxFails = 3, lockMs = 60_000)
         repeat(3) { l.record(0, success = false) }

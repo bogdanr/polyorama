@@ -46,6 +46,30 @@ NOT_ROUTES = {
 }
 
 
+# What the phone app asks for and a paired phone is refused, known and waiting for the owner's word; anything else fails.
+PHONE_REFUSED = {
+    '/api/kinect/frame.jpg', '/api/camera/frame.jpg', # the cameras' live pictures
+    '/api/apps/sync', '/api/apps/wanted', '/api/games/paint/paintings', '/api/games/paint/paintings/delete',
+    '/api/midi/live', '/api/midi/log', '/api/midi/state', '/api/muse/lab/files', '/api/muse/lab/start', '/api/music/step',
+    '/api/sampler', '/api/sampler/kit', '/api/sampler/take',
+}
+# Asked without the token (pairing), or a prefix the policy judges by its rest.
+PHONE_OPEN = {'/api/pair/start', '/api/pair/finish', '/api/art/img', '/api/u'}
+
+
+def phone_refused():
+    """Calls of the phone app that PhonePolicy does not list: the wall answers 403 (2026-12-28: "Calibrate" did nothing)."""
+    policy = read(os.path.join(ANDROID, 'core/src/main/kotlin/io/github/bogdanr/polyorama/core/api/PhonePolicy.kt'))
+    listed = set(re.findall(r'"(/api/[^"]+)"', policy)) | PHONE_REFUSED | PHONE_OPEN
+    for f in files(os.path.join(ANDROID, 'remote', 'src', 'main', 'java'), ('.kt',)):
+        for n, line in enumerate(read(f).splitlines(), 1):
+            if line.strip().startswith(('*', '//', '/*')):
+                continue
+            for p in re.findall(r'/api/[a-z0-9_/.-]+', line):
+                if p.rstrip('/') not in listed:
+                    yield '%s:%d' % (os.path.basename(f), n), p, 'PhonePolicy does not list it: a paired phone gets 403'
+
+
 def read(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         return f.read()
@@ -283,6 +307,7 @@ def main():
                 fails.append((where, show, 'sends %s=, which %s (%s:%d) never reads' % (k, c.path.replace(DYN, '…'), ok[0].file, ok[0].line)))
             elif v is not None and not re.fullmatch(r'-?\d+(\.\d+)?', v) and '"%s"' % v not in scope:
                 fails.append((where, show, 'sends %s=%s, a word %s (%s:%d) does not know' % (k, v, c.path.replace(DYN, '…'), ok[0].file, ok[0].line)))
+    fails += phone_refused()
     for where, show, why in fails:
         print('FAIL %-34s %s\n     %s' % (where, show.strip(), why))
     if verbose:

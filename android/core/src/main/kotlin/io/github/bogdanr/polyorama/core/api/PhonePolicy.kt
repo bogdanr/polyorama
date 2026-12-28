@@ -72,6 +72,8 @@ object PhonePolicy {
         "/api/muse", "/api/muse/stream", "/api/muse/profiles", "/api/muse/sessions",
         // The calibrate card (keystone-off plan v1): tilt sensor, keystone, focus.
         "/api/projector",
+        // A projector's own page (plan fit-picture v1): fit, focus, compare, earlier versions, the Kinect's alignment.
+        "/api/align/auto", "/api/align/compare", "/api/focus/auto", "/api/room/history", "/api/kinect/calibrate",
     )
 
     /**
@@ -92,7 +94,14 @@ object PhonePolicy {
         // Keystone by hand on the phone (owner 2026-11-27): the wall shows the alignment grid, a dragged
         // corner is previewed, then saved with `POST /api/room op=corner|tune|corners_reset`.
         "/api/room", "/api/room/setup", "/api/room/preview",
+        // A projector's own page (plan fit-picture v1). Refused until 2026-12-28: "Calibrate" did nothing on the owner's
+        // phone. `/api/rooms` is narrowed by [mayRooms].
+        "/api/align/auto", "/api/align/compare", "/api/focus/auto", "/api/kinect/calibrate", "/api/rooms",
     )
+
+    /** `POST /api/rooms`: a phone gives a projector its number (`op=wall`); which rooms there are and who is in them, never. */
+    fun mayRooms(scope: String?, op: String): Boolean =
+        if (scope == Credentials.SCOPE_REMOTE || scope == Credentials.SCOPE_MANAGE) scope == Credentials.SCOPE_MANAGE && op == "wall" else true
 
     /** The only action ids a phone may run through `POST /api/actions/run`. */
     val MANAGE_ACTIONS: Set<String> = setOf(
