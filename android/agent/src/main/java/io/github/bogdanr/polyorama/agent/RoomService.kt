@@ -659,6 +659,7 @@ class RoomService(private val svc: AgentService) {
     private fun alignInFront() {
         val room = myRoom()
         val on = aligning(room) && setupFocus(room) == svc.store.unitId
+        if (on) svc.lamp.atWork()
         if (on == alignOn) return
         alignOn = on
         if (on) {

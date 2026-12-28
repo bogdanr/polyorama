@@ -616,8 +616,17 @@ class HomeActivity : Activity(), Cluster.Listener {
         // Back closes the setup tags or the alignment grid: they hide the menu, and the phone that opened them may be gone.
         if (setupOn && e.keyCode == KeyEvent.KEYCODE_BACK) {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) AgentService.instance?.let { svc ->
-                AgentLog.add("room: setup closed with Back")
-                thread(name = "setup-close") { svc.roomOrNull?.setup(false, null) }
+                // Another projector's corners are being set: Back here clears this wall only (p7's Back took the grid
+                // off the floor in the middle of its corners, 2026-12-28).
+                val focus = svc.roomOrNull?.setupFocus().orEmpty()
+                if (focus.isNotEmpty() && focus != svc.store.unitId) {
+                    AgentLog.add("room: setup put away here with Back")
+                    setupLeft = focus
+                    render()
+                } else {
+                    AgentLog.add("room: setup closed with Back")
+                    thread(name = "setup-close") { svc.roomOrNull?.setup(false, null) }
+                }
             }
             return true
         }
@@ -733,7 +742,8 @@ class HomeActivity : Activity(), Cluster.Listener {
         val setupFocus = try { room?.setupFocus() } catch (e: Exception) { null }
         val placement = try { room?.placement() } catch (e: Exception) { null }
         val wasSetup = setupOn
-        setupOn = setupFocus != null
+        if (setupFocus == null) setupLeft = null
+        setupOn = setupFocus != null && setupFocus != setupLeft
         if (setupOn && !wasSetup) handler.postDelayed(setupTick, 1000)
 
         // Menu plan v6-v8: the menu is drawn on the active wall only, over what runs (which goes
@@ -924,6 +934,8 @@ class HomeActivity : Activity(), Cluster.Listener {
 
     /** Room setup is open: the walls show their tags, no scene. */
     private var setupOn = false
+    /** Back was pressed here while this other projector was being set up: its tags and grid stay off this wall. */
+    private var setupLeft: String? = null
 
     private fun surfaceName(s: io.github.bogdanr.polyorama.core.room.Surface) = when (s) {
         io.github.bogdanr.polyorama.core.room.Surface.LEFT -> R.string.room_s_left

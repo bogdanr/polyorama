@@ -949,7 +949,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/focus/auto" -> if (q["wait"] == "1") ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.FocusRun.run(svc, caller ?: "web")) + "\n")
                 else io.github.bogdanr.polyorama.agent.camkey.FocusRun.start(svc, caller ?: "web")?.let { err("409 Conflict", it) } ?: ok("started" to true)
             m == "POST" && p == "/api/focus/auto/stop" -> ok("stopped" to io.github.bogdanr.polyorama.agent.camkey.FocusRun.stop())
-            m == "POST" && p == "/api/align/auto" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n")
+            m == "POST" && p == "/api/align/auto" -> { svc.lamp.atWork(); ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.run(svc, q["apply"] != "0", caller ?: "web")) + "\n") }
             m == "GET" && p == "/api/dev/camera/frame" -> io.github.bogdanr.polyorama.agent.camkey.CamDev.frame(svc, q["name"].orEmpty())
                 ?.let { Reply("200 OK", it, "image/x-portable-graymap") } ?: err("404 Not Found", "no such frame")
             // The built-in camera's live view (camera-aware CH6): colour, upright, automatic exposure; paused (409)
@@ -3608,7 +3608,9 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 // Its cameras (camera-aware CH1): what Settings › Cameras and the live view can offer for it.
                 "cams" to (if (here) svc.store.myCams() else m.cams).sorted(),
                 "accent" to String.format(Locale.ROOT, "#%06x", 0xFFFFFF and Design.wall(m.wall)),
-                "online" to (here || m.wall in v.live),
+                // The launchers' own greetings alone called a floor projector offline while it was dark for want of a
+                // picture (owner 2026-12-28): a member the home hears from is there.
+                "online" to (here || m.wall in v.live || svc.store.online(m.unitId)),
                 "active" to (m.wall == v.active), "target" to (m.wall == v.state.target),
                 "lamp" to lamp?.let { Json.Raw(it) },
                 "apps" to (if (here) c.prefs.row.size else null),

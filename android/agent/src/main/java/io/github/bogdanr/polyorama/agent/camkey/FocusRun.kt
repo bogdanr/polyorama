@@ -36,6 +36,7 @@ object FocusRun {
 
     /** Starts a run in the background. Null = started, else why not. */
     fun start(svc: AgentService, who: String): String? {
+        svc.lamp.atWork()
         unavailable()?.let { return it }
         if (running) return "auto focus is already running"
         Thread({ run(svc, who) }, "autofocus").apply { isDaemon = true; start() }

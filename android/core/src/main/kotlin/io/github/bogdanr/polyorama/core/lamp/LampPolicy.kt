@@ -147,6 +147,15 @@ object LampPolicy {
     const val SURFACE_DARK_MS = 20_000L
 
     /**
+     * A person at work on this projector (lit from its own page or button, corners by hand, a fit): it stays lit this
+     * long after the last touch, picture or not (owner 2026-12-28: the floor went dark while its corners were being set).
+     */
+    const val WORK_HOLD_MS = 5 * 60_000L
+
+    /** [why] (as given to the agent's `Lamp.on`): a person lit this very projector, not the room it is in. */
+    fun litHere(why: String): Boolean = why.startsWith("api ") || why == "power key"
+
+    /**
      * Turn the lamp off now for a dark surface? [darkSinceMs]: since when the surface is dark (-1 =
      * it isn't). Counted from the later of that and the lamp coming on (a wake, a key, Home
      * Assistant), and never during a person's manual hold. Playback and presence don't hold it:

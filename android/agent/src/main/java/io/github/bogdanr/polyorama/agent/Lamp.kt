@@ -258,6 +258,7 @@ class Lamp(private val svc: AgentService) {
     @Synchronized
     fun on(why: String): String {
         val now = SystemClock.elapsedRealtime()
+        if (LampPolicy.litHere(why)) workUntilMs = now + LampPolicy.WORK_HOLD_MS
         // Any other light (a person on the phone or web, Power, a wake fanned out by a key on the
         // video's wall) ends a video's dark; heat relights for safety and keeps it.
         // A child's lesson: another wall's wake (a key there wakes the room, RoomPower WAKE, or the older "wake" action)
@@ -733,6 +734,13 @@ class Lamp(private val svc: AgentService) {
     }
     @Volatile private var pictureHeld = false
 
+    /** Someone sets this projector's corners, or it fits itself: no picture for its surface is no reason to go dark. */
+    fun atWork() {
+        workUntilMs = SystemClock.elapsedRealtime() + LampPolicy.WORK_HOLD_MS
+        touchQuiet("alignment")
+    }
+    @Volatile private var workUntilMs = 0L
+
     /** Dark surface: lamp off after the wait; a picture again: back on if that was why it was off. */
     private fun surfaceStep(now: Long) {
         val since = if (pictureHeld) -1L else surfaceDarkSinceMs
@@ -745,7 +753,7 @@ class Lamp(private val svc: AgentService) {
         }
         // Lit for the heat (HotDark): the heat rule darkens it again once cool.
         if (!lit || now < offRetryAtMs || reason == "on: hot") return
-        if (!LampPolicy.surfaceDarkOff(now, since, litSinceMs, manualUntilMs)) return
+        if (!LampPolicy.surfaceDarkOff(now, since, litSinceMs, maxOf(manualUntilMs, workUntilMs))) return
         val r = off("nothing to show on this surface", manual = false)
         if (off) surfaceOff = true
         AgentLog.add("lamp surface off: $r")

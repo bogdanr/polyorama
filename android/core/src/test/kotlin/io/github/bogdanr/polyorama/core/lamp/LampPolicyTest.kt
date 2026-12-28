@@ -317,6 +317,9 @@ class LampPolicyTest {
         assertTrue(LampPolicy.surfaceDarkOff(70_000 + wait, 60_000, 70_000, 0))
         // A person's manual hold wins.
         assertFalse(LampPolicy.surfaceDarkOff(10 * min, 0, 0, 11 * min))
+        // Only a person lighting this very projector starts the long hold, not the room's Power.
+        assertTrue(LampPolicy.litHere("api 192.0.2.4") && LampPolicy.litHere("power key"))
+        for (why in listOf("power key on wall 2", "by peer", "surface content", "presence", "hot")) assertFalse(LampPolicy.litHere(why), why)
     }
 
     /** A video's or a lesson's hold re-darkens a wall the agent lit by itself, never one a person lit (2026-12-19). */
