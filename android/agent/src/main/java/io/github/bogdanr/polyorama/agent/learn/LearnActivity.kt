@@ -1928,6 +1928,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         var way = false
         var nextAt = 0L
         var why = ""
+        /** How large the way is written so that it ends above the answers; 0 = not measured yet. */
+        var wayScale = 0f
         var text = ""
         var options = !keyboardHere()
         val writing get() = !way && nextAt == 0L && !options && q.whole != null
@@ -1962,21 +1964,28 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             kit.para.color = Design.withAlpha(Design.TEXT, a)
             if (q.figure.isNotEmpty()) kit.figure(c, q.figure, accent, a)
             if (way) {
-                var y = 160f
-                kit.para.color = Design.TEXT
-                y = kit.mathPara(c, str(R.string.learn_exam_right, item.answer), Design.SAFE, y, kit.para, 42f, w) + 14f
-                if (why.isNotEmpty()) {
-                    kit.para.color = accent
-                    y = kit.mathPara(c, why, Design.SAFE, y, kit.para, Design.LABEL, w) + 14f
-                }
-                kit.para.color = Design.TEXT
-                for (s in q.steps) y = kit.mathPara(c, s, Design.SAFE, y, kit.para, 38f, w) + 6f
+                if (wayScale == 0f) wayScale = generateSequence(1f) { it - 0.04f }.first { it <= 0.76f || way(null, kit, item, why, w, it) <= WAY_END }
+                way(c, kit, item, why, w, wayScale)
             } else kit.mathPara(c, item.prompt, Design.SAFE, 160f, kit.para, size, w)
             if (writing || (picked < 0 && nextAt > 0 && text.isNotEmpty())) write(c, now) else cards(c)
             if (way) {
                 kit.hint.color = Design.TEXT
                 c.drawText(str(R.string.learn_exam_next), Design.W / 2, 690f, kit.hint)
             } else if (!writing) hint(c, now, R.string.learn_hint_remote, 690f)
+        }
+
+        /** The answer, the slip and the steps at [k] of their size; [c] null only measures. Returns where the text ends. */
+        private fun way(c: Canvas?, kit: WallKit, item: Item, why: String, w: Float, k: Float): Float {
+            kit.para.color = Design.TEXT
+            var y = kit.mathPara(c, str(R.string.learn_exam_right, item.answer), Design.SAFE, 160f, kit.para, 42f * k, w) + 14f * k
+            if (why.isNotEmpty()) {
+                kit.para.color = accent
+                y = kit.mathPara(c, why, Design.SAFE, y, kit.para, Design.LABEL * k, w) + 14f * k
+            }
+            kit.para.color = Design.TEXT
+            for (s in item.exam!!.steps) y = kit.mathPara(c, s, Design.SAFE, y, kit.para, 38f * k, w) + 6f * k
+            // The next line's baseline less a line: the lowest the last one reaches.
+            return y - 44f * k
         }
 
         private fun cards(c: Canvas) {
@@ -2085,6 +2094,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             // A written slip that is one of the options has a reason too.
             why = Exam.why(item, given).ifEmpty { q.options.firstOrNull { o -> o.text.startsWith(given) && !o.text.drop(given.length).take(1).any { it.isDigit() || it == ',' } }?.why.orEmpty() }.takeIf { given != Exam.DONT_KNOW }.orEmpty()
             if (why.isNotEmpty()) why = "$given: $why"
+            wayScale = 0f
             way = true
             // Reading the way is learning too.
             thinkUntil = now + 90_000
@@ -2268,6 +2278,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         /** The exam's answers: the middle of their row, the space between them. */
         const val EXAM_Y = 592f
         const val EXAM_GAP = 16f
+        /** Above the letters of the answers. */
+        const val WAY_END = 498f
         const val IDLE_EXIT_MS = 180_000L
         /** A screen waits this long at most past its time for a sentence to end. */
         const val MAX_WAIT_MS = 15_000L

@@ -232,12 +232,12 @@ class WallKit {
     }
 
     /** Lines of [s] from [x], [y] down; returns the baseline after the last one. A line with a fraction stands taller. */
-    fun mathPara(c: Canvas, s: String, x: Float, y: Float, p: Paint, size: Float, maxW: Float): Float {
+    fun mathPara(c: Canvas?, s: String, x: Float, y: Float, p: Paint, size: Float, maxW: Float): Float {
         var at = y
         for (l in mathLines(s, p, size, maxW)) {
             val tall = l.any { it is MathText.Node.Frac }
             if (tall) at += size * 0.3f
-            math(c, l, x, at, p, size)
+            if (c != null) math(c, l, x, at, p, size)
             at += size * (if (tall) 1.75f else 1.36f)
         }
         return at
