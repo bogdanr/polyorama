@@ -31,7 +31,7 @@ object Speech {
 
     /** The same for English: only the signs a voice skips or misreads. */
     fun en(shown: String): String = SPACES.replace(shown.replace(" = ", " equals ").replace(" + ", " plus ").replace(" − ", " minus ").replace(" - ", " minus ")
-        .replace(" × ", " times ").replace("…", ""), " ").trim()
+        .replace(" × ", " times ").replace(" ÷ ", " divided by ").replace("…", ""), " ").trim()
 
     /** How long [said] takes at a calm pace, before its recording exists: about 14 characters a second. */
     fun estimateMs(said: String): Long = if (said.isBlank()) 0L else 500L + said.length * 70L

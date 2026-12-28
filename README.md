@@ -45,7 +45,7 @@ Other files: [the app alone, without root](https://github.com/bogdanr/polyorama/
 </tr>
 <tr>
 <td valign="top"><b>Games with a Kinect</b><br>Boxing, Pong, painting on the wall with your hands, and exercises it counts for you.</td>
-<td valign="top"><b>Lessons for children</b><br>Sums, times tables, word problems, reading and touch typing, in Romanian.</td>
+<td valign="top"><b>Lessons for children</b><br>Sums, times tables and word problems in English or Romanian; reading and touch typing in Romanian.</td>
 </tr>
 <tr>
 <td width="50%"><img src="site/img/vms.webp" alt="Three waves flowing together into one bass note"></td>

@@ -3,6 +3,7 @@ package io.github.bogdanr.polyorama.core.learn.exam
 import io.github.bogdanr.polyorama.core.learn.Figure
 import io.github.bogdanr.polyorama.core.learn.Format
 import io.github.bogdanr.polyorama.core.learn.Item
+import io.github.bogdanr.polyorama.core.learn.LearnEnglish
 import io.github.bogdanr.polyorama.core.learn.Pack
 import io.github.bogdanr.polyorama.core.learn.Skill
 import io.github.bogdanr.polyorama.core.learn.Track
@@ -95,7 +96,7 @@ object Bilingual {
         return if (!en) t else t.replace(POINT, ".").replace(';', ',').replace(DIVIDE, " ÷ ").replace(TAN, "tan").replace('∢', '∠')
     }
 
-    fun title(s: Skill, en: Boolean): String = if (!en) s.title else when (s) { is ExamSkill -> s.titleEn; ExamMath -> "Maths for the exam"; else -> s.title }
+    fun title(s: Skill, en: Boolean): String = if (!en) s.title else when (s) { is ExamSkill -> s.titleEn; ExamMath -> "Maths for the exam"; else -> LearnEnglish.title(s) }
 
     private fun say(o: Opt, en: Boolean) = Opt(say(o.text, en), o.value, say(o.why, en))
     fun say(d: Draft, en: Boolean) = Draft(say(d.ask, en), say(d.answer, en), d.wrong.map { say(it, en) }, d.steps.map { say(it, en) }, d.check,

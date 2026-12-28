@@ -3106,7 +3106,7 @@
     <string name="ln_opened">Opening for %1$s</string>
     <string name="ln_preview">Adult test profile</string>
     <string name="ln_preview_hint">Sees the lessons not released to the children yet. It is never offered on the wall among the children: open it from here. Its answers are its own, and the other projectors stay lit while it plays.</string>
-    <string name="ln_only_ro">The general lessons are in Romanian. The exam lessons for the 8th grade are in English too.</string>
+    <string name="ln_only_ro">Maths is in English. Reading, syllables and Tastez are in Romanian only.</string>
     <string name="ln_program">Programme</string>
     <string name="ln_program_general">General lessons</string>
     <string name="ln_program_ro_en8_2027">Romania: National Evaluation 2027</string>

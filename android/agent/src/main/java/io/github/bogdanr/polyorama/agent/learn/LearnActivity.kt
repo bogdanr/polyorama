@@ -20,6 +20,8 @@ import io.github.bogdanr.polyorama.agent.launcher.CardLook
 import io.github.bogdanr.polyorama.agent.launcher.Design
 import io.github.bogdanr.polyorama.agent.launcher.L10n
 import io.github.bogdanr.polyorama.agent.launcher.Lang
+import io.github.bogdanr.polyorama.core.learn.Problem
+import io.github.bogdanr.polyorama.core.learn.LearnEnglish
 import io.github.bogdanr.polyorama.core.learn.Answer
 import io.github.bogdanr.polyorama.core.learn.Attempt
 import io.github.bogdanr.polyorama.core.learn.Child
@@ -47,7 +49,6 @@ import io.github.bogdanr.polyorama.core.learn.exam.Exam
 import io.github.bogdanr.polyorama.core.learn.exam.ExamComposer
 import io.github.bogdanr.polyorama.core.learn.exam.ExamMath
 import io.github.bogdanr.polyorama.core.learn.exam.MathText
-import io.github.bogdanr.polyorama.core.learn.exam.Program
 import io.github.bogdanr.polyorama.core.learn.body.Lanes
 import io.github.bogdanr.polyorama.core.learn.body.Line
 import io.github.bogdanr.polyorama.core.photos.Rng
@@ -58,8 +59,9 @@ import kotlin.math.sin
 
 /**
  * Învățăm on the wall (plan learn-v1 §1.3, learn-v2): who is learning → their sky → a round → its end →
- * the sky. The general lessons are in Romanian whatever the wall's language; a child who learns for the exam gets the
- * wall's own language, Romanian or English (owner 2026-12-28), and so do the screens before a child is chosen.
+ * the sky. Everything is in the home's language, Romanian or English (owner 2026-12-28): the exam's questions hold both
+ * ([Bilingual]), the general maths is said in English by [LearnEnglish]; reading and syllables are Romanian lessons and an
+ * English home does not see them. What is logged is the same in both.
  *
  * One way to play everywhere (§1.1 rule 1): walk under what you choose and jump (Kinect), or ← → OK
  * (remote); both work at once, standing still never answers. Masa (word problems) is seated: the remote.
@@ -203,7 +205,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
         asked = null; askedSkill = null
         // Before anyone is chosen only a released voice speaks.
         english = LearnService.trainersLang(context) != Lang.RO
-        voiceOn = !english && l.releases().state(Pack.VOICE) == Release.RELEASED
+        voiceOn = l.releases().state(Pack.VOICE) == Release.RELEASED
         when {
             a != null -> choose(a, "web", skill)
             kids.isEmpty() -> go(Empty())
@@ -232,9 +234,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             minutesBefore = learn?.lessonMinutesToday(c.id) ?: 0
             learn?.sessionStart(c.id, source)
         }
-        english = c.program != Program.GENERAL && learn?.releases()?.sees(c, Pack.EXAM) == true &&
-            (learn?.testLang?.takeIf { c.preview } ?: LearnService.trainersLang(context)) != Lang.RO
-        voiceOn = !english && learn?.releases()?.sees(c, Pack.VOICE) == true
+        english = (learn?.testLang?.takeIf { c.preview } ?: LearnService.trainersLang(context)) != Lang.RO
+        voiceOn = learn?.releases()?.sees(c, Pack.VOICE) == true
         // Only the lesson's wall stays lit (owner 2026-12-09); the adult preview profile is a test and leaves the room be.
         svc?.let { if (c.preview) LessonRoom.end(it) else LessonRoom.begin(it) }
         val sky = Sky(c)
@@ -268,26 +269,30 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     // ---- The voice ---------------------------------------------------------------------------------
 
     /** [line] said now (what was being said stops). Silent unless the voice is on for this child. */
-    private fun say(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.voice?.say(line, waitMs) }
+    private fun say(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.lessonVoice(english)?.say(line, waitMs) }
 
     /** [line] said after what is being said. */
-    private fun sayNext(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.voice?.then(line, waitMs) }
+    private fun sayNext(line: String, waitMs: Long = LearnVoice.WAIT_MS) { if (voiceOn) learn?.lessonVoice(english)?.then(line, waitMs) }
 
-    private fun quiet() { learn?.voice?.stop() }
+    private fun quiet() { learn?.run { lessonVoice(false).stop(); lessonVoice(true).stop() } }
 
     /** When the line being said ends (elapsed realtime); 0 or past = quiet. */
-    private fun saying(): Long = if (voiceOn) learn?.voice?.busyUntil ?: 0L else 0L
+    private fun saying(): Long = if (voiceOn) learn?.lessonVoice(english)?.busyUntil ?: 0L else 0L
 
     /** A round's lines recorded ahead while it starts. */
-    private fun prefetch(lines: Collection<String>) { if (voiceOn) learn?.voice?.prefetch(lines.filter { it.isNotBlank() }) }
+    private fun prefetch(lines: Collection<String>) { if (voiceOn) learn?.lessonVoice(english)?.prefetch(lines.filter { it.isNotBlank() }) }
 
-    /** This child's lessons are in English ([choose]); the voice speaks Romanian only, so it is silent then. */
+    /** This child's lessons are in English ([choose]). */
     private var english = false
     private val inEnglish by lazy { L10n.wrap(context, Lang.EN) }
 
     private fun str(res: Int, vararg args: Any): String = (if (english) inEnglish else context).getString(res, *args)
 
     private fun title(s: Skill): String = Bilingual.title(s, english)
+
+    private fun figureOf(p: Problem, done: Int): List<Figure.Mark> = Figure.of(p, done).let { f ->
+        if (!english) f else f.map { m -> if (m is Figure.Mark.Label) m.copy(text = LearnEnglish.say(m.text)) else m }
+    }
 
     // ---- Drawing ----------------------------------------------------------------------------------
 
@@ -609,7 +614,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     private inner class Sky(val kid: Child) : Stage() {
         override val name = "sky"
         val accent = Design.accent(kid.accent)
-        val sees = learn?.sees(kid) ?: Composer.MATH_ONLY
+        val sees = (learn?.sees(kid) ?: Composer.MATH_ONLY).let { s -> if (english) { p: Pack -> LearnEnglish.has(p) && s(p) } else s }
         // Every subject the child has, one card each, "Continuăm" first (2026-12-12: with five subjects, two cards left
         // the table out of reach once it had been played that day).
         val skills: List<Skill> = learn?.log?.read { Composer.suggest(it.kids[kid.id], kid.grade, it.dayOf(System.currentTimeMillis()), sees, n = MAX_CARDS) } ?: emptyList()
@@ -728,7 +733,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val l = learn ?: return
             val firstTime = l.log.read { p -> p.kids[kid.id]?.skills?.values?.none { st -> Skills.of(st.id)?.format == s.format && st.firstTotal > 0 } ?: true }
             val items = l.log.read { p -> Composer.round(s, p.kids[kid.id], kid.grade, p, Rng(System.nanoTime()), System.currentTimeMillis()) }
-                .filter(::drawable)
+                .filter(::drawable).let { l -> if (english) l.map(LearnEnglish::of) else l }
             if (items.isEmpty()) return
             go(when (s.track) {
                 Track.EXAM -> ExamRound(kid, s, items, s == ExamMath && l.log.read { p -> ExamComposer.probing(p.kids[kid.id]) })
@@ -834,7 +839,8 @@ class LearnView(private val act: Activity, private var asked: String?, private v
     private fun log(kid: Child, skill: Skill, item: Item, given: String, ok: Boolean, askedAt: Long, attempt: Attempt, input: Input) {
         // A review item counts for its own skill, not the round's.
         val own = Skills.of(item.skill) ?: skill
-        learn?.answer(Answer(System.currentTimeMillis(), kid.id, own.id, item.key, given, ok,
+        val logged = if (english && item.exam == null) given.split('|').joinToString("|", transform = LearnEnglish::given) else given
+        learn?.answer(Answer(System.currentTimeMillis(), kid.id, own.id, item.key, logged, ok,
             SystemClock.elapsedRealtime() - askedAt, own.deadlineMs, attempt, input))
     }
 
@@ -1721,7 +1727,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             for ((i, l) in lines.withIndex()) c.drawText(l, Design.SAFE, TEXT_Y + i * (size + 10f), kit.para)
             kit.para.textSize = Design.LABEL
             // Not before the method is picked: the drawing would give it away.
-            if (done >= lead) kit.figure(c, Figure.of(p, done - lead), accent)
+            if (done >= lead) kit.figure(c, figureOf(p, done - lead), accent)
             // The step line: the question, then (lit) what it worked out.
             if (stepLine.isNotEmpty() && state != DeskState.SOLVED) {
                 kit.msg.color = if (stepLit) accent else Design.TEXT
@@ -1756,7 +1762,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             val k = calm.level(now)
             if (k > 0f) {
                 kit.veil(c, k)
-                kit.figure(c, Figure.of(p, (done + 1 - lead).coerceAtLeast(0)), accent, k)
+                kit.figure(c, figureOf(p, (done + 1 - lead).coerceAtLeast(0)), accent, k)
                 if (calmWhy.isNotEmpty()) {
                     kit.msg.color = Design.withAlpha(Design.TEXT, k)
                     kit.fitted(c, calmWhy, Design.W / 2, TEXT_Y + 40f, kit.msg, Design.LABEL, Design.W - 2 * Design.SAFE)
@@ -1826,7 +1832,7 @@ class LearnView(private val act: Activity, private var asked: String?, private v
             // "Care metodă?": the whole solution is shown, the child did its first step.
             if (lead == 1) {
                 solvedLines.clear()
-                WordProblems.byKey(item.key.substringAfter(':'))?.steps?.forEach { solvedLines += it.how }
+                WordProblems.byKey(item.key.substringAfter(':'))?.steps?.forEach { solvedLines += if (english) LearnEnglish.say(it.how) else it.how }
             }
             set(DeskState.SOLVED, now)
             if (!worked) {

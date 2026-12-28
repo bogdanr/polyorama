@@ -29,7 +29,7 @@ object Explain {
     }
 
     /** Extra steps of a worked way: "a, apoi b" has one. */
-    fun steps(how: String): Int = Regex(""",\s*apoi\b|;\s""").findAll(how).count()
+    fun steps(how: String): Int = Regex(""",\s*(?:apoi|then)\b|;\s""").findAll(how).count()
 
     fun ms(format: Format, item: Item): Long {
         val reading = (item.how.length - SHORT).coerceAtLeast(0) * PER_CHAR_MS

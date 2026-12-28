@@ -1617,7 +1617,7 @@ def learn_tests(c, base, shots=None):
         mockunit.Unit.requests.clear()
         if shots: c.shot(os.path.join(shots, f'learn-{tag}.png'))
         # The exam's programme: only from the 7th grade; sharing is the parent's, off until ticked.
-        check(f'{tag}: it says which language the lessons are in', c.eval("/lessons are in Romanian|Lecțiile sunt în limba română/.test(document.body.textContent)"))
+        check(f'{tag}: it says which language the lessons are in', c.eval("/Maths is in English|Matematica e și în engleză/.test(document.body.textContent)"))
         setv = lambda sel, v: c.eval(f"{{const s=document.querySelector('{sel}'); s.value='{v}'; s.dispatchEvent(new Event('change',{{bubbles:true}}))}}")
         c.eval(f"{buttons('^(Change|Modifică)$')}[0].click()")
         check(f'{tag}: no exam programme in the first grade, sharing off', c.wait_for("!!document.querySelector('form input[name=share]')", 5)
