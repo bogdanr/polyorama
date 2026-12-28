@@ -264,6 +264,11 @@ function AssistantSheet({ s, voice, byUnit, toast, setData, reload, onClose }) {
     catch (e) { toast(e.message, true); return null } finally { setBusy('') }
   }
   const providers = s.providers || [], cur = s.provider || 'none'
+  // OpenRouter's log-in: this page goes there and comes back (agent AiConnect); [waiting]: one was begun, its code may be typed.
+  const [waiting, setWaiting] = useState(false), [code, setCode] = useState('')
+  useEffect(() => { api('/api/assistant').then(r => setWaiting(!!r?.login)).catch(() => {}) }, [])
+  const connect = () => act('login', () => post('/api/assistant/login', {})).then(r => { if (r?.path) location.href = r.path })
+  const useCode = () => act('code', () => post('/api/assistant/login/code', { code: code.trim() }), t('ai_login_done_title')).then(r => { if (r) { setCode(''); setWaiting(false); return reload().then(test) } })
   const p = providers.find(x => x.id === cur)
   const fonoReady = voice?.state === 'connected'
   const nameOf = id => id === 'none' ? t('assist_none') : providers.find(x => x.id === id)?.name || id
@@ -289,6 +294,10 @@ function AssistantSheet({ s, voice, byUnit, toast, setData, reload, onClose }) {
         <p class="muted">${cur === 'none' ? '' : s.product + ' · '}${t('conn_what_assistant')}</p></div></div>
     ${fonoReady && cur !== 'fono' && html`<div class="connfield usefono"><p>${t('assist_fono_hint')}</p>
       <div class="row end"><button class="btn primary usefonobtn" disabled=${!!busy} onClick=${() => choose('fono')}>${t('assist_use_fono')}</button></div></div>`}
+    ${(cur === 'openrouter' ? !s.key_set || s.state === 'key_refused' : cur === 'none' && !fonoReady) && html`<div class="connfield airouter"><p>${t('assist_connect_hint')}</p>
+      <div class="row end"><button class="btn primary airouterbtn" disabled=${!!busy} onClick=${connect}>${t('assist_connect')}</button></div>
+      ${waiting && html`<p class="muted">${t('assist_code')}</p><div class="row"><input class="txt aicode" autocomplete="off" spellcheck="false" value=${code} aria-label=${t('assist_code')} onInput=${e => setCode(e.target.value)} />
+        <button class="btn aicodebtn" disabled=${!!busy || code.trim().length < 8} onClick=${useCode}>${t('assist_code_send')}</button></div>`}</div>`}
     ${mixed && html`<ul class="connunits">${units.map(([u, x]) => html`<li key=${u}><${Chip} p=${byUnit[u]} unit=${u} />
       <${State} mark=${SERVICE_MARK[x.state] || SERVICE_MARK.checking} text=${t('conn_st_' + x.state)} />${x.error && html`<small>${x.error}</small>`}</li>`)}</ul>`}
     ${!mixed && s.detail && html`<p class="conntest bad">${s.detail}</p>`}

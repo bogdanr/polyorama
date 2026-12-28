@@ -760,6 +760,24 @@ def connections_tests(c, base, shots=None):
     check('another provider asks for its key', c.wait_for("!!document.querySelector('[role=dialog] .connkey')", 6) and c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Key missing'", 6)
           and bool(posted('/api/settings', assistant='openrouter')))
     check('it says the chats are paid and where a key comes from', c.eval("document.querySelector('[role=dialog]').textContent.includes('spending limit') && !!document.querySelector('[role=dialog] a[href*=\"openrouter.ai\"]')"))
+    # OpenRouter without a key to copy (plan ai-connect AC8): the button goes to its log-in; a code may be typed when it did not come back.
+    check('OpenRouter is one button, with no code field before it was used', c.eval("!!document.querySelector('[role=dialog] .airouterbtn') && !document.querySelector('[role=dialog] .aicode')"))
+    if shots: c.shot(os.path.join(shots, 'desktop-connections-openrouter.png'))
+    c.eval("document.querySelector('[role=dialog] .airouterbtn').click()")
+    check('it asks the projector for a visit and goes there', c.wait_for("location.hash.includes('back=1')", 6) and bool(posted('/api/assistant/login')))
+    c.eval("location.hash = '#/settings/connections'"); c.wait_for("!document.querySelector('[role=dialog]')", 4); c.eval("location.hash = '#/settings/connections?service=assistant'")
+    check('back without a key: the code can be typed', c.wait_for("!!document.querySelector('[role=dialog] .aicode')", 8))
+    typed = lambda v: (c.eval("(() => { const i = document.querySelector('[role=dialog] .aicode'); i.value = '%s'; i.dispatchEvent(new Event('input', { bubbles: true })) })()" % v),
+                       c.wait_for("!document.querySelector('[role=dialog] .aicodebtn').disabled", 3), c.eval("document.querySelector('[role=dialog] .aicodebtn').click()"))
+    typed('auth_code_wrong')
+    check('a code that is refused says so and stays', c.wait_for("document.body.textContent.includes('did not accept the code')", 5) and c.eval("!!document.querySelector('[role=dialog] .aicode')"))
+    typed('auth_code_good_1')
+    check('a good one connects, and the button goes', c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Connected' && !document.querySelector('[role=dialog] .airouterbtn')", 8))
+    c.eval("document.querySelector('[role=dialog] .clearkey').click()") # as before, for the key typed by hand
+    c.wait_for(row('Assistant') + ".querySelector('.connstate').textContent.trim() === 'Key missing' && !document.querySelector('[role=dialog] .testservice').disabled", 8)
+    # The log-in left the page, and the headless window its focus: without it a field that is left does not hear so and does not save.
+    c.call('Emulation.setFocusEmulationEnabled', {'enabled': True})
+    c.open(base + '/#/settings/connections?service=assistant', 1440, 900); c.wait_for("!!document.querySelector('[role=dialog] .connkey')", 8)
     c.eval("(() => { const i = document.querySelector('[role=dialog] .connkey'); i.value = 'sk-or-v1-0123456789abcdef0123'; i.dispatchEvent(new Event('input', { bubbles: true })) })()")
     c.wait_for("!document.querySelector('[role=dialog] .savekey').disabled", 3)
     c.eval("document.querySelector('[role=dialog] .savekey').click()")

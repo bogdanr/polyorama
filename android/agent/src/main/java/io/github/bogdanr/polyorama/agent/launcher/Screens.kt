@@ -219,7 +219,11 @@ class SettingsActivity : Activity() {
                 (if (at != null) " · $at" else "")
         }, getString(R.string.conn_wall_service_hint)) { d ->
             val svc = AgentService.instance
-            if (d > 0 && svc != null) {
+            val state = svc?.connections?.serviceStates()?.firstOrNull { it.first.id == s.id }?.second?.state?.id
+            // Nothing to ask yet: the way to connect it (OpenRouter's log-in; another provider is chosen on the web page).
+            if (d > 0 && s.id == io.github.bogdanr.polyorama.core.connections.Connections.ASSISTANT && svc != null && state in setOf("not_set", "no_key", "key_refused") &&
+                svc.assistant.provider().let { it == null || it === io.github.bogdanr.polyorama.core.assistant.Assistant.OPENROUTER }) startActivity(Intent(this, AiConnectActivity::class.java))
+            else if (d > 0 && svc != null) {
                 android.widget.Toast.makeText(this, getString(R.string.conn_testing), android.widget.Toast.LENGTH_SHORT).show()
                 kotlin.concurrent.thread(name = "connections-wall", isDaemon = true) {
                     runCatching { svc.connections.handle("POST", "/api/connections/test", mapOf("service" to s.id), "wall") }

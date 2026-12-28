@@ -42,6 +42,15 @@ class HomeAi(private val svc: AgentService) {
         if (code == 402) { poorUntil = SystemClock.elapsedRealtime() + POOR_MS; AgentLog.add("home ai: no credit, free models for a while") }
     }
 
+    /** Asks about a new key's account now. Blocking. */
+    fun fresh(): AiAccount? {
+        askedFor = null
+        look(key() ?: return null)
+        var n = 0
+        while (asking.get() && account == null && n++ < 60) Thread.sleep(150)
+        return account
+    }
+
     /** The Studio's models, best first. [wait]: a moment for the account to be known (blocking), so a home with credit is not given a free model just after start. */
     fun studio(wait: Boolean): List<AiList.Model> {
         key()?.let(::look)

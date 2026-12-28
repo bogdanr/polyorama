@@ -223,7 +223,7 @@ def assistant_json():
     can = a['can'].split('|') if a['can'].startswith(f"{p}|{assistant_model()}|") else None
     return {'can': {'tools': can[2] == '1', 'sees': {'1': True, '0': False}.get(can[3])} if can else None,
             'provider': p, 'name': name, 'format': ASSISTANT_FORMAT.get(p), 'model': assistant_model(), 'model_default': ASSISTANT_MODEL.get(p, ''), 'ready': assistant_state() == 'connected',
-            'key_needed': own or p == 'fono', 'key_set': assistant_key() if own else Unit.conn['key']['voice'] if p == 'fono' else False, 'host': ASSISTANT_HOST.get(p)}
+            'key_needed': own or p == 'fono', 'key_set': assistant_key() if own else Unit.conn['key']['voice'] if p == 'fono' else False, 'host': ASSISTANT_HOST.get(p), 'login': a.get('login', False)}
 
 
 # A MIDI pad (SMC-PAD plan PD6): GET /api/midi/state as the hub gives it, from the agent's own profile asset.
@@ -591,6 +591,13 @@ class Unit(http.server.BaseHTTPRequestHandler):
                     Unit.conn['assistant'][field] = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
             for key in [k for k in list(params) + list(body) if k.startswith('assistant_model_')]:
                 Unit.conn['assistant']['models'][key[len('assistant_model_'):]] = (params.get(key) or [body.get(key, '')])[0] if key in params else body.get(key, '')
+            return self._json({'ok': True})
+        if p == '/api/assistant/login': # OpenRouter's log-in: the browser goes to the path and comes back
+            Unit.conn['assistant']['login'] = True
+            return self._json({'ok': True, 'path': '/#/settings/connections?service=assistant&back=1', 'url': None})
+        if p == '/api/assistant/login/code':
+            if body.get('code') != 'auth_code_good_1': return self._json({'error': 'OpenRouter did not accept the code'}, 409)
+            Unit.conn['assistant']['keys'].add('openrouter'); Unit.conn['assistant']['login'] = False
             return self._json({'ok': True})
         if p == '/api/assistant/chat':
             # One streamed reply in OpenAI's format (fono, OpenRouter, OpenAI), as the provider would write it.

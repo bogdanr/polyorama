@@ -169,6 +169,8 @@ class RoomAssistant(private val svc: AgentService) {
             "ready" to ready, "key_needed" to l.keyNeeded, "key_set" to l.keySet,
             // the same host a page may reach with the room's key through /relay
             "host" to p?.host,
+            // A log-in to OpenRouter was begun: its code may be typed (POST /api/assistant/login/code).
+            "login" to svc.aiConnect.waiting,
         )
     }
 
@@ -177,6 +179,7 @@ class RoomAssistant(private val svc: AgentService) {
             m == "GET" && p == "/api/assistant" -> Out(200, Json.write(statusJson()) + "\n")
             caller == null -> err(401, "log in with the PIN first")
             m == "POST" && p == "/api/assistant/chat" -> chat(q, body)
+            m == "POST" && (p == "/api/assistant/login" || p == "/api/assistant/login/code") -> svc.aiConnect.api(p, q)
             m == "POST" && p == "/api/assistant/relay" -> relay(body)
             else -> err(404, "no such assistant call")
         }

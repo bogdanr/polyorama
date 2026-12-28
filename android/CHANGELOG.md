@@ -13,6 +13,8 @@ the same text. Fixes nobody would notice don't need a line.
 ## 2026-12-28
 - en: The button on a dark projector turns on only that projector; Power on the remote still switches the whole room
   ro: Butonul de pe un proiector stins îl aprinde doar pe el; Power de pe telecomandă comută în continuare toată camera
+- en: The home's AI account is connected by scanning a code on the wall or with one button on the web page: log in at OpenRouter and approve, no key to copy
+  ro: Contul AI al casei se conectează scanând un cod de pe perete sau cu un buton în pagina web: intri în OpenRouter și aprobi, fără nicio cheie de copiat
 - en: A projector on the floor or ceiling stays lit while you set its corners, and Back on another projector no longer takes the grid away
   ro: Un proiector pe podea sau pe tavan rămâne aprins cât îi pui colțurile, iar Înapoi pe alt proiector nu mai ascunde grila
 - en: A projector that was off when the assistant's key was set gets it from the others when it comes back; the Studio picks a good model by itself when none was chosen

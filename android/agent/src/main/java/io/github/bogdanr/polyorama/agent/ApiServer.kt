@@ -594,6 +594,11 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             p == "/api/connections" || p.startsWith("/api/connections/") -> svc.connections.handle(m, p, q, caller).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body)
             }
+            // Connecting the home's OpenRouter account: the pages a browser passes through ([assistant.AiConnect]).
+            m == "GET" && p.startsWith(io.github.bogdanr.polyorama.core.assistant.AiLogin.PATH) -> svc.aiConnect.page(p, q).let { o ->
+                Reply(if (o.code == 302) "302 Found" else "${o.code} ${reason(o.code)}", o.html.toByteArray(), "text/html; charset=utf-8",
+                    headers = listOf("Referrer-Policy" to "no-referrer") + listOfNotNull(o.to?.let { "Location" to it }))
+            }
             // The room's assistant (plan studio-inputs v1, A): a chat goes out with the room's key.
             p == "/api/assistant" || p.startsWith("/api/assistant/") -> svc.assistant.handle(m, p, q, r.body, caller).let { o ->
                 Reply("${o.code} ${reason(o.code)}", o.body, o.type, o.stream, o.headers)

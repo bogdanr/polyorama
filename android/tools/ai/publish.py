@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Publish the models a home without fono uses: models.json -> ai/models.json (core AiList, agent HomeAi; walls follow within a day).
+"""Publish the models a home without fono uses: models.json -> ai/models.json (core AiList, agent HomeAi; walls follow within a day),
+and the page OpenRouter's log-in returns to: connect.html -> ai/connect.html (core AiLogin).
 
     python3 -I publish.py [--voice FILE.mp3] [--dry-run]
 
@@ -16,5 +17,6 @@ if "--voice" in sys.argv:
     f = sys.argv[sys.argv.index("--voice") + 1]; key = "ai/voice/" + os.path.basename(f); data = open(f, "rb").read(); had = r2.public_head(key)
     if had not in (None, len(data)): raise SystemExit(f"{key} is there and different: give it a new name")
     if had is None and not dry: r2.put(key, data, "audio/mpeg")
+if not dry: r2.put("ai/connect.html", open(os.path.join(HERE, "connect.html"), "rb").read(), "text/html; charset=utf-8")
 if not dry: r2.put("ai/models.json", open(os.path.join(HERE, "models.json"), "rb").read(), "application/json")
 print("dry run" if dry else "published")

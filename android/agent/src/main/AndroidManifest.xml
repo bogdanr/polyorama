@@ -185,6 +185,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- Settings > Connections > Assistant: the home's AI account, by a code for any browser. -->
+        <activity
+            android:name=".launcher.AiConnectActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
         <!-- System > Help > Lessons (SMC-PAD plan PD8): start or replay a lesson on this wall. -->
         <activity
             android:name=".launcher.LessonsActivity"
