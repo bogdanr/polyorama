@@ -60,6 +60,15 @@ class RoomPowerTest {
         assertTrue(RoomPower.keyLights(Key.OTHER, othersLit = false)) // a dark room: any key
     }
 
+    @Test fun theButtonOnADarkProjectorLightsItAlone() {
+        for (d in listOf("gpio_keys", "sunxi-keyboard")) {
+            assertTrue(RoomPower.lightsAlone(d, interactive = true, selfLit = false), d)
+            assertFalse(RoomPower.lightsAlone(d, interactive = true, selfLit = true), d) // lit: the room goes off
+            assertFalse(RoomPower.lightsAlone(d, interactive = false, selfLit = false), d) // asleep: Android's own wake
+        }
+        for (d in listOf(RoomPower.IR_DEVICE, RoomPower.IR_UINPUT_DEVICE, "mini keyboard")) assertFalse(RoomPower.lightsAlone(d, true, false), d)
+    }
+
     @Test fun wordsRoundTrip() {
         for (w in Word.entries) assertEquals(w, Word.of(w.word))
         assertEquals(null, Word.of("standby"))

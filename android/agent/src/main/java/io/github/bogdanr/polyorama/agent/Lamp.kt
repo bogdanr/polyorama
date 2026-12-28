@@ -332,11 +332,16 @@ class Lamp(private val svc: AgentService) {
     /**
      * A short Power press ([PowerKey]): one decision for the room ([RoomPower.press]): any wall of the
      * room lit -> the room goes off, all dark -> the room comes on. Android stays awake. The off is a
-     * manual off (presence waits 2 min).
+     * manual off (presence waits 2 min). The [device]'s own button on a dark projector lights it alone.
      */
     @Synchronized
-    fun powerPress() {
+    fun powerPress(device: String) {
         val now = SystemClock.elapsedRealtime()
+        if (RoomPower.lightsAlone(device, svc.power.interactive, lit)) {
+            roomToldAtMs = now // pressed again while the lamp warms up: the same press, not "room off"
+            AgentLog.add("lamp: own button, this wall alone -> ${on("power key")}")
+            return
+        }
         val others = othersLit()
         when (RoomPower.press(svc.power.interactive, lit, others, now, roomToldAtMs, litByKeyAtMs)) {
             LampPolicy.PowerPress.ON -> { decided(RoomPower.Word.ON, now); keyOn("power key") }

@@ -72,6 +72,15 @@ object RoomPower {
         else -> LampPolicy.PowerPress.ON
     }
 
+    /** The projector's own button, as its input devices are named (H726 and p10; H713), not a remote's. */
+    fun ownButton(device: String): Boolean = device == "gpio_keys" || device == "sunxi-keyboard"
+
+    /**
+     * The own button of a dark projector lights that projector alone (owner 2026-12-28: he pressed it on the dark
+     * floor to light it, and the whole room went off). Lit, or on a remote, [press] decides for the room.
+     */
+    fun lightsAlone(device: String, interactive: Boolean, selfLit: Boolean): Boolean = ownButton(device) && interactive && !selfLit
+
     /**
      * A word from another wall: act on it, unless this wall decided the other way for the same press
      * ([mine], at [mineAtMs]). Both read the room before anything changed, so that is only a race, and

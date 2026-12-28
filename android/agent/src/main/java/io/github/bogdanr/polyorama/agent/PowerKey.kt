@@ -40,7 +40,7 @@ import kotlin.concurrent.thread
  *
  * HY300 family with root: Android's half-second long press is off too, the hold is ours ([HOLD_MS]).
  */
-class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
+class PowerKey(private val ctx: Context, private val onShortPress: (device: String) -> Unit) {
     companion object {
         private const val SETTING = "power_button_short_press"
         private const val QUIET = 0
@@ -195,7 +195,7 @@ class PowerKey(private val ctx: Context, private val onShortPress: () -> Unit) {
         lastPressAt = now
         presses++
         AgentLog.add("power key: short press ($device)")
-        try { onShortPress() } catch (e: Throwable) { AgentLog.add("power key: ${e.javaClass.simpleName}: ${e.message}") }
+        try { onShortPress(device) } catch (e: Throwable) { AgentLog.add("power key: ${e.javaClass.simpleName}: ${e.message}") }
         holds.schedule({ closeVendorConfirm() }, 700, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
