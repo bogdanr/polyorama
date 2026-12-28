@@ -158,6 +158,24 @@ object Assistant {
         else -> null
     }
 
+    /** Why a service that answered cannot be used now. */
+    enum class Trouble {
+        /** The account has no credit for this, or its cap is reached. */ NO_CREDIT,
+        /** Too many requests, or the day's are used up: it comes back by itself. */ BUSY,
+        /** Its own fault. */ DOWN,
+    }
+
+    /**
+     * What an answer's [code] says beside the key (an answer is not yet a working service: until 2026-12-28 one that said
+     * "no credit" or "too many requests" showed as connected); null: nothing is wrong, or it is the key ([keyVerdict]).
+     */
+    fun trouble(code: Int): Trouble? = when (code) {
+        402 -> Trouble.NO_CREDIT
+        429 -> Trouble.BUSY
+        in 500..599 -> Trouble.DOWN
+        else -> null
+    }
+
     /**
      * May [url] be called with the room's key? Only the provider's own host, over https: the
      * Studio's image and voice tools borrow the key this way (the same account), and nothing else

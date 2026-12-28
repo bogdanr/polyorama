@@ -11,6 +11,8 @@ the update (the wall shows them when it asks, the web UI under System); the GitH
 the same text. Fixes nobody would notice don't need a line.
 
 ## 2026-12-28
+- en: Learn: encouragements, the times tables and small sums are spoken in every home, in English or Romanian, without fono
+  ro: Învățăm: încurajările, tabla înmulțirii și adunările mici se aud în orice casă, în română sau engleză, fără fono
 - en: The Bluetooth remote's two focus buttons open Learn and the gallery on a projector that has no focus motor
   ro: Cele două butoane de focalizare ale telecomenzii Bluetooth deschid Învață și galeria pe un proiector fără motor de focalizare
 - en: Learn: sums, times tables, the number line and word problems are in English too, in a home that is not in Romanian

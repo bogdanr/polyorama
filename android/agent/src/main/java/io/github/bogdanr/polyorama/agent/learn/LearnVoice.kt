@@ -32,10 +32,11 @@ import kotlin.math.abs
  * - Without fono the wall is simply silent; the text is on the wall anyway.
  * - [cast]: a voice of its own for an activity (owner 2026-12-28: the coach, sport), its lines recorded once for every
  *   home under `speech/<cast>/<language>/` ([FixedVoice]), in the wall's language; fono says only what is not there.
+ *   [own] = false: the lessons' recordings, the same voice as fono's here, so a line a wall already keeps stays.
  *
  * What it reads goes through [Speech.ro]. Never a child's name: the voice is a cloud service.
  */
-class LearnVoice(private val svc: AgentService, private val cast: String? = null, private val lang: () -> String = { "ro" }) {
+class LearnVoice(private val svc: AgentService, private val cast: String? = null, private val own: Boolean = cast != null, private val lang: () -> String = { "ro" }) {
     private class Clip(val pcm: ShortArray, val rate: Int) {
         val ms: Long get() = pcm.size * 1000L / rate
     }
@@ -208,7 +209,7 @@ class LearnVoice(private val svc: AgentService, private val cast: String? = null
 
     private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
-    private fun file(text: String) = File(dir, hash((if (cast == null) "" else "$cast|") + "${lang()}|$text"))
+    private fun file(text: String) = File(dir, hash((if (own) "$cast|" else "") + "${lang()}|$text"))
 
     private fun cached(text: String): Clip? {
         synchronized(mem) { mem[text] }?.let { return it }

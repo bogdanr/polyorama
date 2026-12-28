@@ -308,7 +308,7 @@ def midi_state(addr=None):
 
 
 CONN_ORDER = ['connected', 'waiting', 'pairing', 'connecting', 'failed', 'off', 'away']
-WORST = ['not_set', 'key_refused', 'no_key', 'unreachable', 'checking', 'connected']
+WORST = ['not_set', 'key_refused', 'no_key', 'unreachable', 'no_credit', 'busy', 'checking', 'connected']
 
 
 def conn_json():

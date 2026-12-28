@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.bogdanr.polyorama.agent.AgentLog
 import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Json
+import io.github.bogdanr.polyorama.core.assistant.AiAccount
 import io.github.bogdanr.polyorama.core.assistant.Assistant
 import io.github.bogdanr.polyorama.core.photos.ServerUrls
 import org.json.JSONObject
@@ -113,7 +114,11 @@ class RoomAssistant(private val svc: AgentService) {
     /** Can a chat be sent now (a provider, its address, its key)? */
     val ready: Boolean get() = local().let { it.provider != null && it.address && (!it.keyNeeded || it.keySet) }
 
-    class Probe(val ok: Boolean, val keyOk: Boolean?, val error: String?)
+    class Probe(val ok: Boolean, val keyOk: Boolean?, val error: String?, val trouble: Assistant.Trouble? = null)
+
+    /** What OpenRouter last said about the home's account; null: not asked, or another provider. */
+    @Volatile var account: AiAccount? = null
+        private set
 
     /** Asks the provider one small question. Blocking: a few seconds at worst. */
     fun probe(): Probe {
@@ -128,7 +133,9 @@ class RoomAssistant(private val svc: AgentService) {
                 c.instanceFollowRedirects = false
                 for ((h, v) in call.headers) c.setRequestProperty(h, v)
                 val code = c.responseCode
-                return Probe(true, Assistant.keyVerdict(p, code), null)
+                val trouble = Assistant.trouble(code)
+                if (p === Assistant.OPENROUTER) account = if (code == 200) AiAccount.parse(c.inputStream.use { String(it.readBytes()) }) else null
+                return Probe(true, Assistant.keyVerdict(p, code), if (trouble != null) "HTTP $code" else null, trouble)
             } catch (e: IOException) {
                 last = "${e.javaClass.simpleName}: ${e.message}"
             } finally { c.disconnect() }

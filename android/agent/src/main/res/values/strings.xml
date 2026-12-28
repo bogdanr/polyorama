@@ -2342,6 +2342,8 @@
     <string name="conn_st_checking">Checking…</string>
     <string name="conn_st_unreachable">Can\'t reach it</string>
     <string name="conn_st_key_refused">Key refused</string>
+    <string name="conn_st_no_credit">No credit left</string>
+    <string name="conn_st_busy">Busy, comes back by itself</string>
     <string name="conn_st_no_key">Key missing</string>
     <string name="conn_st_not_set">Not set up</string>
     <string name="conn_st_unused">No camera is on</string>

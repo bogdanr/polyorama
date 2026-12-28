@@ -58,9 +58,10 @@ class LearnService(private val svc: AgentService) {
     /** The table's speeds follow each child's age (grade): [io.github.bogdanr.polyorama.core.learn.TablePace]. */
     val log: LearnLog by lazy { LearnLog(svc.filesDir, svc.store.unitId) { id -> child(id)?.grade ?: 3 } }
     val voice: LearnVoice by lazy { LearnVoice(svc) }
-    private val voiceEn by lazy { LearnVoice(svc) { "en" } }
-    /** The lessons' voice, in the lesson's language (Tastez keeps [voice]). fono's: their lines are not in the bucket. */
-    fun lessonVoice(english: Boolean): LearnVoice = if (english) voiceEn else voice
+    private val lessonRo by lazy { LearnVoice(svc, LESSONS, own = false) { "ro" } }
+    private val lessonEn by lazy { LearnVoice(svc, LESSONS, own = false) { "en" } }
+    /** The lessons' voice, in the lesson's language (Tastez keeps [voice]): the lines heard most are in the bucket, the rest are fono's. */
+    fun lessonVoice(english: Boolean): LearnVoice = if (english) lessonEn else lessonRo
     /** Sport's own trainer, in the language of [trainersLang]. */
     val trainer: LearnVoice by lazy { LearnVoice(svc, "sport1") { trainersLang(svc).tag ?: "en" } }
     private val sync = LearnSync(svc, "learn", "/api/learn/log", { log }, ::changed)
@@ -434,6 +435,8 @@ class LearnService(private val svc: AgentService) {
         private set
 
     companion object {
+        private const val LESSONS = "learn1"
+
         /** The language Sport and the coach speak and write: the home's (setting `lang`). */
         fun trainersLang(ctx: android.content.Context): Lang = LauncherPrefs(ctx).lang.resolved()
 

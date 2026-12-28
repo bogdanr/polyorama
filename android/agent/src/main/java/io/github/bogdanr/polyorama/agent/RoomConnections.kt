@@ -45,7 +45,7 @@ class RoomConnections(private val svc: AgentService) {
      */
     private class Probe(
         val at: Long, val about: String, val ok: Boolean, val keyOk: Boolean?, val version: String?, val error: String?,
-        val where: String? = null, val keyAt: String? = null, val keySaid: Boolean? = keyOk,
+        val where: String? = null, val keyAt: String? = null, val keySaid: Boolean? = keyOk, val trouble: Assistant.Trouble? = null,
     )
 
     private val probes = ConcurrentHashMap<String, Probe>()
@@ -120,7 +120,7 @@ class RoomConnections(private val svc: AgentService) {
                         if (code < 0) text else if (code in 200..299 || code == 401 || code == 403) null else "HTTP $code",
                         where = address(s).substringBefore(' ').takeIf { code > 0 })
                 }
-                Connections.ASSISTANT -> svc.assistant.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error) }
+                Connections.ASSISTANT -> svc.assistant.probe().let { Probe(now, l.about, it.ok, it.keyOk, null, it.error, trouble = it.trouble) }
                 else -> {
                     val e = svc.entity
                     val link = e.link()
@@ -154,7 +154,7 @@ class RoomConnections(private val svc: AgentService) {
     private fun serviceJson(s: Connections.Service): Json.Obj {
         val l = runCatching { local(s) }.getOrElse { Local(address(s).isNotEmpty(), false, null, false, "") }
         val p = known(s, l)
-        val state = Connections.state(s, Connections.Fact(l.address, l.keySet, l.used, p?.ok, p?.keyOk, p?.error), l.keyNeeded ?: s.keyNeeded)
+        val state = Connections.state(s, Connections.Fact(l.address, l.keySet, l.used, p?.ok, p?.keyOk, p?.error, p?.trouble), l.keyNeeded ?: s.keyNeeded)
         // Where it answered, and what was said about the key (owner 2026-12-05: "I can't see what IP
         // address it's connected to", "say audio works without the key and if the key works or not").
         val reached = p?.where?.takeIf { p.ok }

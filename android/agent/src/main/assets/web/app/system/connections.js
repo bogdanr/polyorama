@@ -21,7 +21,7 @@ const CONN_KEYS = ['kinect_camera', 'frigate_camera', 'midi_remote', 'pad_lights
 const isConnKey = k => CONN_KEYS.includes(k) || k.startsWith('assistant_model_')
 /** State: [mark, tone]. The mark has its own shape, so a state never rests on a colour alone. */
 const DEVICE_MARK = { connected: ['dot', 'good'], waiting: ['ring', 'busy'], pairing: ['ring', 'busy'], connecting: ['ring', 'busy'], failed: ['bang', 'bad'], off: ['hollow', ''], away: ['hollow', ''] }
-const SERVICE_MARK = { connected: ['dot', 'good'], checking: ['ring', 'busy'], unreachable: ['bang', 'bad'], key_refused: ['bang', 'bad'], no_key: ['bang', 'warn'], not_set: ['dash', ''], unused: ['hollow', ''] }
+const SERVICE_MARK = { connected: ['dot', 'good'], checking: ['ring', 'busy'], unreachable: ['bang', 'bad'], key_refused: ['bang', 'bad'], no_credit: ['bang', 'warn'], busy: ['ring', 'warn'], no_key: ['bang', 'warn'], not_set: ['dash', ''], unused: ['hollow', ''] }
 
 const State = ({ mark, text }) => html`<span class=${'connstate ' + mark[1]}><i class=${'connmark ' + mark[0]} aria-hidden="true" />${text}</span>`
 

@@ -1,5 +1,7 @@
 package io.github.bogdanr.polyorama.core.connections
 
+import io.github.bogdanr.polyorama.core.assistant.Assistant
+
 /**
  * Connections: what the room is connected to (owner 2026-12-03: "I have to look for them in all the
  * projectors to see where they are added", "it's not clear if it's actually connected", "this needs
@@ -145,6 +147,10 @@ object Connections {
         /** Set up and not asked yet. */
         CHECKING("checking"),
         CONNECTED("connected"),
+        /** It answers and takes the key, and the account has no credit for what is asked. */
+        NO_CREDIT("no_credit"),
+        /** It answers and has had enough requests for now, or for today: it comes back by itself. */
+        BUSY("busy"),
         /** Set up, and no projector has a use for it (no camera is on). */
         UNUSED("unused");
 
@@ -162,6 +168,8 @@ object Connections {
         /** False: it answered and refused the key. */
         val keyOk: Boolean? = null,
         val error: String? = null,
+        /** It answered, and cannot be used now. */
+        val trouble: Assistant.Trouble? = null,
     )
 
     /** [keyNeeded]: the service's own rule, or what the chosen provider says (the assistant). */
@@ -170,6 +178,9 @@ object Connections {
         !f.used -> ServiceState.UNUSED
         keyNeeded && !f.keySet -> ServiceState.NO_KEY
         f.keyOk == false -> ServiceState.KEY_REFUSED
+        f.trouble == Assistant.Trouble.NO_CREDIT -> ServiceState.NO_CREDIT
+        f.trouble == Assistant.Trouble.BUSY -> ServiceState.BUSY
+        f.trouble == Assistant.Trouble.DOWN -> ServiceState.UNREACHABLE
         f.ok == true -> ServiceState.CONNECTED
         f.ok == false -> ServiceState.UNREACHABLE
         else -> ServiceState.CHECKING
@@ -225,7 +236,7 @@ object Connections {
     /** What needs a hand comes first: one projector without the key outweighs two that are connected. */
     private val WORST = listOf(
         ServiceState.NOT_SET, ServiceState.KEY_REFUSED, ServiceState.NO_KEY, ServiceState.UNREACHABLE,
-        ServiceState.CHECKING, ServiceState.CONNECTED,
+        ServiceState.NO_CREDIT, ServiceState.BUSY, ServiceState.CHECKING, ServiceState.CONNECTED,
     )
 
     /**

@@ -71,12 +71,12 @@ class DevicesScreen(private val act: MainActivity, private val units: Map<Int, S
     private val deviceWords = mapOf("connected" to "Connected", "waiting" to "Press its Bluetooth button", "pairing" to "Pairing…",
         "connecting" to "Connecting…", "failed" to "Didn't connect", "off" to "Paired, not connected", "away" to "Not connected")
     private val serviceWords = mapOf("connected" to "Connected", "checking" to "Checking…", "unreachable" to "Can't reach it",
-        "key_refused" to "Key refused", "no_key" to "Key missing", "not_set" to "Not set up", "unused" to "No camera is on")
+        "key_refused" to "Key refused", "no_credit" to "No credit left", "busy" to "Busy, comes back by itself", "no_key" to "Key missing", "not_set" to "Not set up", "unused" to "No camera is on")
     private val serviceNames = mapOf("photos" to "Photos", "cameras" to "Cameras", "voice" to "Voice", "assistant" to "Assistant")
     private fun serviceGlyph(id: String) = when (id) { "photos" -> Glyph.FRAME; "cameras" -> Glyph.CAMERA; else -> Glyph.WAVES }
     private fun serviceTone(state: String) = when (state) {
         "connected" -> T.OK
-        "unreachable", "key_refused", "no_key" -> T.ALERT
+        "unreachable", "key_refused", "no_key", "no_credit" -> T.ALERT
         else -> T.TEXT3
     }
 

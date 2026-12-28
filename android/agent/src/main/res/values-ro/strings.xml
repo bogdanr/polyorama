@@ -2327,6 +2327,8 @@
     <string name="conn_st_checking">Se verifică…</string>
     <string name="conn_st_unreachable">Nu răspunde</string>
     <string name="conn_st_key_refused">Cheie refuzată</string>
+    <string name="conn_st_no_credit">Fără credit</string>
+    <string name="conn_st_busy">Ocupat, revine singur</string>
     <string name="conn_st_no_key">Lipsește cheia</string>
     <string name="conn_st_not_set">Neconfigurat</string>
     <string name="conn_st_unused">Nicio cameră pornită</string>
