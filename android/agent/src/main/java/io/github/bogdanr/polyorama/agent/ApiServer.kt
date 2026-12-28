@@ -166,8 +166,7 @@ import kotlin.concurrent.thread
  *   GET  /api/room/history                    the last 20 rooms (id, time, label, summary)
  *   POST /api/room/setup?on=1|0[&unit=][&align=1]  every wall shows its tag (align: the alignment grid) while a
  *                                             setup screen is open (45 s, renew)
- *   GET|POST /api/room/tuning                 recoverable room-wide alignment session; start|keep|revert
- *   POST /api/room/preview?unit=&index=&x=&y=  a corner being dragged: shown on that projector at once, unsaved
+ *   POST /api/room/preview?unit=&index=&x=&y= | &c=<8 numbers>  a corner (or all four: TL, TR, BR, BL) being dragged: shown on that projector at once, unsaved
  *   GET  /api/room/sensor                     this unit's tilt sensor (read only)
  *   ANY  /api/u/<unit_id>/<api path>          the same call on another member (one hop, signed)
  *
@@ -259,7 +258,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
         private const val PROXY_PREFIX = "/api/u/"
         /** Seconds an idle kept-alive connection waits for the next request (the browser is told so). */
         private const val KEEP_ALIVE_S = 4
-        private const val KEEP_ALIVE_MAX = 200
+        private const val KEEP_ALIVE_MAX = 5_000
         /** JSON answers this big or more go gzip-compressed to clients that accept it. */
         private const val GZIP_MIN = 2048
         /** How long the room clip list waits for a member before leaving it out. */
@@ -630,18 +629,6 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 }
             }
             m == "GET" && p == "/api/room" -> ok(Json.write(svc.room.json()) + "\n")
-            m == "GET" && p == "/api/room/tuning" -> {
-                val lead = svc.room.units().sorted().firstOrNull()
-                if (lead != null && lead != svc.store.unitId) fromUnit(lead, "/api/room/tuning")
-                else { svc.room.closeIdleTuning(); ok(Json.write(svc.room.tuningJson()) + "\n") }
-            }
-            m == "POST" && p == "/api/room/tuning" -> {
-                val lead = svc.room.units().sorted().firstOrNull()
-                if (lead != null && lead != svc.store.unitId) return postToUnit(lead, "/api/room/tuning", q)
-                val problem = svc.room.tuning(q["action"] ?: "start", q["session"], caller!!, incremental = q["source"] == "current")
-                if (problem != null) err("409 Conflict", problem)
-                else ok(Json.write(svc.room.tuningJson()) + "\n")
-            }
             m == "GET" && p == "/api/room/sensor" -> ok(Json.write(svc.room.sensorJson()) + "\n")
             m == "GET" && p == "/api/room/measured" -> ok(Json.write(svc.room.measuredJson()) + "\n")
             m == "POST" && p == "/api/room/measure" -> ok(Json.write(io.github.bogdanr.polyorama.agent.camkey.AutoAlignRun.measureForPlan(svc, caller ?: "web")) + "\n")
@@ -650,6 +637,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
             m == "POST" && p == "/api/room/preview" -> {
                 val unit = q["unit"].orEmpty()
                 if (unit.isNotEmpty() && unit != svc.store.unitId) return postToUnit(unit, "/api/room/preview", q)
+                q["c"]?.let { c ->
+                    // All four corners (TL, TR, BR, BL), as op=corners takes them; index = the one in hand.
+                    val v = c.split(',').mapNotNull { it.trim().toDoubleOrNull() }
+                    if (v.size != 8 || v.any { !it.isFinite() }) return bad("c: 8 numbers (TL, TR, BR, BL)")
+                    val why = svc.room.preview((0 until 4).map { io.github.bogdanr.polyorama.core.room.Pt(v[2 * it], v[2 * it + 1]) }, q["index"]?.toIntOrNull()?.takeIf { it in 0..3 } ?: -1)
+                    return if (why == null) ok("{}\n") else bad(why)
+                }
                 val at = io.github.bogdanr.polyorama.core.room.Pt(q["x"]?.toDoubleOrNull() ?: return bad("x, y"), q["y"]?.toDoubleOrNull() ?: return bad("x, y"))
                 val why = svc.room.preview(q["index"]?.toIntOrNull() ?: -1, at)
                 if (why == null) ok("{}\n") else bad(why)
@@ -661,7 +655,7 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                 val e = svc.room.edit(q["op"].orEmpty(), q, q["rev"]?.toLongOrNull(), caller!!, q["room_id"] ?: q["room"]?.takeIf { it in svc.room.rooms() } ?: svc.room.myRoom())
                 when {
                     e.error == null -> ok(Json.write(svc.room.json()) + "\n")
-                    e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error, "code" to e.code, "session_state" to svc.room.tuningJson()) + svc.room.json()) + "\n")
+                    e.conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to e.error, "code" to e.code) + svc.room.json()) + "\n")
                     else -> Reply("400 Bad Request", Json.write(Json.obj("error" to e.error, "code" to e.code)))
                 }
             }
@@ -681,14 +675,13 @@ class ApiServer(private val svc: AgentService, private val port: Int) : Thread("
                     is RoomPlan.Save.Bad -> bad(r.error)
                     is RoomPlan.Save.Conflict -> Reply("409 Conflict", Json.write(Json.obj("error" to "the plan changed meanwhile (rev ${r.current.rev})") + svc.room.planJson(r.current, room)) + "\n")
                     is RoomPlan.Save.Ok -> {
-                        val staged = q["stage"] == "1" || q["stage"] == "true"
-                        val applied = if (staged || q["apply"] == "1" || q["apply"] == "true") {
-                            val e = svc.room.edit(if (staged) "planner_stage" else "planner", q, q["room_rev"]?.toLongOrNull(), caller, room)
+                        val applied = if (q["apply"] == "1" || q["apply"] == "true") {
+                            val e = svc.room.edit("planner", q, q["room_rev"]?.toLongOrNull(), caller, room)
                             if (e.error != null) return Reply(if (e.conflict) "409 Conflict" else "400 Bad Request",
                                 Json.write(Json.obj("error" to e.error, "saved" to true, "rev" to r.next.rev)) + "\n")
                             true
                         } else false
-                        ok(Json.write(Json.obj("ok" to true, "rev" to r.next.rev, "applied" to (applied && !staged), "staged" to (applied && staged), "room" to svc.room.json())) + "\n")
+                        ok(Json.write(Json.obj("ok" to true, "rev" to r.next.rev, "applied" to applied, "room" to svc.room.json())) + "\n")
                     }
                 }
             }

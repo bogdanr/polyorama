@@ -33,7 +33,7 @@ export const RO = {
 
   panel: 'Panou', panel_hide: 'Strânge panoul lateral pentru o vedere mai mare', panel_show: 'Arată panoul lateral',
   walls_differ_one: 'În aranjarea imaginilor, imaginea lui este pe peretele {now}; de aici ajunge pe peretele {plan}.', walls_follow_one: 'Pune-l în fața acelui perete',
-  apply_walls_btn: 'Pregătește amplasarea detaliată', apply_tip_short: 'Leagă planul de proiectoarele reale. Configurația în uz nu se schimbă până la acceptarea alinierii.',
+  apply_walls_btn: 'Folosește pe pereți', apply_tip_short: 'Leagă planul de proiectoarele reale. Pereții o urmează imediat; camera de dinainte rămâne în Versiuni anterioare.',
   sync_saved: 'Salvat pe proiectoare', sync_saving: 'Se salvează…', sync_draft: 'Ciornă · încă nu e pe proiectoare', sync_offline: 'Proiectoare oprite · lucrezi aici',
   sync_draft_tip: 'Niciun proiector nu răspunde. Modificările rămân în acest browser și ajung pe proiectoare imediat ce unul răspunde.',
   sync_offline_tip: 'Niciun proiector nu răspunde. Modificările rămân în acest browser până răspunde unul.',
@@ -175,11 +175,11 @@ export const RO = {
   ov_with: 'se suprapune cu {n} · {a} m²', ov_chip_stack: '{n} suprapuneri aici · vezi Dispozitive', ov_pill_k: '{n} suprapuneri Kinect', ov_pill_i: '{n} suprapuneri de imagini', ov_pill_tip: 'Roșu = tiparele IR ale Kinecturilor se suprapun (interferență), portocaliu = imaginile proiectoarelor se suprapun. Click pentru selecție.',
   spread: 'Depărtează Kinecturile', spread_tip: 'Rotește / înclină puțin Kinecturile ca tiparele IR să nu se mai suprapună, păstrând cea mai mare parte din podeaua văzută.', spread_none: 'Nicio rotire mică nu elimină suprapunerile: mută un Kinect.',
   // room link (L1-L5)
-  my_room: 'Camera mea', apply_title: 'Pregătește amplasarea detaliată', apply_tip: 'Fiecare proiector din Planner poate reprezenta o unitate reală. Pregătirea salvează o ciornă detaliată cu amplasarea și formele inițiale. Amplasarea simplă rămâne activă. Continuă în alinierea în timp real când ești gata.',
+  my_room: 'Camera mea', apply_title: 'Folosește planul pe pereți', apply_tip: 'Fiecare proiector din Planner poate reprezenta o unitate reală. Pereții iau imediat amplasarea și formele de pornire. Camera de dinainte rămâne în Versiuni anterioare.',
   apply_unit: 'Unitate', apply_spot: 'Aranjament simplu', apply_skip: '— nelegat —', apply_rowcol: 'poziția {r}.{c}',
-  apply_none: 'Nicio imagine nu ajunge pe un perete, pe podea sau pe tavan.', apply_seeds: '{n} obiect(e) devin forme de pornire în Avansat.',
+  apply_none: 'Nicio imagine nu ajunge pe un perete, pe podea sau pe tavan.', apply_seeds: '{n} obiect(e) devin forme de pornire.',
   apply_walls: 'Camera are {n} pereți; Simplu știe 4 (față, stânga, spate, dreapta). Pereții se aleg după direcție față de peretele din față.',
-  apply_dup: 'Două proiectoare sunt legate de aceeași unitate.', apply_go: 'Salvează ciorna detaliată', apply_done: 'Ciornă detaliată salvată. Configurația în uz nu s-a schimbat. Continuă în alinierea în timp real.', apply_open_room: 'Continuă alinierea în timp real',
+  apply_dup: 'Două proiectoare sunt legate de aceeași unitate.', apply_go: 'Folosește pe pereți', apply_done: 'Pereții urmează planul acum.', apply_open_room: 'Ajustează imaginile',
   surf_front: 'față', surf_left: 'stânga', surf_right: 'dreapta', surf_back: 'spate', surf_ceiling: 'tavan', surf_floor: 'podea',
-  open_my_room: 'Deschide camera mea (de pe această unitate)', apply_menu: 'Pregătește amplasarea detaliată…', not_on_unit: 'Deschide Planner-ul de pe o unitate (http://<unitate>:8400/planner/) ca să folosești asta.',
+  open_my_room: 'Deschide camera mea (de pe această unitate)', apply_menu: 'Folosește pe pereți…', not_on_unit: 'Deschide Planner-ul de pe o unitate (http://<unitate>:8400/planner/) ca să folosești asta.',
 }

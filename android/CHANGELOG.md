@@ -15,6 +15,14 @@ the same text. Fixes nobody would notice don't need a line.
   ro: Grila de aliniere nu mai rămâne pe un proiector pornit fără Wi-Fi, iar Înapoi o închide
 - en: Speaker test: each speaker says its name in every home, in English or Romanian, without fono
   ro: Testul boxelor: fiecare boxă își spune numele în orice casă, în română sau engleză, fără fono
+- en: The picture straightens itself while you aim a projector, and never shifts by itself at rest.
+  ro: Imaginea se îndreaptă singură cât timp potrivești proiectorul și nu se mai mișcă singură în repaus.
+- en: The phone moves the picture's corners on its whole screen: slow for fine, two fingers for the whole picture; the edge of the light holds a corner.
+  ro: Telefonul mută colțurile imaginii pe tot ecranul: încet pentru finețe, două degete pentru toată imaginea; marginea luminii oprește colțul.
+- en: Adjust picture saves every change at once, with Undo and Back to how it was; no more alignment sessions.
+  ro: Ajustează imaginea salvează imediat fiecare schimbare, cu Anulează și Înapoi cum era; fără sesiuni de aliniere.
+- en: A corner dragged slightly past the edge no longer turns the correction off in YouTube and other apps.
+  ro: Un colț tras puțin peste margine nu mai oprește corecția în YouTube și alte aplicații.
 
 ## 2026-12-27
 - en: Phone app: in a home with several rooms, tap the room's name on Home to change the room. It no longer drifts to another room or home when a projector stops answering

@@ -5,6 +5,7 @@ import io.github.bogdanr.polyorama.agent.AgentService
 import io.github.bogdanr.polyorama.agent.Json
 import io.github.bogdanr.polyorama.agent.ProjectorKeystone
 import io.github.bogdanr.polyorama.core.camkey.AutoAlign
+import io.github.bogdanr.polyorama.core.camkey.CameraSense
 import io.github.bogdanr.polyorama.core.camkey.Hom
 import io.github.bogdanr.polyorama.core.camkey.RoomLines
 import io.github.bogdanr.polyorama.core.room.AutoKeystone
@@ -52,8 +53,9 @@ object AutoAlignRun {
                 val o = verticals(svc, true, who, t0, null)
                 if (!failed(o)) {
                     done(o)
-                    // No vendor camera run after it (owner 2026-11-28: its flash and its seconds were the problem);
-                    // the check with our own dots and the projector camera's factory calibration comes next.
+                    // Then the camera, where there is one, adds what the sensor can't know: the sideways angle (owner
+                    // 2026-12-28: "use the built-in camera when that is available"). It needs its light on the wall.
+                    if (FactoryKeystone.present(svc) && svc.lamp.lit) refineLater(svc, who)
                     return o
                 }
             }
@@ -129,6 +131,9 @@ object AutoAlignRun {
             synchronized(this) { // after run() has returned and let go
                 running = true
                 try {
+                    // The sensor's corners go on first: a wall that changes while the camera looks is not measured.
+                    val before = ProjectorKeystone.current()
+                    for (i in 0 until 20) { Thread.sleep(100); if (!ProjectorKeystone.current().contentEquals(before)) { Thread.sleep(500); break } }
                     val o = factory(svc, true, who, System.currentTimeMillis(), putBack = false)
                     if (Json.write(o).contains("\"error\":\"")) {
                         AgentLog.add("auto align: the camera check could not measure (${o["error"]}): the tilt sensor's corners stay")
@@ -198,10 +203,9 @@ object AutoAlignRun {
      * box"), run once on demand, then kept as this wall's alignment like a Kinect result. It squares the
      * picture by the tilt sensor and the camera; a result that is not a sane picture is put back.
      */
-    /** The edit's arguments; inside an open adjustment session it is a step of it (Keep / Revert decide, owner 2026-11-09). */
+    /** The edit's arguments. */
     private fun corners(svc: AgentService, q: List<Pair<Double, Double>>): Map<String, String> {
         val a = mutableMapOf("unit" to svc.store.unitId, "c" to q.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) })
-        svc.room.liveSessionId()?.let { a["session"] = it }
         return a
     }
 
@@ -248,6 +252,10 @@ object AutoAlignRun {
         val pitch = tilt?.first ?: camera
         val roll = tilt?.second ?: 0.0
         val yaw = r.yaw ?: 0.0
+        CameraSense.doubt(yaw, camera, tilt?.let { elev })?.let { why ->
+            AgentLog.add("projector camera: %s (%.1f° sideways, %.1f° up/down, the sensor %s): not used".format(why, yaw, camera, elev?.let { "%.1f°".format(it) } ?: "-"))
+            return Json.obj("error" to why)
+        }
         val o = svc.room.optics.let { if (ceiling) it.copy(center = -it.center) else it }
         val q = AutoKeystone.cornersFacing(pitch, yaw, o, roll) ?: listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0))
         val quad = q.map { Pair(it.x, it.y) }
@@ -288,6 +296,7 @@ object AutoAlignRun {
      * not tried, the fast path).
      */
     private fun verticals(svc: AgentService, apply: Boolean, who: String, t0: Long, why: String?): Json.Obj {
+        if (apply) svc.room.refit()
         val tilt = svc.room.tiltAngles() ?: return Json.obj("error" to (why?.let { "$it; " } ?: "") + "the tilt sensor: not on a plain wall or no steady reading")
         // The same corners the tilt auto keystone uses, already searched by the sync thread (memoised).
         val quad = (svc.room.sidesVertical()
@@ -355,7 +364,7 @@ object AutoAlignRun {
         if (!FactoryKeystone.present(svc)) return no("the Kinect measures this wall")
         if (running || planRuns) return no("a measurement is running")
         if (!svc.lamp.lit) return no("the lamp is off")
-        if (svc.room.tuningInUse()) return no("an alignment is open")
+        if (svc.room.aligning()) return no("an alignment is open")
         svc.room.tiltAngles() ?: return no("not on a plain wall")
         val elev = svc.room.sensorJson()["elevation"] as? Double ?: return no("no tilt reading")
         val have = (side(svc, elev)?.get("runs") as? Int) ?: 0
@@ -425,14 +434,12 @@ object AutoAlignRun {
     fun compareJson(svc: AgentService) = Json.obj("mine" to (quadFile(svc, MANUAL) != null), "auto" to (quadFile(svc, AUTO) != null), "showing" to showing(svc))
 
     /**
-     * Puts "mine" or "auto" on the wall to compare them. Inside an open session it is a step of that
-     * session (Keep / Revert decide); outside, one edit each, and the history keeps no second copy of
+     * Puts "mine" or "auto" on the wall to compare them: one edit each, and the history keeps no second copy of
      * either (both are already in it).
      */
     fun compare(svc: AgentService, which: String, who: String): Json.Obj {
         val q = quadFile(svc, if (which == "auto") AUTO else MANUAL) ?: return Json.obj("error" to "nothing to compare yet: run Auto align first")
         val a = mutableMapOf("unit" to svc.store.unitId, "c" to q.joinToString(",") { "%.4f,%.4f".format(java.util.Locale.US, it.first, it.second) })
-        svc.room.liveSessionId()?.let { a["session"] = it }
         val e = svc.room.edit("corners", a, null, who)
         return Json.obj("ok" to (e.error == null), "error" to e.error, "showing" to showing(svc))
     }

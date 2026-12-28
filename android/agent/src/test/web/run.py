@@ -446,15 +446,29 @@ def workspace_tests(c, base, shots=None):
         if shots: c.eval(f"{PS}.scrollIntoView()"); c.pump(.2); c.shot(os.path.join(shots, f'{width}-projector-settings.png'))
 
     c.open(base + '/#/room/advanced', 1280, 800)
-    c.wait_for("!!document.querySelector('.tuningworkspace .empty-state button:not([disabled])')", 8)
-    mockunit.Unit.posts.clear()
-    check('opening alignment starts no live changes', not mockunit.Unit.posts)
-    c.eval("document.querySelector('.tuningworkspace .empty-state button').click()")
-    check('live tuning requires explicit start', c.wait_for("!!document.querySelector('.tuningbanner')", 8))
-    second = c.eval("import('/app/core/api.js').then(a => a.post('/api/room/tuning', {action:'start'}))")
-    check('a second start cannot replace the session', bool(second and second.get('error')))
-    c.eval("window.confirm=()=>true; [...document.querySelectorAll('.setupworkspace>.tuningbanner button')].find(b=>b.textContent.toLowerCase().includes('revert')).click()")
-    check('Revert ends the live session', c.wait_for("!document.querySelector('.tuningbanner') && !!document.querySelector('.tuningworkspace .empty-state')", 8))
+    c.wait_for("document.querySelectorAll('.advpanel .pt').length===4", 8)
+    mockunit.Unit.posts.clear(); c.pump(.5)
+    check('opening alignment starts no live changes, corners first, no banner', not mockunit.Unit.posts and c.eval("!document.querySelector('.tuningbanner') && document.querySelector('.adv .seg button').classList.contains('on')"))
+    # The corner stops at the panel's edge; past it takes a pull of its own.
+    drag = lambda dx, dy: c.eval(f"""(()=>{{const e=document.querySelector('.advpanel .pt'),r=e.getBoundingClientRect(),w=document.querySelector('.advpanel').getBoundingClientRect().width/1.24
+      const x=r.x+r.width/2,y=r.y+r.height/2,f=(t,X,Y)=>e.dispatchEvent(new PointerEvent(t,{{bubbles:true,pointerId:1,clientX:X,clientY:Y}}))
+      e.setPointerCapture=()=>{{}}; f('pointerdown',x,y); window.__up=()=>f('pointerup',x+{dx}*w,y+{dy}*w); requestAnimationFrame(()=>f('pointermove',x+{dx}*w,y+{dy}*w))}})()""")
+    corner = lambda: [b for p, b in mockunit.Unit.posts if p.startswith('/api/room') and b and b.get('op') == 'corner']
+    def dragged(dx, dy):
+        n = len(corner()); drag(dx, dy); c.pump(.4); c.eval("window.__up()"); c.pump(.6)
+        return corner()[-1] if len(corner()) > n else None
+    a = dragged(.1, .05)
+    check('a drag moves the corner by the pointer\'s travel', a and abs(float(a['x'])-.1) < .01 and abs(float(a['y'])-.05*16/9) < .02, a)
+    a = dragged(-.12, 0)
+    check('the edge of the light holds the corner', a and float(a['x']) == 0, a)
+    a = dragged(-.09, 0)
+    check('a further pull goes past it', a and -.06 < float(a['x']) < -.02, a)
+    check('the grid came on with the first change', any(p.startswith('/api/room/setup') and str((b or {}).get('align')) == '1' for p, b in mockunit.Unit.posts))
+    c.eval("[...document.querySelectorAll('.advfoot button')].find(b=>b.textContent==='Undo').click()"); c.pump(.6)
+    check('Undo takes back one drag', abs(mockunit.Unit.state['/api/room']['advanced']['calibs'][0]['pins'][0]['pts'][0][0]) < 1e-6)
+    c.eval("[...document.querySelectorAll('.advfoot button')].find(b=>b.textContent==='Back to how it was').click()"); c.pump(.6)
+    check('Back to how it was takes back all of them', not mockunit.Unit.state['/api/room'].get('advanced', {}).get('calibs'))
+    mockunit.Unit.state.pop('/api/room', None)
 
     scope = c.eval("""import('/app/core/api.js').then(a => {
         a.setApiContext({room:'other',unit:'u2'});
@@ -1341,7 +1355,6 @@ def setup_tests(c, base, shots=None):
     def change(selector, value, event='change'):
         c.eval(f"{{const e=document.querySelector({json.dumps(selector)}); e.value={json.dumps(value)}; e.dispatchEvent(new Event({json.dumps(event)},{{bubbles:true}}))}}")
     mockunit.Unit.state.pop('/api/room',None)
-    mockunit.Unit.state['/api/room/tuning'] = {'active':False,'session':None,'layout':'simple'}
     mockunit.Unit.posts.clear(); mockunit.Unit.requests.clear()
     c.open(base+'/#/room/setup',1280,1000)
     c.wait_for("[...document.querySelectorAll('.toppill:not(.addpill)')].length === 2",10); c.pump(.3)
@@ -1378,21 +1391,6 @@ def setup_tests(c, base, shots=None):
     mockunit.Unit.state['/api/room']['rev']+=1
     before=len(mockunit.Unit.posts); c.eval("document.querySelector('.setupmapheading button').click()"); c.pump(.5)
     check('Undo refuses to overwrite a newer revision',len(mockunit.Unit.posts)==before and c.eval("document.querySelector('.setupalert').innerText.includes('Undo stopped')"))
-    # The misleading error the owner encountered is now a visible recoverable session.
-    mockunit.Unit.state['/api/room/tuning']={'active':True,'session':'tuning-test','started_ms':1234567,'layout':'simple'}
-    c.open(base+'/#/room/setup?unit=u1',1280,1000)
-    c.wait_for("!!document.querySelector('.tuningbanner')",8)
-    change('[aria-label="Picture projects onto"]','left'); c.pump(.4)
-    check('session ownership is distinguished from a revision conflict',c.eval("document.querySelector('.setupalert').innerText.includes('alignment session') && !document.querySelector('.setupalert').innerText.includes('changed elsewhere')"))
-    click('Resume and retry this move'); c.wait_for("document.querySelector('[aria-label=\"Picture projects onto\"]').value==='left' && !document.querySelector('.setupalert')",6)
-    check('Resume adopts the existing session explicitly',any(p=='/api/room/tuning' and body.get('action')=='resume' and body.get('source')=='current' for p,body in mockunit.Unit.posts))
-    check('resumed edits carry the existing session',mockunit.Unit.state['/api/room']['projectors'][0]['surface']=='left' and any('/api/room?session=tuning-test' in p for p,_,_ in mockunit.Unit.requests))
-    click('Keep changes'); c.pump(.5)
-    # Button wording can be localized independently; force ending only in the fixture if needed.
-    if mockunit.Unit.state['/api/room/tuning'].get('active'):
-        c.eval("[...document.querySelectorAll('.tuningbanner button')].find(b=>b.textContent.toLowerCase().includes('keep')).click()")
-        c.pump(.4)
-    check('Keep completes the resumed session',not mockunit.Unit.state['/api/room/tuning'].get('active'))
     before_placement=mockunit.Unit.state['/api/room']['projectors'][0]['surface']
     click('Physical room plan'); c.wait_for("document.querySelector('.setupphysical iframe')?.contentWindow?.__plannerReady",25)
     check('physical view keeps selected projector',c.eval("location.hash.includes('unit=u1') && !document.querySelector('.setupphysical').hidden"))

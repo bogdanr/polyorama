@@ -103,7 +103,6 @@ export function Home({ cluster, roomId, roomName, unit, pick, toast, actions, re
         <${RoomLights} walls=${walls} lamp=${lamp} busy=${busy} run=${run} />
         <div class="homesecondary">
           <button class="btn" disabled=${busy} onClick=${() => run('identify')}><${Icon} name="IDENTIFY" size=${18} />${t('card_identify')}</button>
-          <a class="btn" href="#/room/calibrate"><${Icon} name="KEYSTONE" size=${18} />${t('ux_calibrate')}</a>
           <a class="btn" href="#/room/overview"><${Icon} name="ROOM" size=${18} />${t('ux_setup')}</a></div></div></div>
     ${roomAsleep(now) ? html`<section class="welcomehero sleephero"><${Icon} name="MOON" size=${52} /><h2>${t('ux_room_sleeping')}</h2><p>${t('ux_room_sleeping_hint')}</p><button class="btn primary" disabled=${busy} onClick=${() => run('wake')}><${Icon} name="SUN" size=${18} />${t('ux_wake_room')}</button></section>`
       : now?.running && now.running !== 'ambient' ? html`<${NowPlaying} expanded=${true} unit=${unit} roomName=${roomName} toast=${toast} />`

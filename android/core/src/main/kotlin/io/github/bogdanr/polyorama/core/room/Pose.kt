@@ -65,8 +65,7 @@ object PoseSensor {
      */
     fun chipAxes(type: Int?, v: DoubleArray): DoubleArray =
         if (type == LSM6DSV) doubleArrayOf(v[1], -v[2], -v[0]) else v
-    /** Readings: every [AWAKE_MS] while awake, every [SLEEP_MS] asleep. */
-    const val AWAKE_MS = 500L
+    /** Readings while awake: [TiltFollow]; asleep or dark: every [SLEEP_MS]. */
     const val SLEEP_MS = 5_000L
 }
 

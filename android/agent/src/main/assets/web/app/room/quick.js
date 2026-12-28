@@ -44,7 +44,7 @@ export function dropAt(room, unit, ux, uy) {
     hint: { bar: { x: n.x, y: below ? n.y + n.h : n.y, w: n.w, h: 0 } } }
 }
 
-export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local', selected, onSelect, controller, onRoomChange, onBusy, onResume, roomId, identify = false, alignmentPatterns = false }) {
+export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local', selected, onSelect, controller, onRoomChange, onBusy, roomId, identify = false, alignmentPatterns = false, onGrid }) {
   const [room, setRoom] = useState(null)
   const [localSel, setLocalSel] = useState('')
   const sel = selected ?? localSel
@@ -54,7 +54,7 @@ export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local',
   const [problem, setProblem] = useState(null)
   const [busy, setBusy] = useState(false)
   const [bw, setBw] = useState(0)
-  const [align, setAlign] = useState(false) // Advanced fine-tuning: every wall shows the grid
+  const align = alignmentPatterns // Advanced fine-tuning: every wall shows the grid
   const boardRef = useRef(null)
   const selRef = useRef('')
   selRef.current = drag?.unit || sel
@@ -173,12 +173,11 @@ export function Room({ toast, mode = 'easy', embedded = false, homeId = 'local',
 
   const summary = room.advanced?.summary
   if (mode === 'adv') return html`<div class="roompage">
-    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('adv_hint')} right=${html`<a class="btn small" href="#/room/plan">${t('web_pg_plan3d')} ›</a>`} />
-    <${Advanced} room=${room} setRoom=${setRoom} toast=${toast} sel=${sel} setSel=${setSel} setAlign=${setAlign} />
+    <${Advanced} room=${room} setRoom=${setRoom} toast=${toast} sel=${sel} setSel=${setSel} grid=${align} setGrid=${onGrid} />
   </div>`
 
   return html`<div class="roompage">
-    ${problem && html`<div class="setupalert" role="alert"><p>${problem.message}</p>${problem.code === 'revision_conflict' && html`<button class="btn small" onClick=${() => edit(problem.args)}>${t('setup_retry')}</button>`}${problem.code === 'active_session' && html`<button class="btn small" disabled=${busy} onClick=${async()=>{if(await onResume?.())edit(problem.args)}}>${t('setup_resume_retry')}</button>`}</div>`}
+    ${problem && html`<div class="setupalert" role="alert"><p>${problem.message}</p>${problem.code === 'revision_conflict' && html`<button class="btn small" onClick=${() => edit(problem.args)}>${t('setup_retry')}</button>`}</div>`}
     ${embedded ? html`<div class="setupmapheading"><h3>${t('setup_drag_hint')}</h3><button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button></div>` : html`    <${Sec} icon="ROOM" title=${t('room_title')} sub=${t('room_hint')} right=${html`<div class="row">
       <a class="btn small" href="#/room/plan" title=${t('web_planner_hint')}>${t('web_pg_plan3d')} ›</a>
       <button class="btn small" disabled=${!undo.length || busy} onClick=${doUndo}>${t('room_undo')}</button>

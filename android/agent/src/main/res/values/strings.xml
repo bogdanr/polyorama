@@ -837,13 +837,13 @@
     <string name="adv_st_stale">Check alignment</string>
     <string name="adv_stale_hint">This projector was moved, bumped, or its keystone changed. Check the grid on the wall.</string>
     <string name="adv_accept">Looks right</string>
-    <string name="adv_history">History</string>
+    <string name="adv_history">Earlier versions</string>
+    <string name="adv_as_it_was">Back to how it was</string>
     <string name="adv_history_empty">No earlier versions yet.</string>
     <string name="adv_restore">Restore</string>
     <string name="adv_clear">Start over (Advanced)</string>
     <string name="adv_clear_confirm">Remove every object and all fine-tuning? The projector layout stays, and a copy goes to History.</string>
     <string name="adv_summary">Advanced: %1$s</string>
-    <string name="adv_hint">Add the things in your room that you want to map, then drag their points onto the real corners. The walls show white outlines while you work.</string>
     <string name="adv_add_surface">Surface</string>
     <string name="adv_add_box">Box</string>
     <string name="adv_s_surface">Surface</string>
@@ -864,7 +864,7 @@
     <string name="adv_drag_hint">Drag a shape to move it. Drag its dots onto the real corners.</string>
     <string name="adv_none">Nothing mapped on this picture yet. Add a surface or a box.</string>
     <string name="adv_tune">Picture corners</string>
-    <string name="adv_tune_hint">Drag the 4 corners until the grid on the wall sits square on the real surface; the arrows beside each corner move it a pixel or two at a time (hold to keep moving).</string>
+    <string name="adv_tune_hint">Drag a corner; it stops at the edge of the light, pull further to go past it. Hold Shift for small movements, or use the arrows beside each corner.</string>
     <string name="adv_nudge_3">Bottom-right corner</string>
     <string name="adv_nudge_2">Bottom-left corner</string>
     <string name="adv_nudge_1">Top-right corner</string>
@@ -2212,10 +2212,8 @@
     <string name="apps_settings_hint">Apps are opened, added and removed in one place.</string>
     <string name="ux_overview">Overview</string>
     <string name="ux_simple">Simple layout</string>
-    <string name="ux_detailed">Detailed plan</string>
     <string name="ux_devices">Devices</string>
     <string name="ux_storage">Storage</string>
-    <string name="ux_calibrate">Calibrate</string>
     <string name="ux_monitor">Monitor</string>
     <string name="ux_alignment">Live alignment</string>
     <string name="ux_projectors">Projectors &amp; cameras</string>
@@ -2245,7 +2243,6 @@
     <string name="ux_active_layout">Active projection layout</string>
     <string name="ux_plan_draft">Saved plan · not automatically applied</string>
     <string name="ux_no_plan">No detailed plan yet</string>
-    <string name="ux_plan_hint">Start with simple placement. Add measured detail whenever you are ready. Saving a plan does not change the room.</string>
     <string name="ux_resume_plan">Continue detailed planning</string>
     <string name="ux_setup">Set up the room</string>
     <string name="ux_calibrate_hint">Repeat a supported procedure without repeating room setup.</string>
@@ -2256,12 +2253,6 @@
     <string name="ux_future">Planned capability</string>
     <string name="ux_future_hint">Automatic speaker measurement and richer spatial monitoring are separate deliveries. Existing tests and observations are available here.</string>
     <string name="ux_monitor_hint">Live device observations. Room positions require valid sensor placement.</string>
-    <string name="ux_live_start">Start live tuning</string>
-    <string name="ux_live_hint">Changes in this session affect the selected room immediately. Keep them when finished or restore the starting configuration.</string>
-    <string name="ux_live_active">Live tuning active</string>
-    <string name="ux_keep">Keep changes</string>
-    <string name="ux_revert">Revert</string>
-    <string name="ux_live_required">This projector needs a newer agent for recoverable live tuning.</string>
     <string name="ux_organize_hint">Manage the same content you see in Library. Each editor keeps its own tools and drafts.</string>
     <string name="ux_preview_only">Opening this page does not start playback.</string>
     <string name="ux_stop">Stop</string>
@@ -2272,7 +2263,6 @@
     <string name="ux_playback_options">Playback options</string>
     <string name="ux_manage_moods">Organize moods</string>
     <string name="ux_apply_live">Apply to running content</string>
-    <string name="ux_saved">Saved</string>
     <string name="ux_layout_simple">Simple</string>
     <string name="ux_layout_detailed">Detailed</string>
     <string name="ux_activate_detailed">Review and activate detailed layout</string>
@@ -2310,7 +2300,6 @@
     <string name="ux_last_check">Last check</string>
     <string name="ux_calibration">Kinect calibration</string>
     <string name="ux_preview">Preview</string>
-    <string name="ux_advanced_saved">Detailed work is preserved when using Simple.</string>
     <string name="ux_connections">Connections</string>
     <string name="conn_sub">Bluetooth devices, the services the room uses, and its network.</string>
     <string name="conn_search">Bluetooth devices speakers headphones controllers MIDI servers services Immich Frigate fono photos cameras voice network Wi-Fi</string>
@@ -2383,7 +2372,6 @@
     <string name="conn_wall_bt_hint">Every Bluetooth device in the room. OK opens the list.</string>
     <string name="conn_wall_tz_hint">Changed on the phone or in the web interface: Settings, System, Time.</string>
     <string name="ux_quick_check">Quick check</string>
-    <string name="ux_tuning_draft">Detailed work saved as a draft. The previous layout stays active until every projector is aligned and accepted.</string>
     <string name="ux_projector_preview">Preview on projectors</string>
     <string name="ux_end_preview">End projector preview</string>
     <string name="ux_skip">Skip to content</string>
@@ -2812,11 +2800,6 @@
     <string name="setup_live">Changes affect this room immediately. Use Undo to restore your last placement.</string>
     <string name="setup_undo_conflict">Undo stopped: the room has changed since this edit. Review its current state before making another change.</string>
     <string name="setup_retry">Retry this change</string>
-    <string name="setup_resume">Resume alignment</string>
-    <string name="setup_session">Alignment session in progress</string>
-    <string name="setup_session_hint">Resume to edit within this session, keep its current work, or revert to its starting configuration.</string>
-    <string name="setup_revert_confirm">Restore the room configuration from before this alignment session?</string>
-    <string name="setup_from_plan">Start alignment using the physical plan you explicitly staged. You can revert to the current working room.</string>
     <string name="setup_no_projectors">No projectors in this room. Add one in Connections or assign one from another room.</string>
     <string name="setup_devices_hint">Cameras, speakers and the headband live here. Bluetooth devices are in Settings, Connections. Name and position projectors in Room setup.</string>
     <string name="setup_connected_hint">Pair, connect and choose the projector that uses a device.</string>
@@ -2874,8 +2857,6 @@
     <string name="web_crit_at">Critical at</string>
     <string name="web_same_limits">Same limits on every wall</string>
     <string name="web_same_limits_hint">Off gives this wall its own limits</string>
-    <string name="setup_resume_retry">Resume and retry this move</string>
-    <string name="setup_assignment_locked">Finish the alignment session before moving a projector to another room.</string>
     <string name="setup_devices_short">Cameras, speakers &amp; the headband</string>
     <string name="setup_model_saved">Physical room model available</string>
     <string name="setup_model_empty">No physical room model yet</string>

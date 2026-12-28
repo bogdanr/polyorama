@@ -730,6 +730,7 @@ class WarpPass {
     private var uTex = 0
     private var uPattern = 0
     private var uColor = 0
+    private var uMark = 0
     private var uploaded: FloatArray? = null
     private var count = 0
 
@@ -738,6 +739,7 @@ class WarpPass {
         uTex = glGetUniformLocation(prog, "u_tex")
         uPattern = glGetUniformLocation(prog, "u_pattern")
         uColor = glGetUniformLocation(prog, "u_color")
+        uMark = glGetUniformLocation(prog, "u_mark")
         val ids = IntArray(1)
         glGenVertexArrays(1, ids, 0); vao = ids[0]
         glGenBuffers(1, ids, 0); vbo = ids[0]
@@ -777,14 +779,18 @@ class WarpPass {
         glUniform1i(uTex, 0)
         glUniform1i(uPattern, if (pattern != 0) 1 else 0)
         glUniform3f(uColor, ((pattern shr 16) and 255) / 255f, ((pattern shr 8) and 255) / 255f, (pattern and 255) / 255f)
+        glUniform1i(uMark, if (pattern != 0) mark else -1)
         glBindVertexArray(vao)
         glDrawArrays(GL_TRIANGLES, 0, count)
         glBindVertexArray(0)
     }
 
-    private companion object {
-        val STRIDE = io.github.bogdanr.polyorama.core.room.Warp.STRIDE
-        const val VS = """#version 300 es
+    companion object {
+        /** The corner a hand is on (0 TL, 1 TR, 2 BL, 3 BR of the upright picture), drawn bright on the grid; -1 none. */
+        @Volatile var mark = -1
+
+        private val STRIDE = io.github.bogdanr.polyorama.core.room.Warp.STRIDE
+        private const val VS = """#version 300 es
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in float a_role;
@@ -800,7 +806,7 @@ void main() {
     gl_Position = vec4(a_pos.x * 2.0 - 1.0, 1.0 - a_pos.y * 2.0, 0.0, 1.0);
 }"""
         // Must match Warp.shade (core) and its DIM / OUTLINE / OUTLINE_PX.
-        const val FS = """#version 300 es
+        private const val FS = """#version 300 es
 precision highp float;
 in vec2 v_uv;
 flat in int v_role;
@@ -809,6 +815,7 @@ flat in vec2 v_size;
 uniform sampler2D u_tex;
 uniform int u_pattern;
 uniform vec3 u_color;
+uniform int u_mark;
 out vec4 o;
 void main() {
     // v_role = Warp.code: role (0 picture, 1 black, 2 dim, 3 outline) + 8 oval + 16 face.
@@ -830,6 +837,12 @@ void main() {
         if (!face) {
             vec2 b = min(v_uv, 1.0 - v_uv) / max(fwidth(v_uv), vec2(1e-6));
             if (min(b.x, b.y) < 4.0) grid = 1.0;
+            if (u_mark >= 0) {
+                // The corner in hand: a white angle along its two edges.
+                vec2 m = vec2((u_mark & 1) == 1 ? 1.0 - v_uv.x : v_uv.x, u_mark >= 2 ? 1.0 - v_uv.y : v_uv.y);
+                vec2 e = m / max(fwidth(v_uv), vec2(1e-6));
+                if (min(e.x, e.y) < 10.0 && max(m.x, m.y * 0.5625) < 0.12) { o = vec4(1.0); return; }
+            }
             o = vec4(u_color * grid, 1.0);
         } else {
             o = edgePx < 3.0 ? vec4(1.0) : vec4(u_color * grid * 0.4, 1.0);

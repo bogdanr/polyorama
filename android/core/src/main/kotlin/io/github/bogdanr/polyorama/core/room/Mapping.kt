@@ -654,17 +654,19 @@ object Warp {
     /**
      * The corners the projector's own keystone should take for [unitId] (TL, TR, BR, BL on the
      * panel, 0..1), or null = flat (plan alignment-keystone-v1 A1). Only a fine-tuned, unrotated
-     * whole picture moved by its four corners alone, inside the panel and convex: that is exactly
-     * what the projector's keystone does, and then video, photos and other apps follow it too.
+     * whole picture moved by its four corners alone and convex: that is exactly what the
+     * projector's keystone does, and then video, photos and other apps follow it too. A corner past
+     * the panel's edge (no light there) counts as on the edge: the apps keep all but that sliver of the
+     * correction, where they used to lose all of it.
      */
     fun keystoneTarget(g: Geometry, m: Mapping, unitId: String, keystoneNow: String? = null): List<Pt>? {
         val spot = g.room.spot(unitId) ?: return null
         if (spot.rotation != 0 || !m.inUse(g, unitId, keystoneNow)) return null
         val pin = m.calib(unitId)?.pin(Pin.WHOLE) ?: return null
         if (pin.cols != 1 || pin.rows != 1) return null
-        val q = pin.corners
-        if (q.any { it.x < -EDGE || it.x > 1 + EDGE || it.y < -EDGE || it.y > 1 + EDGE } || !Homography.convex(q)) return null
-        val c = q.map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
+        if (!Homography.convex(pin.corners)) return null
+        val c = pin.corners.map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
+        if (!Homography.convex(c)) return null
         return if (c == defaultCorners(0)) null else c
     }
 

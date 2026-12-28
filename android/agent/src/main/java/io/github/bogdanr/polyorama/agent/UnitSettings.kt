@@ -517,7 +517,7 @@ class UnitSettings(private val svc: AgentService) {
     /** "Correct now": our auto keystone re-reads the tilt sensor and applies at once. */
     fun correctKeystone(who: String): String? {
         if (!svc.room.autoKeystone) return "auto keystone is off: turn it on first"
-        svc.room.syncSoon()
+        svc.room.refit()
         AgentLog.add("keystone: corrected now by $who")
         Events.publish("settings", Json.write(Json.obj("keys" to listOf("keystone"), "scope" to "unit")))
         return null

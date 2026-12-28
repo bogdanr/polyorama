@@ -116,7 +116,6 @@ EDIT0 = {'start': 0, 'end': 0, 'loop': 'freeze', 'audio': False, 'title': '', 'c
 
 MEDIA = {'u1': video_fixture('forest-light.mp4', 'ocean-drift.mp4'), 'u2': video_fixture('night-sky.mp4', 'soft-rain.mp4')}
 FIX['/api/video'] = MEDIA['u1']
-FIX['/api/room/tuning'] = {'active': False, 'session': None, 'layout': 'simple', 'room': 'main'}
 FIX['/api/adult'] = {'unlocked': False, 'pin_set': True}
 # The Apps page: what each projector has installed, its own apps, and the apps every projector has.
 APP_NAMES = {'example.player': 'Player', 'example.films': 'Films', 'example.files': 'Files', 'example.browser': 'Browser', 'example.cartoons': 'Cartoons',
@@ -608,12 +607,10 @@ class Unit(http.server.BaseHTTPRequestHandler):
             return self._json({'ok': True})
         if p == '/api/room':
             body = dict(body, **{k:v[0] for k,v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()})
-            r = self._room(); tuning = Unit.state.get('/api/room/tuning') or FIX['/api/room/tuning']
+            r = self._room()
             if Unit.next_room_error:
                 error = Unit.next_room_error; Unit.next_room_error = None
                 return self._json(dict(r, **error), 409)
-            if tuning.get('active') and body.get('session') != tuning.get('session'):
-                return self._json(dict(r,error='An alignment session is active. Resume it before editing.',code='active_session'),409)
             if 'rev' in body and int(body['rev']) != r['rev']:
                 return self._json(dict(r,error='The room revision changed. Review the latest arrangement.',code='revision_conflict'),409)
             rev = r['rev']+1
@@ -623,6 +620,10 @@ class Unit(http.server.BaseHTTPRequestHandler):
                     if pj['unit_id'] == body['unit']:
                         pj['surface'] = body['surface']; pj['row'] = int(body.get('row',0)); pj['col'] = int(body.get('col',0)); pj['alignment'] = 'stale' if pj.get('alignment') == 'fine_tuned' else pj.get('alignment','easy')
                         box = r['surfaces'][body['surface']]; pj['net'] = dict(pj['net'],x=box['x'],y=box['y'])
+            elif body.get('op') == 'corner':
+                cs = r.setdefault('advanced', {}).setdefault('calibs', []); c = next((x for x in cs if x['unit_id'] == body['unit']), None)
+                if not c: c = {'unit_id': body['unit'], 'tuned': True, 'pins': [{'face': '*', 'cols': 1, 'rows': 1, 'pts': [[0,0],[1,0],[0,1],[1,1]]}]}; cs.append(c)
+                c['pins'][0]['pts'][int(body['index'])] = [float(body['x']), float(body['y'])]
             r['rev'] = rev; Unit.state['/api/room'] = r
             return self._json(self._room())
         if p.startswith('/api/games/'):
@@ -715,17 +716,6 @@ class Unit(http.server.BaseHTTPRequestHandler):
                     if k in params: c['placement'][name] = float(params[k])
                 if params.get('quiet') == '1': return self._json({'ok': True})
             return self._json(d)
-        if p == '/api/room/tuning':
-            cur = self.state.get(p) or FIX[p]
-            if body.get('action') == 'start':
-                if cur.get('active'): return self._json({'error': 'A session is already active'}, 409)
-                self.state[p] = {'active': True, 'session': 'tuning-test', 'layout': 'simple'}
-            elif body.get('action') == 'resume':
-                if body.get('session') != cur.get('session'): return self._json({'error':'Session changed'},409)
-            else:
-                if body.get('session') != cur.get('session'): return self._json({'error': 'Session changed'}, 409)
-                self.state[p] = {'active': False, 'session': None, 'layout': 'simple'}
-            return self._json(self.state[p])
         if p == '/api/room/plan':
             doc = body.get('doc')
             rev = (self.state.get('/api/room/plan') or {}).get('rev', 0) + 1

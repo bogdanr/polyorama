@@ -28,11 +28,12 @@ export const quadOutline = (q, oval) => {
   return Array.from({ length: 48 }, (_, i) => { const t = 2 * Math.PI * i / 48; return at(0.5 + 0.5 * Math.cos(t), 0.5 + 0.5 * Math.sin(t)) })
 }
 
-export function useLiveSend(setRoom, toast, room) {
+export function useLiveSend(setRoom, toast, room, before) {
   const latest = useRef(room)
   latest.current = room
   const inflight = useRef(false), pending = useRef(null)
   const send = useCallback(async args => {
+    if (!inflight.current) before?.(latest.current, args)
     if (inflight.current) { pending.current = args; return }
     inflight.current = true
     try {
@@ -46,19 +47,32 @@ export function useLiveSend(setRoom, toast, room) {
   return send
 }
 
-export function Advanced({ room, setRoom, toast, sel, setSel, setAlign }) {
-  const send = useLiveSend(setRoom, toast, room)
+export function Advanced({ room, setRoom, toast, sel, setSel, grid, setGrid }) {
+  // Undo goes back one change (a drag is one, however many steps it sent); "Back to how it was" to
+  // the room as this page found it. Both are ordinary edits, so another page's change is never lost
+  // unseen: only a room still as this page left it is put back.
+  const [undo, setUndo] = useState([])
+  const first = useRef(null), last = useRef({ at: 0, key: '' })
+  if (!first.current && room?.encoded) first.current = room.encoded
+  const strip = e => (e || '').split('\n').filter(l => !l.startsWith('rev ')).join('\n')
+  const before = (r, args) => {
+    setGrid?.(true)
+    const key = [args.op, args.unit, args.id, args.face, args.index, args.a, args.b].join('.'), now = Date.now()
+    // A shape's drag saves every step; a corner's saves once, when it is let go.
+    const same = /^(feature_|grid_)/.test(args.op) && key === last.current.key && now - last.current.at < 1500
+    last.current = { at: now, key }
+    if (!same && args.op !== 'restore' && r?.encoded) setUndo(u => [...u.slice(-29), r.encoded])
+  }
+  const send = useLiveSend(setRoom, toast, room, before)
+  const goBack = () => { const e = undo[undo.length - 1]; if (!e) return; setUndo(undo.slice(0, -1)); last.current.key = ''; send({ op: 'restore', room: e }) }
+  const changed = first.current && strip(first.current) !== strip(room.encoded)
+  const asItWas = () => { setUndo(u => [...u, room.encoded]); send({ op: 'restore', room: first.current }) }
   const projs = [...room.projectors].sort((a, b) => (a.number ?? 99) - (b.number ?? 99))
   const p = projs.find(x => x.unit_id === sel) || projs[0]
-  const [tab, setTab] = useState('objects')
+  const [tab, setTab] = useState('tune')
   const [pick, setPick] = useState(null)   // { id, face }
   const [hist, setHist] = useState(null)
   useEffect(() => { if (p && p.unit_id !== sel) setSel(p.unit_id) }, [p?.unit_id])
-  // The walls show the alignment grid (white outlines on every face) while the alignment tools are
-  // open, on both tabs: placing a room object needs it as much as moving the corners (owner
-  // 2026-11-06: "Add from the room" showed nothing until an object was double-clicked).
-  useEffect(() => { setAlign(true) }, [])
-  useEffect(() => () => setAlign(false), [])
   if (!p) return null
   const adv = room.advanced || { features: [], calibs: [], faces_on: {} }
   const name = x => x.name || `${t('web_unit')} ${x.number}`
@@ -68,11 +82,14 @@ export function Advanced({ room, setRoom, toast, sel, setSel, setAlign }) {
     <div class="advpick">${projs.map(x => html`<button class=${'chip' + (x.unit_id === p.unit_id ? ' on' : '')}
       style=${'--c:' + accentVar((x.number ?? 1) - 1)} onClick=${() => { setSel(x.unit_id); setPick(null) }}>
       <b>${x.number}</b> ${name(x)} <${AlignBadge} a=${x.alignment} /></button>`)}</div>
-    <${Seg} value=${tab} onChange=${v => { setTab(v); setPick(null) }} options=${[['objects', t('adv_add')], ['tune', t('adv_tune')]]} />
+    <${Seg} value=${tab} onChange=${v => { setTab(v); setPick(null) }} options=${[['tune', t('adv_tune')], ['objects', t('adv_add')]]} />
     ${tab === 'objects'
       ? html`<${AdvObjects} key=${p.unit_id} room=${room} adv=${adv} p=${p} send=${send} pick=${pick} setPick=${setPick} />`
-      : html`<${AdvTune} adv=${adv} p=${p} send=${send} />`}
+      : html`<${AdvTune} adv=${adv} p=${p} send=${send} started=${() => setGrid?.(true)} />`}
     <div class="row advfoot">
+      <button class="btn small" disabled=${!undo.length} onClick=${goBack}>${t('room_undo')}</button>
+      <button class="btn small" disabled=${!changed} onClick=${asItWas}>${t('adv_as_it_was')}</button>
+      <button class=${'btn small' + (grid ? ' on' : '')} aria-pressed=${!!grid} onClick=${() => setGrid?.(!grid)}>${t(grid ? 'setup_stop_grid' : 'setup_show_grid')}</button>
       <button class="btn small" onClick=${showHistory}>${t('adv_history')}</button>
       <button class="btn small danger" disabled=${!adv.features.length && !adv.calibs.length}
         onClick=${() => confirm(t('adv_clear_confirm')) && (send({ op: 'advanced_clear' }), setPick(null))}>${t('adv_clear')}</button>
@@ -253,11 +270,28 @@ export function AdvFace({ f, face, send, setFace, remove }) {
   </div>`
 }
 
+/**
+ * One coordinate of a dragged corner, { v, pull }, moved by d (core EdgeAxis, the phone's too). The panel's
+ * edge holds it: past the edge there is no light, and going there takes a pull of PULL beyond it.
+ */
+export const PULL = 0.06
+export const edge = ({ v, pull }, d) => {
+  const out = v === 0 ? -d : d
+  if ((v === 0 || v === 1) && out > 0) {
+    pull += out
+    return pull <= PULL ? { v, pull } : { v: v === 0 ? PULL - pull : 1 + pull - PULL, pull: 0 }
+  }
+  const to = v + d, inside = v >= 0 && v <= 1
+  if (inside && v > 0 && to <= 0) return { v: 0, pull: Math.min(-to, PULL / 2) }
+  if (inside && v < 1 && to >= 1) return { v: 1, pull: Math.min(to - 1, PULL / 2) }
+  return { v: Math.max(-0.5, Math.min(1.5, to)), pull: 0 }
+}
+
 /** One arrow step, in panel widths (about two pixels of a 1920-wide panel; vertical steps are as long). */
 const STEP = 0.001
 
 /** The whole picture's 4 corners on the panel (pin order TL, TR, BL, BR), dragged or nudged with the arrows beside each. */
-export function AdvTune({ adv, p, send }) {
+export function AdvTune({ adv, p, send, started }) {
   const ref = useRef(null)
   const [drag, setDrag] = useState(null) // { i, pt }
   const calib = adv.calibs.find(c => c.unit_id === p.unit_id)
@@ -282,7 +316,9 @@ export function AdvTune({ adv, p, send }) {
   const M = 0.12
   const toPanel = e => { const r = ref.current.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * (1 + 2 * M) - M, ((e.clientY - r.top) / r.height) * (1 + 2 * M) - M] }
   const S = q => [((q[0] + M) / (1 + 2 * M)), ((q[1] + M) / (1 + 2 * M))]
-  const down = (e, i) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ i, pt: pts[i] }) }
+  const grab = useRef(null) // the corner in hand: { i, ax: x and y as [edge] keeps them, at: the pointer }
+  const show = () => { const g = grab.current, d = { i: g.i, pt: g.ax.map(a => a.v) }; setDrag(d); return d }
+  const down = (e, i) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); started?.(); grab.current = { i, ax: pts[i].map(v => ({ v, pull: 0 })), at: toPanel(e), moved: false }; show() }
   const op = d => ({ op: 'corner', unit: p.unit_id, index: d.i, x: d.pt[0].toFixed(4), y: d.pt[1].toFixed(4) })
   // While dragging, only that projector redraws (unsaved, one request at a time, the newest wins,
   // straight to it when the page can reach it); letting go saves the corner once.
@@ -296,17 +332,21 @@ export function AdvTune({ adv, p, send }) {
     if (s.next) { const n = s.next; s.next = null; preview(n) }
   }
   const move = e => {
-    if (!drag) return
-    const next = { ...drag, pt: toPanel(e).map(v => Math.max(-0.5, Math.min(1.5, v))) }
-    setDrag(next); preview(next)
+    const g = grab.current
+    if (!g) return
+    // By the pointer's travel, not to the pointer; Shift is four times finer.
+    const q = toPanel(e), k = e.shiftKey ? 0.25 : 1
+    g.ax = g.ax.map((a, n) => edge(a, (q[n] - g.at[n]) * k)); g.at = q; g.moved = true
+    preview(show())
   }
-  const up = () => { if (drag) send(op(drag)); setDrag(null) }
+  const up = () => { const g = grab.current; grab.current = null; if (g?.moved) { const d = { i: g.i, pt: g.ax.map(a => a.v) }; setHeld(d); send(op(d)) } setDrag(null) }
   const outline = [pts[0], pts[1], pts[3], pts[2]]
   // Fine adjustment (owner 2026-11-28): arrows beside each corner. A tap moves it one step (about two
   // of the panel's pixels), holding keeps moving; the projector follows live and the corner is saved
   // once the arrows rest for half a second (one history entry, not one per step).
   const nudge = useRef({ rep: null, saveTm: null, last: null })
   const step = (i, dx, dy) => {
+    started?.()
     const q = ptsRef.current[i]
     const d = { i, pt: [Math.max(-0.5, Math.min(1.5, q[0] + dx * STEP)), Math.max(-0.5, Math.min(1.5, q[1] + dy * STEP * 16 / 9))] }
     ptsRef.current = ptsRef.current.map((x, k) => k === i ? d.pt : x)
@@ -333,7 +373,7 @@ export function AdvTune({ adv, p, send }) {
     </div>
     ${p.alignment === 'stale' && html`<div class="roomsel advstale"><span class="muted">${t('adv_stale_hint')}</span>
       <button class="btn small primary" onClick=${() => send({ op: 'accept', unit: p.unit_id })}>${t('adv_accept')}</button></div>`}
-    <div class="advpanel" ref=${ref} style=${`--c:${accentVar((p.number ?? 1) - 1)}`} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${() => setDrag(null)}>
+    <div class="advpanel" ref=${ref} style=${`--c:${accentVar((p.number ?? 1) - 1)}`} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${() => { grab.current = null; setDrag(null) }}>
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none">
         <rect class="pnl" x=${S([0, 0])[0] * 1000} y=${S([0, 0])[1] * 1000} width=${(S([1, 1])[0] - S([0, 0])[0]) * 1000} height=${(S([1, 1])[1] - S([0, 0])[1]) * 1000} />
         <polygon class="pinline" points=${poly(outline.map(S))} />

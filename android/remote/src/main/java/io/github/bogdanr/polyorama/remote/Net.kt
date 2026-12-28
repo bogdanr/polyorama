@@ -204,7 +204,7 @@ object Net {
     fun postAt(at: String, path: String, cb: (Int, JSONObject?) -> Unit) {
         io.execute {
             // A short connect: a wall the phone can't reach falls back to the relay without a long stall.
-            val (code, out) = try { execAt(at, "POST", path, connectMs = 800) } catch (e: Exception) { 0 to null }
+            val (code, out) = try { execAt(at, "POST", path, connectMs = 800, keep = true) } catch (e: Exception) { 0 to null }
             main.post { cb(code, out) }
         }
     }
@@ -265,7 +265,7 @@ object Net {
     }
 
     /** One blocking call to the wall at [at] (one of [bases]) and no other; that wall does not become the paired one. */
-    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000): Pair<Int, JSONObject?> {
+    fun execAt(at: String, method: String, path: String, connectMs: Int = 4000, readMs: Int = 8000, keep: Boolean = false): Pair<Int, JSONObject?> {
         val c = open(at, method, path, connectMs, readMs) ?: return 0 to null
         return try {
             val code = c.responseCode
@@ -275,7 +275,8 @@ object Net {
         } catch (e: Exception) {
             0 to null
         } finally {
-            c.disconnect()
+            // A drag sends the next step on the same connection (the answer was read to its end).
+            if (!keep) c.disconnect()
         }
     }
 

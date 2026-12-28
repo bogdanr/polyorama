@@ -134,12 +134,17 @@ class AutoKeystoneTest {
         assertEquals(before, AutoKeystone.searches)
     }
 
-    /** The allocation-free search finds exactly the corners the old one did (same steps, same order). */
-    @Test fun theLeanerSearchKeepsItsAnswers() {
+    /** The direct solution is never smaller than what the old search found, and lies inside the light. */
+    @Test fun theDirectRectangleIsAtLeastTheSearchedOne() {
         for (o in listOf(AutoKeystone.HY300, AutoKeystone.HY450, AutoKeystone.HY350, AutoKeystone.HY450C))
-            for ((p, r, y) in listOf(Triple(-13.0, 0.0, 0.0), Triple(-10.2, 0.2, 0.0), Triple(8.0, -2.4, 0.0), Triple(-28.6, 1.0, 3.0), Triple(0.4, 6.0, -2.0))) {
+            for ((p, r, y) in listOf(Triple(-13.0, 0.0, 0.0), Triple(-10.2, 0.2, 0.0), Triple(8.0, -2.4, 0.0), Triple(-28.6, 1.0, 3.0), Triple(0.4, 6.0, -2.0), Triple(0.0, 3.0, 0.0))) {
                 val q = AutoKeystone.wallQuad(p, r, y, o)
-                assertEquals(oldLargestRect(q), AutoKeystone.largestRect(q), "$o $p $r $y")
+                fun area(b: List<Pt>) = (b[1].x - b[0].x) * (b[0].y - b[3].y)
+                val new = AutoKeystone.largestRect(q); val old = oldLargestRect(q)
+                assertTrue(area(new) >= area(old) - 1e-7, "$o $p $r $y: ${area(new)} < ${area(old)}")
+                val back = assertNotNull(Homography.inverse(q))
+                assertTrue(new.map(back).all { it.x in -1e-6..1 + 1e-6 && it.y in -1e-6..1 + 1e-6 }, "$o $p $r $y outside: ${new.map(back)}")
+                println("$p $r $y: area ${area(old)} -> ${area(new)}, corner moved ${(0..3).maxOf { maxOf(abs(new[it].x - old[it].x), abs(new[it].y - old[it].y)) }}")
             }
     }
 

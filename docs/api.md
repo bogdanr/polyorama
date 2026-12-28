@@ -26,8 +26,6 @@ GET  /api/room/plan[?room=]    the room's 3D plan {rev, doc} (Planner document, 
 POST /api/room/plan            {doc, rev} save it (rev = what you read, 0 = none; 409 + theirs on a conflict);
                                + stage=1, spots=, features=, room_rev= stages a linked detailed draft without changing projection
                                legacy apply=1 retains its original explicit-apply behavior
-GET  /api/room/tuning          live alignment session and active layout
-POST /api/room/tuning          {action: start|keep|revert, session?}; session snapshot survives restarts
 POST /api/room                 op=layout_simple|layout_detailed switches the room-wide active layout
 GET  /api/instrument           instrument session, transport and controller assignments
 POST /api/instrument           action=open|play|record|note|step|parameter|save|load|close

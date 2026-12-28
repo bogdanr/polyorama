@@ -13,8 +13,6 @@ export const setApiContext = next => { context = next }
 export const apiContext = () => context
 // A cleanup must still address the room it began in after the shell selects another room.
 export const pinPath = path => /^\/api\/u\//.test(path) ? path : '/api/u/' + encodeURIComponent(context.unit || SELF) + path
-let tuningSession = ''
-export const setTuningSession = id => { tuningSession = id || '' }
 const scoped = /^\/api\/(games(?:\/|$)|catalog(?:\/|$)|remote(?:\/|$)|room(?:\/|$|\?)|kinect(?:\/|$)|music(?:\/|$)|video(?:\/|$)|light(?:\/|$)|journey(?:\/|$)|scene(?:\/|$|\?)|audio(?:\/|$))/
 export function contextPath(path, method = 'GET') {
   if (scoped.test(path.split('?')[0]) || /^\/api\/art\/preview(?:\/|\?|$)/.test(path)) {
@@ -53,9 +51,6 @@ export async function api(path, { method = 'GET', body, text, background = false
   path = contextPath(path, method)
   const target = relayed(path)
   if (target && OFF.has(decodeURIComponent(target))) throw new UnitOffError(decodeURIComponent(target), nameOf(target))
-  if (method === 'POST' && tuningSession && /\/api\/room(?:\?|$)/.test(path)) {
-    path += (path.includes('?') ? '&' : '?') + q({ session: tuningSession })
-  }
   const headers = {}
   if (session) headers.Authorization = 'Bearer ' + session
   // A repeat sent by an open screen, not a person: it must not hold the lamp on (lamp failsafes v1).

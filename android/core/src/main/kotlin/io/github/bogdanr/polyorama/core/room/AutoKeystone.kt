@@ -107,38 +107,43 @@ object AutoKeystone {
         return rect.map(back).map { Pt(it.x.coerceIn(0.0, 1.0), it.y.coerceIn(0.0, 1.0)) }
     }
 
-    /** The largest upright rectangle inside convex [q] (TL, TR, BR, BL, y up) with its aspect near 16:9. */
+    /**
+     * The largest upright rectangle inside convex [q] (TL, TR, BR, BL, y up) with its aspect near 16:9.
+     * For one aspect it is a linear problem in (centre x, centre y, width): every edge of [q] keeps the
+     * rectangle's nearest corner inside, and the best width has three edges touched. So the four choices
+     * of three edges are tried; where several are as wide (it can slide), the middle one is taken. It was a
+     * search of ~10^5 steps, too slow to follow a projector while it is being aimed.
+     */
     fun largestRect(q: List<Pt>): List<Pt> {
-        val xs = q.map { it.x }; val ys = q.map { it.y }
-        val span = xs.max() - xs.min()
+        // Edge i: nx·x + ny·y <= d inside, whichever way round q goes.
+        val mx = q.sumOf { it.x } / 4; val my = q.sumOf { it.y } / 4
+        val nx = DoubleArray(4); val ny = DoubleArray(4); val d = DoubleArray(4)
+        for (i in 0 until 4) {
+            val a = q[i]; val b = q[(i + 1) % 4]
+            var x = b.y - a.y; var y = a.x - b.x
+            val len = kotlin.math.hypot(x, y).coerceAtLeast(1e-12); x /= len; y /= len
+            if (x * (mx - a.x) + y * (my - a.y) > 0) { x = -x; y = -y }
+            nx[i] = x; ny[i] = y; d[i] = x * a.x + y * a.y
+        }
         var best: List<Pt> = q
         var bestArea = -1.0
         for (k in -4..4) {
             val a = ASPECT * (1 + ASPECT_SLACK * k / 4)
-            var cx = (xs.min() + xs.max()) / 2; var cy = (ys.min() + ys.max()) / 2
-            // Nothing is allocated in here: it runs ~10^5 times a search, and the boxed corner lists it
-            // made were most of the keystone sync's garbage. Same corners, same order, same answer.
-            fun width(cx: Double, cy: Double): Double {
-                var lo = 0.0; var hi = span
-                repeat(40) {
-                    val m = (lo + hi) / 2; val hw = m / 2; val hh = hw / a
-                    if (inside(q, cx - hw, cy - hh) && inside(q, cx - hw, cy + hh) &&
-                        inside(q, cx + hw, cy - hh) && inside(q, cx + hw, cy + hh)) lo = m else hi = m
-                }
-                return lo
+            fun half(i: Int) = abs(nx[i]) / 2 + abs(ny[i]) / (2 * a)
+            var w = -1.0; var cx = 0.0; var cy = 0.0; var ties = 0
+            for (out in 0 until 4) {
+                val (i, j, l) = (0 until 4).filter { it != out }
+                val hi = half(i); val hj = half(j); val hl = half(l)
+                val det = nx[i] * (ny[j] * hl - hj * ny[l]) - ny[i] * (nx[j] * hl - hj * nx[l]) + hi * (nx[j] * ny[l] - ny[j] * nx[l])
+                if (abs(det) < 1e-12) continue
+                val x = (d[i] * (ny[j] * hl - hj * ny[l]) - ny[i] * (d[j] * hl - hj * d[l]) + hi * (d[j] * ny[l] - ny[j] * d[l])) / det
+                val y = (nx[i] * (d[j] * hl - hj * d[l]) - d[i] * (nx[j] * hl - hj * nx[l]) + hi * (nx[j] * d[l] - d[j] * nx[l])) / det
+                val ww = (nx[i] * (ny[j] * d[l] - d[j] * ny[l]) - ny[i] * (nx[j] * d[l] - d[j] * nx[l]) + d[i] * (nx[j] * ny[l] - ny[j] * nx[l])) / det
+                if (ww <= 0 || (0 until 4).any { e -> nx[e] * x + ny[e] * y + ww * half(e) > d[e] + 1e-9 }) continue
+                if (ww > w + 1e-9) { w = ww; cx = x; cy = y; ties = 1 }
+                else if (ww > w - 1e-9) { cx = (cx * ties + x) / (ties + 1); cy = (cy * ties + y) / (ties + 1); ties++ }
             }
-            var w = width(cx, cy)
-            var step = span / 4
-            while (step > 1e-6) {
-                var moved = false
-                for (d in 0 until 4) {
-                    val dx = when (d) { 0 -> step; 1 -> -step; else -> 0.0 }
-                    val dy = when (d) { 2 -> step; 3 -> -step; else -> 0.0 }
-                    val ww = width(cx + dx, cy + dy)
-                    if (ww > w + 1e-12) { w = ww; cx += dx; cy += dy; moved = true }
-                }
-                if (!moved) step /= 2
-            }
+            if (ties == 0) continue
             val hw = w / 2; val hh = hw / a
             if (w * (w / a) > bestArea) {
                 bestArea = w * (w / a)
@@ -146,17 +151,6 @@ object AutoKeystone {
             }
         }
         return best
-    }
-
-    private fun inside(q: List<Pt>, px: Double, py: Double): Boolean {
-        var sign = 0
-        for (i in 0 until 4) {
-            val a = q[i]; val b = q[(i + 1) % 4]
-            val z = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)
-            val s = if (z > 0) 1 else -1
-            if (sign == 0) sign = s else if (s != sign && abs(z) > 1e-12) return false
-        }
-        return true
     }
 
     /** Angles (pitch, roll, yaw in deg) a hand-made alignment stands for, and how well they explain it (0 = exactly). */

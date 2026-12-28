@@ -326,9 +326,9 @@ export function ApplyDialog({ doc, commit, onClose, sync }) {
       if (sync && sync.state !== 'local') {
         // One call: the plan is saved and the walls follow it (undoable from the room history).
         const walls = Object.values(map).some(Boolean)
-        const r = await call('/api/room/plan', { doc: D.strip(next), rev: String(sync.rev), ...(walls ? { stage: '1', room_rev: body.rev, spots: body.spots, features: body.features } : {}) })
+        const r = await call('/api/room/plan', { doc: D.strip(next), rev: String(sync.rev), ...(walls ? { apply: '1', room_rev: body.rev, spots: body.spots, features: body.features } : {}) })
         sync.applied(r.rev)
-      } else if (Object.values(map).some(Boolean)) await call('/api/room', { ...body, op: 'planner_stage' })
+      } else if (Object.values(map).some(Boolean)) await call('/api/room', { ...body, op: 'planner' })
       // Sensor placement is retained in the plan. It must not alter live tracking while the
       // projection layout is still a draft; sensor calibration is a separate explicit workflow.
       commit(next)
@@ -361,7 +361,7 @@ export function ApplyDialog({ doc, commit, onClose, sync }) {
       ${done && html`<p>${t('apply_done')}</p>`}
       ${err && html`<p class="warn">⚠ ${err}</p>`}
       <div class="btns end">
-        ${done ? html`<a class="btn pri sm" href="../index.html#/room/setup?view=align&source=plan" target="_top">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || sync && !['saved', 'local'].includes(sync.state) || !(Object.values(map).some(Boolean) || Object.values(kmap).some(Boolean))} onClick=${apply}>${t('apply_go')}<//>`}
+        ${done ? html`<a class="btn pri sm" href="../index.html#/room/setup?view=align" target="_top">${t('apply_open_room')}</a>` : html`<${Btn} kind="pri sm" disabled=${!room || dup || sync && !['saved', 'local'].includes(sync.state) || !(Object.values(map).some(Boolean) || Object.values(kmap).some(Boolean))} onClick=${apply}>${t('apply_go')}<//>`}
         <${Btn} kind="sm" onClick=${onClose}>${done ? 'OK' : t('cancel')}<//>
       </div>
     </div>

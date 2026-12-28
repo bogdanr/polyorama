@@ -288,7 +288,9 @@ class MappingTest {
         assertNull(Warp.keystoneTarget(geo(r), r.mapping, u2)) // not tuned
         assertNull(Warp.keystoneTarget(geo(keystoned(Warp.defaultCorners(0))), keystoned(Warp.defaultCorners(0)).mapping, u1)) // flat
         val out = keystoned(listOf(Pt(-0.1, 0.0), Pt(1.0, 0.0), Pt(1.0, 1.0), Pt(0.0, 1.0)))
-        assertNull(Warp.keystoneTarget(geo(out), out.mapping, u1)) // beyond the panel: ours only
+        assertNull(Warp.keystoneTarget(geo(out), out.mapping, u1)) // on the edges once clamped: flat
+        val over = keystoned(listOf(Pt(-0.02, 0.0), Pt(1.0, 0.0), Pt(0.94, 1.01), Pt(0.077, 0.998)))
+        assertEquals(listOf(Pt(0.0, 0.0), Pt(1.0, 0.0), Pt(0.94, 1.0), Pt(0.077, 0.998)), Warp.keystoneTarget(geo(over), over.mapping, u1)) // past the edge: kept, clamped
         val bent = r.copy(mapping = r.mapping.with(r.mapping.calib(u1)!!.withPin(r.mapping.calib(u1)!!.pin(Pin.WHOLE)!!.regrid(2, 2))))
         assertNull(Warp.keystoneTarget(geo(bent), bent.mapping, u1)) // a grid: ours only
         // Moved (tilt sensor): "check alignment", but the corners stay on the projector (p4, 2026-11-05).

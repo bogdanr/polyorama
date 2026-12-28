@@ -25,6 +25,7 @@ import io.github.bogdanr.polyorama.core.room.Room
 import io.github.bogdanr.polyorama.core.room.PlannerImport
 import io.github.bogdanr.polyorama.core.room.RoomPlan
 import io.github.bogdanr.polyorama.core.room.Surface
+import io.github.bogdanr.polyorama.core.room.TiltFollow
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -81,10 +82,7 @@ class RoomService(private val svc: AgentService) {
         for (r in rooms()) setupFocus(r) // what is there now is left over from before the start ([SetupSession])
         svc.store.onChange { es ->
             val my = myRoom()
-            // History holds rooms that were kept: not every step inside a live tuning session (the owner
-            // toggled, reset and restored in one session and got a dozen entries, 2026-11-05). "Keep"
-            // records the session's result ([tuning]); "Revert" records nothing.
-            if (es.any { it.key == Keys.room(my) } && liveSession(my) == null) history.record(svc.store.doc.get(Keys.room(my)))
+            if (es.any { it.key == Keys.room(my) }) history.record(svc.store.doc.get(Keys.room(my)))
             if (es.any { it.key.startsWith(Keys.ROOM) || it.key.startsWith(Keys.POSE) || it.key.startsWith(Keys.MEMBER) || it.key.startsWith(Keys.ROOM_KEYSTONE) || it.key == Keys.ROOMS }) changed()
         }
         publishPose()
@@ -99,7 +97,10 @@ class RoomService(private val svc: AgentService) {
             while (running) {
                 try { syncKeystone() } catch (e: Exception) { CrashLog.caught("keystone sync", e) }
                 try { alignInFront() } catch (e: Exception) { CrashLog.caught("align in front", e) }
-                Thread.sleep(if (ProjectorKeystone.live && svc.power.interactive && !Dark.on) SYNC_LIVE_MS else SYNC_MS)
+                // A room edit or a new tilt wakes it ([changed], [syncSoon]); the wait is for what nobody tells:
+                // the OEM menu's corners. Corners waiting to rest, or an open alignment, are looked at closely.
+                val wait = if (syncWant != null) SYNC_WAIT_MS else if (alignOn) SYNC_MS else SYNC_REST_MS
+                synced.tryAcquire(wait, java.util.concurrent.TimeUnit.MILLISECONDS); synced.drainPermits()
             }
         }
     }
@@ -111,10 +112,23 @@ class RoomService(private val svc: AgentService) {
 
     // Softwinner / AOSP-TV firmware (e.g. p10, h713m) has no `prj343x/xyz_data` sysfs node: the
     // accelerometer (msa3s02) reports only through the Android sensor HAL. Read it there instead,
-    // mapped into the pipeline frame (gravity on -z at level, +y = lens up). The map x=ax, y=-ay,
-    // z=-az was measured on p10 at rest (HAL -0.06,-2.94,9.22 m/s² -> elevation +17.6°, roll 0°,
-    // ~1 g -> front wall), matching the HY300's lens mount. Signs confirmed by a tilt test.
+    // mapped into the pipeline frame (gravity on -z at level, +y = lens up). The map x=-ax, y=-ay,
+    // z=-az: y and z were measured on p10 at rest (HAL -0.06,-2.94,9.22 m/s² -> elevation +17.6°, roll 0°,
+    // ~1 g -> front wall), matching the HY300's lens mount. Up and down confirmed by a tilt test;
+    // x by the owner (2026-12-28): with +ax a leaning projector turned its picture further the same way.
     private val halSensor: Boolean = !File(PoseSensor.PATH).exists()
+
+    /**
+     * Offsets before any hand alignment taught one: the HY300 sensor reads ~2.8° of roll and ~4° less
+     * pitch than its picture shows (owner's p1-p3 alignments, 2026-10-31). HY450: none known yet.
+     * HY300 Pro+: same board, mounted the same as the HY300's, but its firmware's sensor driver reports the
+     * axes swapped (`xyz_data` = value.y, value.x, -value.z), so the HY300's offsets are not its own. p9 after the owner's laser alignment (2026-11-18, one unit): the sensor reads 3.2° LESS
+     * pitch and 2.4° less roll than the picture shows. With the HY300's +4.0° / +2.8° its picture came
+     * out turned by 4.6° and under-corrected by 7° of pitch (owner: "rotated", then "still skewed").
+     * Read through the Android sensor (p10): another chip on another board, so none of these; not measured.
+     */
+    private val defaultP0 get() = if (Sys.H726 || halSensor) 0f else if (Sys.HY300_PLUS) -3.2f else 4.0f
+    private val defaultR0 get() = if (Sys.H726 || halSensor) 0f else if (Sys.HY300_PLUS) -2.4f else 2.8f
     @Volatile private var halXyz: DoubleArray? = null
     @Volatile private var halName: String? = null
 
@@ -127,7 +141,7 @@ class RoomService(private val svc: AgentService) {
         sm.registerListener(object : android.hardware.SensorEventListener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 val a = e.values
-                halXyz = doubleArrayOf(a[0].toDouble() * k, -a[1].toDouble() * k, -a[2].toDouble() * k)
+                halXyz = doubleArrayOf(-a[0].toDouble() * k, -a[1].toDouble() * k, -a[2].toDouble() * k)
             }
             override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }, s, android.hardware.SensorManager.SENSOR_DELAY_UI)
@@ -149,6 +163,7 @@ class RoomService(private val svc: AgentService) {
                 if (v != null) {
                     raw = v
                     sensorError = null
+                    if (!Dark.on) tilt(v)
                     val before = filter.pose
                     if (filter.feed(v[0], v[1], v[2], android.os.SystemClock.elapsedRealtime())) {
                         AgentLog.add("room: pose ${filter.pose?.encode()} (xyz ${v.joinToString(",") { it.toInt().toString() }})")
@@ -162,7 +177,8 @@ class RoomService(private val svc: AgentService) {
                 if (!logged) { AgentLog.add("room: sensor: $sensorError"); logged = true }
             }
             // Lamp off (awake, fan stopped): as slow as asleep, every wake-up is heat (DarkCpu).
-            Thread.sleep(if (svc.power.interactive && !Dark.on) PoseSensor.AWAKE_MS else PoseSensor.SLEEP_MS)
+            // Once a second at rest, ten times while the projector is being aimed ([TiltFollow]).
+            Thread.sleep(if (svc.power.interactive && !Dark.on) (if (follow.fast) TiltFollow.FAST_MS else TiltFollow.REST_MS) else PoseSensor.SLEEP_MS)
         }
     }
 
@@ -221,34 +237,55 @@ class RoomService(private val svc: AgentService) {
     /** This projector's lens. */
     val optics get() = io.github.bogdanr.polyorama.core.room.AutoKeystone.let { if (Sys.HY350_MAX) it.HY350 else if (Sys.HY450C) it.HY450C else if (Sys.H726) it.HY450 else it.HY300 }
 
-    /** Smoothed lens pitch and roll (deg; roll off its upright / upside-down zero), null until read. */
-    @Volatile private var tiltNow: Pair<Double, Double>? = null
+    /** When the keystone follows the tilt sensor; kept across restarts, so a start never moves the picture. */
+    private val follow = TiltFollow(prefs.getString(PREF_TILT_LOCK, null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { it[0] to it[1] })
+    /** The lens pitch and roll the keystone works from (deg; roll off its upright / upside-down zero), null until read. */
+    @Volatile private var tiltNow: Pair<Double, Double>? = follow.angles
 
-    private fun tilt() {
-        val v = raw ?: return
+    /** One sensor reading (the sensor loop). */
+    private fun tilt(v: DoubleArray) {
         val (x, y, z) = Triple(v[0], v[1], v[2])
         val gs = kotlin.math.sqrt(x * x + y * y + z * z) / PoseClassifier.ONE_G
-        if (gs < 0.85 || gs > 1.15) return // being moved: keep the last steady reading (p2 reads 0.93 g at rest)
+        if (gs < 0.85 || gs > 1.15) return // shaken or carried: no angle in it (p2 reads 0.93 g at rest)
         val p = PoseClassifier.elevation(x, y, z)
         val r0 = PoseClassifier.roll(x, z)
         val r = if (kotlin.math.abs(r0) > 90) (if (r0 > 0) r0 - 180 else r0 + 180) else r0
-        val live = ProjectorKeystone.live
-        val k = if (live) TILT_EMA_LIVE else TILT_EMA
-        // Live corners: a real move is taken at once (the smoothing is for the sensor's noise at rest, and
-        // lagged a lift by ~7 s on p9, owner: "maybe 10-20 seconds to correct", 2026-11-18).
-        tiltNow = tiltNow?.let { (op, or) ->
-            if (live && maxOf(kotlin.math.abs(p - op), kotlin.math.abs(r - or)) > TILT_SNAP) Pair(p, r)
-            else Pair(op + (p - op) * k, or + (r - or) * k)
-        } ?: Pair(p, r)
+        synchronized(follow) {
+            val was = follow.state; val shaky = follow.unstable; val before = tiltNow
+            val changed = follow.feed(p, r, android.os.SystemClock.elapsedRealtime())
+            if (was == TiltFollow.State.MOVE && !follow.fast) tiltRested(before)
+            if (follow.unstable && !shaky) AgentLog.add("keystone: the projector keeps moving: corners stay until Fit now, or five quiet minutes")
+            // A display that restarts for new corners gets them once, at the end.
+            if (changed && (ProjectorKeystone.live || !follow.fast)) { tiltNow = follow.angles; syncSoon() }
+        }
     }
+
+    private fun tiltRested(before: Pair<Double, Double>?) {
+        val a = follow.angles ?: return
+        tiltNow = a
+        prefs.edit().putString(PREF_TILT_LOCK, "${a.first},${a.second}").apply()
+        AgentLog.add("keystone: aimed at %.1f°, %.1f° (last step from %s)".format(a.first, a.second, before?.let { "%.1f°, %.1f°".format(it.first, it.second) } ?: "none"))
+    }
+
+    /** "Fit now": the angles as they are this moment, however little they differ. */
+    fun refit() {
+        synchronized(follow) {
+            val before = tiltNow
+            follow.refit(android.os.SystemClock.elapsedRealtime())
+            tiltRested(before)
+        }
+        syncSoon()
+    }
+
+    /** The projector keeps moving where it stands: auto keystone waits for [refit]. */
+    val keepsMoving get() = follow.unstable
 
     /** The corners our auto keystone wants now (null = flat or not for this pose), the sensor offset learned from a hand alignment taken off. */
     private fun autoTarget(): List<Pt>? = if (autoKeystone) sidesVertical() else null
 
     /**
      * The tilt sensor's corners (left and right edges vertical on a vertical surface), whatever the auto
-     * keystone switch says; null = flat, or not on a plain wall. Memoised by [AutoKeystone.corners], and
-     * kept warm every sync tick, so Auto align answers at once (it took 2.2 s of search on p3, 2026-11-28).
+     * keystone switch says; null = flat, or not on a plain wall. Memoised by [AutoKeystone.corners].
      */
     fun sidesVertical(): List<Pt>? {
         forgetOldLens()
@@ -257,28 +294,7 @@ class RoomService(private val svc: AgentService) {
         val (p, r) = tiltNow ?: return null
         val o = optics.let { if (pose.upsideDown) it.copy(center = -it.center) else it }
         fun q(v: Double) = Math.round(v / TILT_STEP) * TILT_STEP
-        val (hp, hr) = heldTilt(q(p - prefs.getFloat(PREF_TILT_P0, DEFAULT_P0)), q(r - prefs.getFloat(PREF_TILT_R0, DEFAULT_R0)))
-        return io.github.bogdanr.polyorama.core.room.AutoKeystone.corners(hp, hr, o)
-    }
-
-    /**
-     * The angles the keystone is made from: the last ones used, until the projector has really been
-     * re-aimed. Where a keystone write reloads the display (an H713 without root) the agent restarts with
-     * it, and its first reading after the restart landed one [TILT_STEP] beside the one before: p9 wrote
-     * two almost equal corner sets in turn, a display restart every minute or two, until the projector
-     * powered itself off (2026-11-18). A change below [TILT_HOLD] keeps the angles in use; they are kept
-     * across restarts. An H713 that sets its corners live holds only [TILT_HOLD_LIVE] (each write is 16
-     * persistent props: not on every flicker of the sensor); the H726 follows every step.
-     */
-    private fun heldTilt(p: Double, r: Double): Pair<Double, Double> {
-        if (Sys.H726) return Pair(p, r)
-        val hold = if (ProjectorKeystone.live) TILT_HOLD_LIVE else TILT_HOLD
-        val hp = prefs.getFloat(PREF_TILT_HELD_P, Float.NaN).toDouble()
-        val hr = prefs.getFloat(PREF_TILT_HELD_R, Float.NaN).toDouble()
-        if (!hp.isNaN() && !hr.isNaN() && kotlin.math.abs(p - hp) < hold && kotlin.math.abs(r - hr) < hold) return Pair(hp, hr)
-        prefs.edit().putFloat(PREF_TILT_HELD_P, p.toFloat()).putFloat(PREF_TILT_HELD_R, r.toFloat()).apply()
-        AgentLog.add("keystone: tilt %.1f°, %.1f° (was %s)".format(p, r, if (hp.isNaN()) "none" else "%.1f°, %.1f°".format(hp, hr)))
-        return Pair(p, r)
+        return io.github.bogdanr.polyorama.core.room.AutoKeystone.corners(q(p - prefs.getFloat(PREF_TILT_P0, defaultP0)), q(r - prefs.getFloat(PREF_TILT_R0, defaultR0)), o)
     }
 
     /**
@@ -290,7 +306,7 @@ class RoomService(private val svc: AgentService) {
         val pose = pose ?: return null
         if (pose.kind != Kind.WALL || pose.rotation != 0) return null
         val (p, r) = tiltNow ?: return null
-        return Pair(p - prefs.getFloat(PREF_TILT_P0, DEFAULT_P0), r - prefs.getFloat(PREF_TILT_R0, DEFAULT_R0))
+        return Pair(p - prefs.getFloat(PREF_TILT_P0, defaultP0), r - prefs.getFloat(PREF_TILT_R0, defaultR0))
     }
 
     /**
@@ -351,27 +367,24 @@ class RoomService(private val svc: AgentService) {
      * vendor's own auto keystone does (owner 2026-11-18, p9 laser-aligned pointing up, then put level: the
      * picture "came back crooked"; "don't we have a switch for autokeystone?"). Auto keystone off: the
      * alignment always stays. A move is measured, never inferred: the sensor's angles when this alignment
-     * was first seen are its reference, and only a change of [REAIM_DEG] from them, held for [REAIM_MS]
-     * (not while being carried), counts; sensor offsets play no part (on walls aligned by camera they were
+     * was first seen are its reference, and only a change of [REAIM_DEG] from them, once the projector
+     * rests ([TiltFollow]), counts; sensor offsets play no part (on walls aligned by camera they were
      * never learned). Only a plain keystone alignment; one that also fits the picture to the room (seams,
      * edges) is left alone. Turned back on by hand, it stays at that aim (the reference moves there).
      */
     private fun setAsideIfReaimed(room: String, g: Geometry, manual: List<Pt>): Boolean {
-        if (!autoKeystone) { reaimSince = 0; return false }
+        if (!autoKeystone) return false
         val pose = pose ?: return false
         if (pose.kind != Kind.WALL || pose.rotation != 0) return false
+        if (follow.fast || follow.unstable) return false // where it ends up counts: put back, the alignment still fits
         val (p, r) = tiltNow ?: return false
         val key = manual.joinToString(";") { "%.4f,%.4f".format(java.util.Locale.US, it.x, it.y) }
         val ref = prefs.getString(PREF_REAIM, null)?.split("@")?.takeIf { it.size == 3 && it[0] == key }
-        if (ref == null) { prefs.edit().putString(PREF_REAIM, "$key@$p@$r").apply(); reaimSince = 0; return false }
+        if (ref == null) { prefs.edit().putString(PREF_REAIM, "$key@$p@$r").apply(); return false }
         val (rp, rr) = ref[1].toDouble() to ref[2].toDouble()
-        if (kotlin.math.abs(p - rp) < REAIM_DEG && kotlin.math.abs(r - rr) < REAIM_DEG) { reaimSince = 0; return false }
+        if (kotlin.math.abs(p - rp) < REAIM_DEG && kotlin.math.abs(r - rr) < REAIM_DEG) return false
         val f = io.github.bogdanr.polyorama.core.room.AutoKeystone.implied(manual, optics.let { if (pose.upsideDown) it.copy(center = -it.center) else it })
         if (f.error > 1e-4 || kotlin.math.abs(f.yaw) > 3) return false
-        val t = android.os.SystemClock.elapsedRealtime()
-        if (reaimSince == 0L) { reaimSince = t; return false }
-        if (t - reaimSince < REAIM_MS) return false
-        reaimSince = 0
         val cur = g.room
         val next = io.github.bogdanr.polyorama.core.room.Advanced.tune(cur, g, svc.store.unitId, false, keystone())
         if (next == cur) return false
@@ -381,10 +394,11 @@ class RoomService(private val svc: AgentService) {
         syncSoon()
         return true
     }
-    private var reaimSince = 0L
 
     /** Re-read and apply without waiting for the reading to settle (the HY300 still waits for its screen). */
-    fun syncSoon() { syncWant = null; syncSince = 0; soon = true }
+    fun syncSoon() { syncWant = null; syncSince = 0; soon = true; synced.release() }
+    /** Wakes the sync loop now instead of at its next second. */
+    private val synced = java.util.concurrent.Semaphore(0)
     @Volatile private var soon = false
 
     /** What the projector's corners follow now: "alignment" (by hand), "tilt" (our auto keystone), or null (not ours). */
@@ -418,10 +432,13 @@ class RoomService(private val svc: AgentService) {
     fun autoJson(): Json.Obj = Json.obj(
         "lens" to optics.let { Json.obj("throw_ratio" to it.throwRatio, "center" to it.center) },
         "on" to autoKeystone,
+        // Following a move now; or it keeps moving where it stands and the corners stay until "Fit now".
+        "following" to follow.fast,
+        "keeps_moving" to follow.unstable,
         "pitch" to tiltNow?.first?.let { Math.round(it * 10) / 10.0 },
         "roll" to tiltNow?.second?.let { Math.round(it * 10) / 10.0 },
-        "offset_pitch" to prefs.getFloat(PREF_TILT_P0, DEFAULT_P0).toDouble(),
-        "offset_roll" to prefs.getFloat(PREF_TILT_R0, DEFAULT_R0).toDouble(),
+        "offset_pitch" to prefs.getFloat(PREF_TILT_P0, defaultP0).toDouble(),
+        "offset_roll" to prefs.getFloat(PREF_TILT_R0, defaultR0).toDouble(),
         // What it would set (also while a hand alignment wins), TL, TR, BR, BL on the panel.
         "corners" to autoTarget()?.map { listOf(Math.round(it.x * 1000) / 1000.0, Math.round(it.y * 1000) / 1000.0) },
     )
@@ -444,6 +461,8 @@ class RoomService(private val svc: AgentService) {
         preview?.takeIf { (at, _) -> android.os.SystemClock.elapsedRealtime() - at < PREVIEW_MS }?.second?.mapping ?: g.room.mapping
 
     private var syncWant: String? = null
+    /** Corners changed while the projector was being aimed: the Kinect check waits until it rests. */
+    private var kinectDue = false
     private var syncSince = 0L
     private var syncFailed: Pair<String, Long>? = null
 
@@ -457,8 +476,10 @@ class RoomService(private val svc: AgentService) {
     private fun syncKeystone() {
         // The OEM auto keystone would fight ours: someone turned it on in the OEM menu, leave it all alone.
         val oemAuto = Sys.getprop(if (Sys.H726) Hy450.AUTO_KEYSTONE else "persist.sys.tpryauto") == "1"
-        // The tilt is read anyway: Auto align's last resort needs it on a wall whose OEM auto is on (p3 2026-11-28).
-        if (oemAuto) { tilt(); runCatching { sidesVertical() }; return }
+        if (oemAuto) return
+        // The camera is measuring its pattern on the wall: corners moved under it gave p7 54° and -22° sideways on a
+        // wall square to it (2026-12-28). Whatever is due goes on right after.
+        if (io.github.bogdanr.polyorama.agent.camkey.FactoryKeystone.running) return
         val room = myRoom()
         val g = geometry(room)
         val ours = keystoneOurs()
@@ -467,8 +488,6 @@ class RoomService(private val svc: AgentService) {
         val now = ProjectorKeystone.current()
         val aligning = setupFocus(room) != null
         val manual = Warp.keystoneTarget(g, g.room.mapping, svc.store.unitId, keystone().ifEmpty { null })
-        tilt()
-        runCatching { sidesVertical() } // warm for Auto align (memoised: free while the tilt holds)
         // The built-in camera after a move (CH7, off by default): focus and the sideways angle, once it rests.
         io.github.bogdanr.polyorama.agent.camkey.AfterMove.tick(svc, tiltNow)
         if (!aligning && manual != null && setAsideIfReaimed(room, g, manual)) return // next tick: the room without it
@@ -493,6 +512,7 @@ class RoomService(private val svc: AgentService) {
         val want = ProjectorKeystone.native(target)
         if (want.contentEquals(now)) {
             syncWant = null
+            if (kinectDue && !follow.fast) { kinectDue = false; kinectCheckAfterKeystone() }
             if (ours && target != null) (if (byHand) FROM_HAND else FROM_TILT).let { if (prefs.getString(PREF_KS_FROM, null) != it) { prefs.edit().putString(PREF_KS_FROM, it).apply(); changed() } }
             // Already holding a hand alignment from before A2: learn the sensor offset from it once.
             if (byHand && tiltNow != null) learnTilt(manual!!)
@@ -502,8 +522,10 @@ class RoomService(private val svc: AgentService) {
         val w = want.joinToString(",")
         val t = android.os.SystemClock.elapsedRealtime()
         if (w != syncWant) { syncWant = w; syncSince = t; if (!soon) return }
+        // [soon] ([syncSoon]): the angles have settled already ([TiltFollow]), nothing more to wait for.
+        val now0 = soon && !aligning
         soon = false
-        val steady = if (aligning || handover) SYNC_STEADY_ALIGN_MS else if (ProjectorKeystone.live) SYNC_STEADY_LIVE_MS else SYNC_STEADY_MS
+        val steady = if (now0) 0L else if (aligning || handover) SYNC_STEADY_ALIGN_MS else if (ProjectorKeystone.live) SYNC_STEADY_LIVE_MS else SYNC_STEADY_MS
         if (t - syncSince < steady) return
         syncFailed?.let { (f, at) -> if (f == w && t - at < SYNC_RETRY_MS) return }
         // The digest the fine-tuning was made on, before our corners change the OEM props.
@@ -518,7 +540,7 @@ class RoomService(private val svc: AgentService) {
         } else {
             AgentLog.add("keystone: follows the ${if (byHand) "alignment" else "tilt sensor"} (${if (target == null) "flat" else w})")
             if (byHand) learnTilt(manual!!)
-            if (!aligning) kinectCheckAfterKeystone() // mid-alignment the corners move again soon
+            if (follow.fast) kinectDue = true else if (!aligning) { kinectDue = false; kinectCheckAfterKeystone() } // mid-alignment the corners move again soon
             if (target == null) prefs.edit().remove(PREF_KS_OURS).remove(PREF_KS_BASE).remove(PREF_KS_FROM).apply()
         }
         syncWant = null
@@ -671,13 +693,19 @@ class RoomService(private val svc: AgentService) {
      * is built by one worker that always takes the newest step, so the phone's next step travels
      * while this one is built (owner 2026-11-28: "the latency is too big").
      */
-    fun preview(index: Int, at: Pt): String? {
+    fun preview(index: Int, at: Pt): String? = preview(index) { room, g, me -> Advanced.moveCorner(room, g, me, index, at, keystone()) }
+
+    /** All four corners at once (TL, TR, BR, BL: the phone's), [mark] = the one in hand (0 TL, 1 TR, 2 BL, 3 BR; -1 none), lit on the wall. */
+    fun preview(q: List<Pt>, mark: Int): String? = preview(mark) { room, g, me -> Advanced.setCorners(room, g, me, q, keystone()) }
+
+    private fun preview(mark: Int, edit: (Room, Geometry, String) -> Room): String? {
         val t0 = System.nanoTime()
         val room = myRoom()
         val g = geometry(room)
         val me = svc.store.unitId
         if (g.room.spot(me) == null) return "not in the room"
-        val next = try { Advanced.moveCorner(g.room, g, me, index, at, keystone()) } catch (e: Exception) { return e.message ?: "corner" }
+        val next = try { edit(g.room, g, me) } catch (e: Exception) { return e.message ?: "corner" }
+        io.github.bogdanr.polyorama.agent.scene.WarpPass.mark = mark
         val t1 = System.nanoTime()
         // A newer step replaces one not yet built: only the newest is worth drawing.
         if (stepWant.getAndSet(Step(next, t0, t1)) == null) previewPool.execute(::buildSteps)
@@ -706,7 +734,7 @@ class RoomService(private val svc: AgentService) {
             for (l in listeners) try { l() } catch (_: Throwable) {}
             // When it runs out, the saved room (with the final edit) takes over.
             previewEnd.removeCallbacksAndMessages(null)
-            previewEnd.postDelayed({ preview = null; for (l in listeners) try { l() } catch (_: Throwable) {} }, PREVIEW_MS + 50)
+            previewEnd.postDelayed({ preview = null; io.github.bogdanr.polyorama.agent.scene.WarpPass.mark = -1; for (l in listeners) try { l() } catch (_: Throwable) {} }, PREVIEW_MS + 50)
             previewRest.removeCallbacksAndMessages(null)
             previewRest.postDelayed(::logDrag, DRAG_REST_MS)
         }
@@ -849,10 +877,6 @@ class RoomService(private val svc: AgentService) {
     @Synchronized
     fun edit(op: String, a: Map<String, String>, rev: Long?, who: String, room: String = myRoom()): Edit {
         if (room !in rooms()) return Edit(null, "room: an existing room")
-        closeIdleTuning(room)
-        val live = liveSession(room)
-        if (live != null && a["session"] != live.optString("id")) return Edit(null, "A live tuning session owns this room; resume it before editing", conflict = true, code = "active_session")
-        if (live != null) touchTuning(room, live)
         val cur = geometry(room).room
         if (rev != null && rev != cur.rev) return Edit(cur, "the room changed meanwhile (rev ${cur.rev})", conflict = true, code = "revision_conflict")
         val poses = poses(room)
@@ -945,7 +969,7 @@ class RoomService(private val svc: AgentService) {
             "advanced_clear" -> { history.keep(cur.encode(), "before start over"); Advanced.clear(cur) }
             // "Apply to my room" from the Planner (overlaps-objects L3): Easy spots + Advanced seeds
             // in one edit; the room before it goes to the history, so it can be undone.
-            "planner", "planner_stage" -> {
+            "planner" -> {
                 if (a["spots"].isNullOrBlank() && a["features"] == null) return Edit(null, "spots and/or features")
                 val r = try { PlannerImport.apply(cur, units(room), a["spots"], a["features"]) } catch (e: PlannerImport.Bad) { return Edit(null, e.message) }
                 history.keep(cur.encode(), "before Planner import")
@@ -961,17 +985,8 @@ class RoomService(private val svc: AgentService) {
                 if (r.spots.isEmpty() || r.spots.any { !Room.validUnit(it.unitId) }) return Edit(null, "room: an encoded room")
                 r
             }
-            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners|corners_reset|advanced_clear|planner|planner_stage|layout_simple|layout_detailed")
+            else -> return Edit(null, "op: place|move|rotate|unpin|swap|reset|restore|history|feature_add|feature_place|feature_remove|feature_point|feature_oval|feature_label|face_role|face_grid|grid_point|face_flatten|tune|accept|corner|corners|corners_reset|advanced_clear|planner|layout_simple|layout_detailed")
         } } catch (e: Advanced.Refused) { return Edit(null, e.message) }
-        if (op == "planner_stage") {
-            // A linked plan is still a draft. Projection is changed only by an explicit live
-            // session and accepted as a room-wide detailed layout when alignment is complete.
-            if (a["spots"].orEmpty().lines().filter { it.isNotBlank() }.map { it.substringBefore(' ') }.toSet() != units(room).toSet()) return Edit(null, "Link every projector before staging the detailed layout")
-            val encoded = next.encode()
-            if (encoded.length > MAX_ROOM_CHARS) return Edit(null, "The draft is too big; use fewer features or coarser grids")
-            svc.store.put(workKey(room, "detailed"), encoded, "mapped detailed draft by $who")
-            return Edit(cur, null)
-        }
         if (op == "planner" && activeLayout(room) == "simple") svc.store.put(workKey(room, "simple"), cur.encode(), "before legacy plan apply")
         if (!save(next, cur, room, op, who)) return Edit(cur, "the room is too big (fewer features or coarser grids)")
         if (op == "planner") svc.store.put(workKey(room, "active"), "detailed", "legacy plan applied")
@@ -987,120 +1002,14 @@ class RoomService(private val svc: AgentService) {
         return true
     }
 
-    // ---- Recoverable web alignment sessions (web workspaces UX4) ------------------------------
+    // ---- Simple and detailed layout -----------------------------------------------------------
 
     private fun workKey(room: String, suffix: String) = "room.workspace.$room.$suffix"
-    /** The open picture-adjustment session's id in this unit's room, null = none. */
-    fun liveSessionId(): String? = liveSession(myRoom())?.optString("id")?.ifEmpty { null }
-
-    private fun liveSession(room: String): JSONObject? = svc.store.doc.get(workKey(room, "tuning"))?.let { runCatching { JSONObject(it) }.getOrNull() }
     private fun activeLayout(room: String): String = svc.store.doc.get(workKey(room, "active"))
         ?: if (geometry(room).room.mapping.calibs.any { it.tuned }) "detailed" else "simple"
 
     private fun detailedReady(r: Room, room: String): Boolean =
         io.github.bogdanr.polyorama.core.room.LayoutReadiness.detailed(r, units(room), poses(room), ::keystoneOf)
-
-    /** When the open session was last used: its start, a resume or an edit made inside it. */
-    private fun lastTouch(live: JSONObject) = maxOf(live.optLong("started_ms"), live.optLong("touched_ms"))
-
-    /** An edit inside the session keeps it alive (written at most once a minute: the store is shared by every wall). */
-    private fun touchTuning(room: String, live: JSONObject, now: Long = System.currentTimeMillis()) {
-        if (now - lastTouch(live) < 60_000L) return
-        live.put("touched_ms", now)
-        svc.store.put(workKey(room, "tuning"), live.toString(), "picture adjustment session in use")
-    }
-
-    /** The open session, unless nobody used it for [TUNING_IDLE_MS]: then it no longer holds anything up. */
-    fun tuningInUse(now: Long = System.currentTimeMillis()): Boolean =
-        liveSession(myRoom())?.let { now - lastTouch(it) < TUNING_IDLE_MS } ?: false
-
-    /**
-     * A picture-adjustment session nobody used for [TUNING_IDLE_MS] is over: it is kept as it is, by itself.
-     * The walls have shown its work all along, so nothing changes on them; the room from before it is in the
-     * history. It was left open for a day and met the owner with a banner and three buttons on every visit,
-     * while holding up renames, moves and the camera's measurements (2026-11-16). A session staging a
-     * detailed layout from the plan is left alone: keeping an unfinished one puts the earlier layout back.
-     */
-    @Synchronized
-    fun closeIdleTuning(room: String = myRoom(), now: Long = System.currentTimeMillis()) {
-        val live = liveSession(room) ?: return
-        if (room != myRoom() || now - lastTouch(live) < TUNING_IDLE_MS || !live.optBoolean("incremental")) return
-        val problem = tuning("keep", live.optString("id"), "nobody for ${(now - lastTouch(live)) / 60_000} min")
-        AgentLog.add("room: picture adjustment session closed by itself (kept)" + (problem?.let { ": $it" } ?: ""))
-    }
-
-    fun tuningJson(): Json.Obj {
-        val room = myRoom()
-        val live = liveSession(room)
-        return Json.obj("active" to (live != null), "session" to live?.optString("id"),
-            "incremental" to live?.optBoolean("incremental"), "idle_ms" to live?.let { System.currentTimeMillis() - lastTouch(it) },
-            "started_ms" to live?.optLong("started_ms"), "room" to room, "layout" to activeLayout(room),
-            "result" to svc.store.doc.get(workKey(room, "result")),
-            "detailed_saved" to (svc.store.doc.get(workKey(room, "detailed")) != null))
-    }
-
-    /** The snapshot survives browser/agent restarts. A second start cannot replace it. */
-    @Synchronized
-    fun tuning(action: String, session: String?, who: String, incremental: Boolean = false): String? {
-        val room = myRoom()
-        val live = liveSession(room)
-        if (action == "start") {
-            if (live != null && live.optBoolean("incremental") && System.currentTimeMillis() - lastTouch(live) >= TUNING_IDLE_MS) {
-                closeIdleTuning(room)
-                return if (liveSession(room) == null) tuning(action, session, who, incremental) else "A live tuning session is already active; resume or revert it"
-            }
-            if (live != null) return "A live tuning session is already active; resume or revert it"
-            val cur = geometry(room).room
-            val obj = JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("started_ms", System.currentTimeMillis())
-                .put("snapshot", cur.encode()).put("layout", activeLayout(room)).put("incremental", incremental)
-            svc.store.put(mapOf(workKey(room, "tuning") to obj.toString(), workKey(room, "active") to activeLayout(room)), "live tuning started by $who")
-            val draft = svc.store.doc.get(workKey(room, "detailed"))?.let(Room::decode)
-            if (!incremental && draft != null && draft.spots.map { it.unitId }.toSet() == units(room).toSet()) {
-                if (!save(draft, cur, room, "resume detailed draft for tuning", who)) {
-                    svc.store.put(workKey(room, "tuning"), null, "tuning start failed")
-                    return "Could not load the detailed draft"
-                }
-            }
-            return null
-        }
-        if (live == null || session != live.optString("id")) return "This live tuning session is no longer active"
-        if (action == "resume") {
-            live.put("touched_ms", System.currentTimeMillis())
-            if (incremental) live.put("incremental", true)
-            svc.store.put(workKey(room, "tuning"), live.toString(), "picture adjustment session resumed by $who")
-            return null
-        }
-        val cur = geometry(room).room
-        val before = Room.decode(live.optString("snapshot"))
-        when (action) {
-            "revert" -> {
-                if (!save(before, cur, room, "tuning revert", who)) return "Could not restore the starting configuration"
-                svc.store.put(workKey(room, "result"), "reverted", "tuning reverted")
-            }
-            "keep" -> {
-                if (live.optBoolean("incremental")) {
-                    svc.store.put(workKey(room, "result"), "active", "picture adjustments kept")
-                } else {
-                    svc.store.put(workKey(room, "detailed"), cur.encode(), "detailed alignment draft")
-                    // One active layout per room: partial tuning is retained as a draft, then the
-                    // previous working layout is restored until every projector has been accepted.
-                    if (detailedReady(cur, room)) {
-                        if (live.optString("layout") == "simple") svc.store.put(workKey(room, "simple"), before.encode(), "simple baseline")
-                        svc.store.put(workKey(room, "active"), "detailed", "detailed layout activated")
-                        svc.store.put(workKey(room, "result"), "active", "tuning accepted")
-                    } else {
-                        if (!save(before, cur, room, "unfinished tuning saved as draft", who)) return "Could not restore the working layout"
-                        svc.store.put(workKey(room, "result"), "draft", "partial tuning saved")
-                    }
-                }
-            }
-            else -> return "action: start|resume|keep|revert"
-        }
-        setup(false, null, room = room)
-        svc.store.put(workKey(room, "tuning"), null, "live tuning $action by $who")
-        if (action == "keep") history.record(svc.store.doc.get(Keys.room(room)))
-        return null
-    }
 
     // ---- The 3D plan (one-app plan P2) ---------------------------------------------------------
 
@@ -1244,6 +1153,7 @@ class RoomService(private val svc: AgentService) {
     }
 
     private fun changed() {
+        synced.release()
         publishColors()
         val room = myRoom()
         Events.publish("room", Json.write(Json.obj("rev" to stored(room).rev, "room" to room, "setup" to setupFocus(room), "align" to aligning(room))))
@@ -1272,7 +1182,6 @@ class RoomService(private val svc: AgentService) {
             "workspace" to Json.obj(
                 "active" to activeLayout(room),
                 "detailed_saved" to (svc.store.doc.get(workKey(room, "detailed")) != null),
-                "tuning" to (liveSession(room) != null),
             ),
             "surfaces" to Json.obj(g.surfaces.map { (s, r) -> s.id to rect(r) }),
             "projectors" to g.tiles.map { t ->
@@ -1368,8 +1277,6 @@ class RoomService(private val svc: AgentService) {
         const val OFF = "off"
         private const val PREF_DETECT = "room_detect"
         private const val PREF_MIRROR_PIN = "room_mirror_pinned"
-        /** A picture-adjustment session nobody used for this long closes itself, kept ([closeIdleTuning]). */
-        const val TUNING_IDLE_MS = 30 * 60_000L
         /** A setup session lasts this long without a sign of life from its screen. */
         const val SETUP_MS = 45_000L
         /** The room text stays well inside one cluster-doc value. */
@@ -1384,34 +1291,15 @@ class RoomService(private val svc: AgentService) {
         private const val PREF_TILT_R0 = "keystone_tilt_r0"
         private const val PREF_TILT_FROM = "keystone_tilt_from"
         private const val PREF_TILT_LENS = "keystone_tilt_lens"
-        private const val PREF_TILT_HELD_P = "keystone_tilt_held_p"
-        private const val PREF_TILT_HELD_R = "keystone_tilt_held_r"
-        /** How far the tilt must move before a display-reloading projector gets new corners (degrees). */
-        private const val TILT_HOLD = 1.0
-        /** A hand alignment is set aside when the aim differs from the one it stands for by this much (degrees), for [REAIM_MS]. */
+        /** The sensor's angles the keystone stands on: "pitch,roll" ([TiltFollow]). */
+        private const val PREF_TILT_LOCK = "keystone_tilt_lock"
+        /** A hand alignment is set aside when the aim differs from the one it stands for by this much (degrees). */
         private const val REAIM_DEG = 2.0
-        private const val REAIM_MS = 3_000L
         /** A hand alignment and the sensor's angles it was first seen (or last set aside) at: "corners@pitch@roll". */
         private const val PREF_REAIM = "keystone_reaim"
-        /** The same for an H713 that sets its corners live ([ProjectorKeystone.live]). */
-        private const val TILT_HOLD_LIVE = 0.4
         /** Learned offsets also absorb the lens figures' error near the aligned pose: allow that much. */
         private const val MAX_TILT_OFFSET = 12.0
-        /**
-         * Offsets before any hand alignment taught one: the HY300 sensor reads ~2.8° of roll and ~4° less
-         * pitch than its picture shows (owner's p1-p3 alignments, 2026-10-31). HY450: none known yet.
-         * HY300 Pro+: same board, mounted the same as the HY300's, but its firmware's sensor driver reports the
-         * axes swapped (`xyz_data` = value.y, value.x, -value.z), so the HY300's offsets are not its own. p9 after the owner's laser alignment (2026-11-18, one unit): the sensor reads 3.2° LESS
-         * pitch and 2.4° less roll than the picture shows. With the HY300's +4.0° / +2.8° its picture came
-         * out turned by 4.6° and under-corrected by 7° of pitch (owner: "rotated", then "still skewed").
-         */
-        private val DEFAULT_P0 get() = if (Sys.H726) 0f else if (Sys.HY300_PLUS) -3.2f else 4.0f
-        private val DEFAULT_R0 get() = if (Sys.H726) 0f else if (Sys.HY300_PLUS) -2.4f else 2.8f
-        /** Sensor smoothing per sync tick (1 s), and the angle steps a new correction needs. */
-        private const val TILT_EMA = 0.3
-        /** Live corners cost nothing to change: follow the sensor faster at rest, and jump to a change beyond [TILT_SNAP] degrees. */
-        private const val TILT_EMA_LIVE = 0.5
-        private const val TILT_SNAP = 1.0
+        /** The angles are rounded to this. */
         private const val TILT_STEP = 0.2
         private const val PREF_KS_OURS = "keystone_ours"
         private const val PREF_KS_BASE = "keystone_base"
@@ -1420,8 +1308,8 @@ class RoomService(private val svc: AgentService) {
         private const val FROM_HAND = "alignment"
         private const val FROM_TILT = "tilt"
         private const val SYNC_MS = 1_000L
-        /** Corners set live, lamp on: twice a second (the pose loop reads the sensor every 0.5 s). */
-        private const val SYNC_LIVE_MS = 500L
+        private const val SYNC_WAIT_MS = 500L
+        private const val SYNC_REST_MS = 5_000L
         /** Corners set live (H726, rooted H713): a drag on the phone pauses between moves, wait for them to rest. */
         private const val SYNC_STEADY_LIVE_MS = 1_500L
         private const val SYNC_STEADY_MS = 8_000L

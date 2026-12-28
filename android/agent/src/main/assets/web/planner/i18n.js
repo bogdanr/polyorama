@@ -35,7 +35,7 @@ const EN = {
 
   panel: 'Panel', panel_hide: 'Fold the side panel away for a bigger view', panel_show: 'Show the side panel',
   walls_differ_one: 'Picture arrangement has its picture on the {now} wall; from here it lands on the {plan} one.', walls_follow_one: 'Put it in front of that wall',
-  apply_walls_btn: 'Prepare detailed layout', apply_tip_short: 'Link this plan to the real projectors. The working room stays unchanged until live alignment is accepted.',
+  apply_walls_btn: 'Use on the walls', apply_tip_short: 'Link this plan to the real projectors. The walls follow at once; the room before it stays in Earlier versions.',
   sync_saved: 'Saved on the projectors', sync_saving: 'Saving…', sync_draft: 'Draft · not on the projectors yet', sync_offline: 'Projectors off · working here',
   sync_draft_tip: 'No projector answers. Your changes are kept in this browser and go to the projectors as soon as one answers.',
   sync_offline_tip: 'No projector answers. Changes are kept in this browser until one does.',
@@ -177,13 +177,13 @@ const EN = {
   ov_with: 'overlaps {n} · {a} m²', ov_chip_stack: '{n} overlaps here · see Devices', ov_pill_k: '{n} Kinect overlap(s)', ov_pill_i: '{n} image overlap(s)', ov_pill_tip: 'Red = Kinect IR patterns overlap (interference), amber = projector images overlap. Click to select.',
   spread: 'Spread Kinects', spread_tip: 'Turns / tilts Kinects a little so their IR patterns no longer overlap, keeping most of the floor they see.', spread_none: 'No small turn removes these overlaps: move a Kinect instead.',
   // room link (L1-L5)
-  my_room: 'My room', apply_title: 'Prepare detailed layout', apply_tip: 'Each projector in the Planner can stand for a real unit. Preparing saves a detailed draft with placement and starting shapes. Simple placement stays active. Continue in live alignment when ready.',
+  my_room: 'My room', apply_title: 'Use this plan on the walls', apply_tip: 'Each projector in the Planner can stand for a real unit. The walls take this placement and the starting shapes at once. The room before it stays in Earlier versions.',
   apply_unit: 'Unit', apply_spot: 'Easy layout', apply_skip: '— not linked —', apply_rowcol: 'position {r}.{c}',
-  apply_none: 'No projector image lands on a wall, the floor or the ceiling.', apply_seeds: '{n} object(s) become starting shapes in Advanced.',
+  apply_none: 'No projector image lands on a wall, the floor or the ceiling.', apply_seeds: '{n} object(s) become starting shapes.',
   apply_walls: 'This room has {n} walls; Easy knows 4 (front, left, back, right). Walls are mapped by direction from the front wall.',
-  apply_dup: 'Two projectors are linked to the same unit.', apply_go: 'Save detailed draft', apply_done: 'Detailed draft saved. Your working layout is unchanged. Continue in live alignment to test and accept it.', apply_open_room: 'Continue in live alignment',
+  apply_dup: 'Two projectors are linked to the same unit.', apply_go: 'Use on the walls', apply_done: 'The walls follow the plan now.', apply_open_room: 'Adjust the pictures',
   surf_front: 'front', surf_left: 'left', surf_right: 'right', surf_back: 'back', surf_ceiling: 'ceiling', surf_floor: 'floor',
-  open_my_room: 'Open my room (from this unit)', apply_menu: 'Prepare detailed layout…', not_on_unit: 'Open the Planner from a unit (http://<unit>:8400/planner/) to use this.',
+  open_my_room: 'Open my room (from this unit)', apply_menu: 'Use on the walls…', not_on_unit: 'Open the Planner from a unit (http://<unit>:8400/planner/) to use this.',
 }
 
 
